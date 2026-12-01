@@ -116,7 +116,12 @@ fn request(s: &Ui) -> Option<RecordingRequest> {
     let r = &s.settings.recording;
     let display = s.displays.first();
     let target = match r.target {
-        CaptureTarget::Display => Target::Display(display.map(|d| d.id.clone()).unwrap_or_else(|| "portal".into())),
+        CaptureTarget::Display => match display {
+            Some(d) => Target::Display(d.id.clone()),
+            // Wayland lists one "portal" display; elsewhere an empty list means capture is unavailable.
+            None if cfg!(target_os = "linux") => Target::Display("portal".into()),
+            None => return None,
+        },
         CaptureTarget::Window => match s.windows.first() {
             Some(w) => Target::Window(w.id),
             None if cfg!(target_os = "linux") => Target::Window(0),
@@ -128,7 +133,11 @@ fn request(s: &Ui) -> Option<RecordingRequest> {
                 let scale = if cfg!(target_os = "macos") { 1.0 } else { s.displays.iter().find(|d| &d.id == id).map_or(1.0, |d| d.scale) };
                 Target::Area { display: id.clone(), rect: rect.map(|v| v * scale) }
             }
-            None => Target::Display(display.map(|d| d.id.clone()).unwrap_or_else(|| "portal".into())),
+            None => match display {
+                Some(d) => Target::Display(d.id.clone()),
+                None if cfg!(target_os = "linux") => Target::Display("portal".into()),
+                None => return None,
+            },
         },
     };
     let lib = Library::new(s.library_dir());

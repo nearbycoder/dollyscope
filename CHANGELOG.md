@@ -32,6 +32,7 @@ All notable changes to Dollyscope. Versions follow semantic versioning; every 1.
 - MP4 (H.264, plus HEVC where available) and GIF.
 - Web and social presets.
 - Hardware encoding, with progress and cancel.
+- On computers without a hardware H.264 encoder, Dollyscope records with a built-in fallback and can download Cisco's free OpenH264 codec (only if you agree) for MP4 export.
 
 ### App
 
@@ -39,3 +40,6 @@ All notable changes to Dollyscope. Versions follow semantic versioning; every 1.
 - Lives in the tray or menu bar. Dark and light mode.
 - No account, no telemetry, works offline. The update check is optional and can be turned off.
 - 14-day full-featured trial. After the trial, recording and editing keep working; exports carry a small watermark until you activate a license.
+- Updates download inside the app and are checked against the signed release manifest (Ed25519 signature and SHA-256) before they open.
+- Opening a .dollyscope project from Finder, Explorer or your file manager opens it in the editor.
+- Keyboard friendly: every control is reachable with Tab, Space and Return activate buttons, and every control has a screen-reader label.

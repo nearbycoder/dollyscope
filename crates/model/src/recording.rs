@@ -28,6 +28,9 @@ pub struct VideoTrackMeta {
     pub width: u32,
     pub height: u32,
     pub fps: f64,
+    /// The codec the file actually holds, then the encoder that made it: `h264 (h264_videotoolbox)`,
+    /// `h264 (openh264)`, or `mjpeg (mjpeg)` when the computer had no H.264 encoder. See
+    /// [`VideoTrackMeta::codec_id`].
     pub codec: String,
     /// Seconds after the recording's clock zero at which this track's first frame was captured.
     #[serde(default)]
@@ -41,6 +44,19 @@ pub struct VideoTrackMeta {
 
 fn one() -> f64 {
     1.0
+}
+
+impl VideoTrackMeta {
+    /// The codec alone (`h264`, `hevc`, `mjpeg`), without the encoder.
+    pub fn codec_id(&self) -> &str {
+        self.codec.split([' ', '(']).next().unwrap_or("")
+    }
+
+    /// Recorded as Motion JPEG (the fallback without an H.264 encoder): large, but every frame
+    /// is a keyframe.
+    pub fn is_motion_jpeg(&self) -> bool {
+        self.codec_id() == "mjpeg"
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -92,5 +108,19 @@ impl RecordingMeta {
 
     pub fn now_rfc3339() -> String {
         time::OffsetDateTime::now_utc().format(&time::format_description::well_known::Rfc3339).unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codec_id_reads_the_codec_part() {
+        let track = |codec: &str| VideoTrackMeta { file: "screen.mp4".into(), width: 2, height: 2, fps: 30.0, codec: codec.into(), start_offset: 0.0, duration: 1.0, scale: 1.0 };
+        assert_eq!(track("h264 (h264_videotoolbox)").codec_id(), "h264");
+        assert_eq!(track("h264").codec_id(), "h264");
+        assert!(track("mjpeg (mjpeg)").is_motion_jpeg());
+        assert!(!track("h264 (openh264)").is_motion_jpeg());
     }
 }

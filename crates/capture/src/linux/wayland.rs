@@ -403,7 +403,17 @@ fn format_pod(fps: u32) -> std::result::Result<Vec<u8>, String> {
         properties: vec![
             spa::pod::property!(FormatProperties::MediaType, Id, MediaType::Video),
             spa::pod::property!(FormatProperties::MediaSubtype, Id, MediaSubtype::Raw),
-            spa::pod::property!(FormatProperties::VideoFormat, Choice, Enum, Id, VideoFormat::BGRx, VideoFormat::BGRx, VideoFormat::BGRA, VideoFormat::RGBx, VideoFormat::RGBA),
+            spa::pod::property!(
+                FormatProperties::VideoFormat,
+                Choice,
+                Enum,
+                Id,
+                VideoFormat::BGRx,
+                VideoFormat::BGRx,
+                VideoFormat::BGRA,
+                VideoFormat::RGBx,
+                VideoFormat::RGBA
+            ),
             spa::pod::property!(
                 FormatProperties::VideoSize,
                 Choice,

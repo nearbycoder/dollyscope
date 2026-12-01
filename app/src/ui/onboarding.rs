@@ -50,7 +50,7 @@ pub fn view(s: &Ui, k: &Kit, b: &Brand) -> El {
                         s.onboarding_step += 1;
                         s.perms = capture::permissions();
                     }
-                })),
+                }).default_button()),
         );
     let _ = k;
     col()

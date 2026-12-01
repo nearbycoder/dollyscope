@@ -17,6 +17,10 @@ log.workspace = true
 hound.workspace = true
 gif.workspace = true
 parking_lot.workspace = true
+openh264.workspace = true
+openh264-sys2.workspace = true
+bzip2.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

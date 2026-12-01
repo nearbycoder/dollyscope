@@ -108,6 +108,7 @@ pub mod icons {
     icon!(SCISSORS, "ds-scissors", r#"<circle cx="5.5" cy="5.5" r="2.5" stroke="currentColor" stroke-width="1.4" fill="none"/><circle cx="5.5" cy="14.5" r="2.5" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M7.5 7 17 15M7.5 13 17 5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>"#);
     icon!(SPEED, "ds-speed", r#"<path d="M3 5.5v9l6-4.5zM10 5.5v9l6-4.5z" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/>"#);
     icon!(TRASH, "ds-trash", r#"<path d="M4 6h12M8 6V4h4v2M5.5 6l.8 10.2a1 1 0 0 0 1 .8h5.4a1 1 0 0 0 1-.8L14.5 6" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#);
+    icon!(DOWNLOAD, "ds-download", r#"<path d="M10 3v9.5M6.5 9 10 12.5 13.5 9M4 13.5V16h12v-2.5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#);
     icon!(EXPORT, "ds-export", r#"<path d="M10 12.5V3M6.5 6.5 10 3l3.5 3.5M4 10.5V16h12v-5.5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#);
     icon!(UNDO, "ds-undo", r#"<path d="M7.5 5 4 8.5 7.5 12M4.5 8.5h7a4.5 4.5 0 0 1 0 9H9" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#);
     icon!(REDO, "ds-redo", r#"<path d="M12.5 5 16 8.5 12.5 12M15.5 8.5h-7a4.5 4.5 0 0 0 0 9H11" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#);

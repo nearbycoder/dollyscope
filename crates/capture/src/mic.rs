@@ -1,5 +1,6 @@
-//! Microphone (and, on Windows/Linux, system-audio loopback) capture with cpal, written to WAV on
-//! a worker thread.
+//! Microphone capture with cpal, and system audio where the screen capture doesn't deliver it
+//! (Windows: WASAPI loopback through cpal; Linux: the default output's PipeWire monitor), written
+//! to WAV on a worker thread.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -34,6 +35,9 @@ pub(crate) enum Msg {
 /// A running audio capture writing `path`.
 pub struct AudioCapture {
     stream: Option<cpal::Stream>,
+    /// System audio on Linux (stops when dropped).
+    #[cfg(all(target_os = "linux", feature = "pipewire"))]
+    monitor: Option<crate::linux::system_audio::SystemAudio>,
     tx: Option<Sender<Msg>>,
     writer: Option<std::thread::JoinHandle<Result<(u64, f64)>>>,
     pub path: PathBuf,
@@ -47,22 +51,25 @@ impl AudioCapture {
     /// Starts capturing from the named input device (None = default). With `loopback`, opens the
     /// default *output* device for loopback recording (Windows WASAPI) instead.
     pub fn start(device: Option<&str>, loopback: bool, path: &Path, time: Arc<TimeMap>) -> Result<Self> {
+        if loopback && cfg!(target_os = "linux") {
+            // ALSA has no loopback: its default device would record the microphone instead.
+            return Err(CaptureError::Unavailable("system audio needs PipeWire on Linux; an ALSA device would record the microphone".into()));
+        }
         let host = cpal::default_host();
         let dev = if loopback {
             host.default_output_device()
         } else {
             match device.filter(|d| !d.is_empty()) {
-                Some(name) => host
-                    .input_devices()
-                    .ok()
-                    .and_then(|mut it| it.find(|d| device_name(d).as_deref() == Some(name)))
-                    .or_else(|| host.default_input_device()),
+                Some(name) => {
+                    host.input_devices().ok().and_then(|mut it| it.find(|d| device_name(d).as_deref() == Some(name))).or_else(|| host.default_input_device())
+                }
                 None => host.default_input_device(),
             }
         }
         .ok_or_else(|| CaptureError::Unavailable("no audio device".into()))?;
         let name = device_name(&dev).unwrap_or_else(|| "Microphone".into());
-        let config = if loopback { dev.default_output_config() } else { dev.default_input_config() }.map_err(|e| CaptureError::Unavailable(format!("{name}: {e}")))?;
+        let config =
+            if loopback { dev.default_output_config() } else { dev.default_input_config() }.map_err(|e| CaptureError::Unavailable(format!("{name}: {e}")))?;
         let sample_rate = config.sample_rate();
         let channels = config.channels().clamp(1, 2);
         let device_channels = config.channels() as usize;
@@ -135,7 +142,66 @@ impl AudioCapture {
             .name("dollyscope-audio".into())
             .spawn(move || write_loop(rx, &out_path, sample_rate, channels, time))
             .map_err(CaptureError::Io)?;
-        Ok(Self { stream: Some(stream), tx: Some(tx), writer: Some(writer), path: path.to_path_buf(), sample_rate, channels, device: name, level })
+        Ok(Self {
+            stream: Some(stream),
+            #[cfg(all(target_os = "linux", feature = "pipewire"))]
+            monitor: None,
+            tx: Some(tx),
+            writer: Some(writer),
+            path: path.to_path_buf(),
+            sample_rate,
+            channels,
+            device: name,
+            level,
+        })
+    }
+
+    /// Starts capturing what the computer plays (system audio): a WASAPI loopback of the default
+    /// output.
+    #[cfg(target_os = "windows")]
+    pub(crate) fn start_system(path: &Path, time: Arc<TimeMap>) -> Result<Self> {
+        Self::start(None, true, path, time)
+    }
+
+    /// Starts capturing what the computer plays (system audio): the default output's monitor
+    /// through PipeWire, on X11 and Wayland alike. Never an input device.
+    #[cfg(all(target_os = "linux", feature = "pipewire"))]
+    pub(crate) fn start_system(path: &Path, time: Arc<TimeMap>) -> Result<Self> {
+        let (tx, rx): (Sender<Msg>, Receiver<Msg>) = bounded(256);
+        let level = Arc::new(AtomicU32::new(0));
+        let (lvl, tx2) = (level.clone(), tx.clone());
+        let monitor = crate::linux::system_audio::SystemAudio::start(Box::new(move |samples: Vec<f32>, first: f64, peak: f32| {
+            lvl.store(peak.to_bits(), Ordering::Relaxed);
+            let _ = tx2.try_send(Msg::Samples(samples, first));
+        }))?;
+        let (sample_rate, channels) = (monitor.rate, monitor.channels);
+        let out_path = path.to_path_buf();
+        let writer = std::thread::Builder::new()
+            .name("dollyscope-audio".into())
+            .spawn(move || write_loop(rx, &out_path, sample_rate, channels, time))
+            .map_err(CaptureError::Io)?;
+        Ok(Self {
+            stream: None,
+            monitor: Some(monitor),
+            tx: Some(tx),
+            writer: Some(writer),
+            path: path.to_path_buf(),
+            sample_rate,
+            channels,
+            device: "System audio".into(),
+            level,
+        })
+    }
+
+    /// System audio without a way to capture it here: on Linux it needs the `pipewire` feature
+    /// (never an input device instead); on macOS it comes with the screen capture.
+    #[cfg(not(any(target_os = "windows", all(target_os = "linux", feature = "pipewire"))))]
+    pub(crate) fn start_system(_path: &Path, _time: Arc<TimeMap>) -> Result<Self> {
+        Err(CaptureError::Unavailable(if cfg!(target_os = "linux") {
+            "system audio needs PipeWire, and this build was made without it (the `pipewire` feature)".into()
+        } else {
+            "system audio comes with the screen capture on this platform".into()
+        }))
     }
 
     /// Peak level of the latest buffer (0–1).
@@ -146,6 +212,9 @@ impl AudioCapture {
     /// Stops and returns (frames written, start offset in recording seconds).
     pub fn finish(mut self) -> Result<(u64, f64)> {
         drop(self.stream.take());
+        // Joins the PipeWire thread, which drops its sender.
+        #[cfg(all(target_os = "linux", feature = "pipewire"))]
+        drop(self.monitor.take());
         drop(self.tx.take());
         match self.writer.take() {
             Some(w) => w.join().map_err(|_| CaptureError::Failed("audio writer panicked".into()))?,
@@ -187,13 +256,16 @@ pub(crate) fn write_loop(rx: Receiver<Msg>, path: &Path, rate: u32, channels: u1
     Ok((written, start_offset))
 }
 
-pub(crate) fn sender_for(path: &Path, rate: u32, channels: u16, time: Arc<TimeMap>) -> Result<(SystemAudioWriter, std::thread::JoinHandle<Result<(u64, f64)>>)> {
+pub(crate) fn sender_for(
+    path: &Path,
+    rate: u32,
+    channels: u16,
+    time: Arc<TimeMap>,
+) -> Result<(SystemAudioWriter, std::thread::JoinHandle<Result<(u64, f64)>>)> {
     let (tx, rx) = bounded(512);
     let p = path.to_path_buf();
-    let handle = std::thread::Builder::new()
-        .name("dollyscope-system-audio".into())
-        .spawn(move || write_loop(rx, &p, rate, channels, time))
-        .map_err(CaptureError::Io)?;
+    let handle =
+        std::thread::Builder::new().name("dollyscope-system-audio".into()).spawn(move || write_loop(rx, &p, rate, channels, time)).map_err(CaptureError::Io)?;
     Ok((SystemAudioWriter { tx }, handle))
 }
 

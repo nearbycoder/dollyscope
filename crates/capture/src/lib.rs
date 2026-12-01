@@ -131,6 +131,17 @@ pub fn request_microphone_permission() {
     platform::request_microphone_permission()
 }
 
+/// Asks for camera access (macOS shows its prompt; elsewhere this opens the settings page when the
+/// camera was turned off for apps).
+pub fn request_camera_permission() {
+    #[cfg(target_os = "macos")]
+    platform::request_camera_permission();
+    #[cfg(not(target_os = "macos"))]
+    if permissions().camera == Permission::Denied {
+        platform::open_permission_settings("camera");
+    }
+}
+
 /// Opens the OS settings page for a permission.
 pub fn open_permission_settings(which: &str) {
     platform::open_permission_settings(which)

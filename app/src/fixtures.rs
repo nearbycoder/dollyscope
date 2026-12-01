@@ -61,9 +61,11 @@ pub fn sample_project(library: &Path) -> Option<ProjectDir> {
         return Some(e.dir);
     }
     let dir = lib.create_dir("sample").ok()?;
-    let codec = if !media::encode::working_encoders(Codec::H264).is_empty() { Codec::H264 } else { return None };
+    // Recorded as this computer would: H.264, or Motion JPEG without an H.264 encoder.
+    let codec = media::encode::recording_codec(Codec::H264, W, H, FPS);
     let cfg = VideoConfig { width: W, height: H, fps: FPS, codec, bitrate: 6_000_000, keyint_secs: 1.0, realtime: false };
     let mut w = Mp4Writer::create(&dir.file("screen.mp4"), &cfg, None, WriterOptions::default()).ok()?;
+    let screen_codec = w.codec_description();
     let n = (SECS * FPS) as usize;
     for i in 0..n {
         let t = i as f64 / FPS;
@@ -110,7 +112,7 @@ pub fn sample_project(library: &Path) -> Option<ProjectDir> {
         app_version: env!("CARGO_PKG_VERSION").into(),
         platform: capture::platform_name().into(),
         source: SourceKind::Window { app: "Sample App".into(), title: "Dashboard".into() },
-        screen: VideoTrackMeta { file: "screen.mp4".into(), width: W, height: H, fps: FPS, codec: "h264".into(), start_offset: 0.0, duration: SECS, scale: 2.0 },
+        screen: VideoTrackMeta { file: "screen.mp4".into(), width: W, height: H, fps: FPS, codec: screen_codec, start_offset: 0.0, duration: SECS, scale: 2.0 },
         camera: None,
         mic: Some(AudioTrackMeta { file: "mic.wav".into(), sample_rate: 48_000, channels: 1, start_offset: 0.0, duration: SECS, device: "Sample mic".into() }),
         system_audio: None,

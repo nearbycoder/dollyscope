@@ -203,7 +203,11 @@ pub(super) fn displays() -> Result<Vec<Display>> {
 /// EWMH window manager runs.
 fn client_list(x: &Conn, a: &Atoms) -> Vec<XWindow> {
     for (prop, bottom_up) in [(a._NET_CLIENT_LIST_STACKING, true), (a._NET_CLIENT_LIST, false)] {
-        let list: Option<Vec<u32>> = x.c.get_property(false, x.root, prop, AtomEnum::WINDOW, 0, 1 << 16).ok().and_then(|ck| ck.reply().ok()).and_then(|r| r.value32().map(|v| v.collect()));
+        let list: Option<Vec<u32>> =
+            x.c.get_property(false, x.root, prop, AtomEnum::WINDOW, 0, 1 << 16)
+                .ok()
+                .and_then(|ck| ck.reply().ok())
+                .and_then(|r| r.value32().map(|v| v.collect()));
         if let Some(mut list) = list
             && !list.is_empty()
         {
@@ -609,7 +613,9 @@ pub(super) fn start_screen(cfg: &StreamConfig, sink: Arc<dyn Sink>) -> Result<Bo
         }
         Target::Area { display: id, rect } => {
             let d = display(id)?;
-            let r = logic::area_rect(bounds(&d), *rect).and_then(|r| r.intersect(&screen)).ok_or_else(|| CaptureError::Unavailable("The selected area is empty.".into()))?;
+            let r = logic::area_rect(bounds(&d), *rect)
+                .and_then(|r| r.intersect(&screen))
+                .ok_or_else(|| CaptureError::Unavailable("The selected area is empty.".into()))?;
             (Source::Fixed(r), r, SourceKind::Area { display: d.name })
         }
         Target::Window(id) => {
@@ -727,7 +733,8 @@ impl Probe for X11Probe {
             return self.unchanged();
         }
         let png = encode_png(w as u32, h as u32, &logic::argb_premul_to_rgba(&pixels[..count]));
-        let sample = ShapeSample { key, kind: logic::cursor_kind(&name), png, hotspot: [hot_x as f32, hot_y as f32], size: [w as u32, h as u32], scale: self.scale };
+        let sample =
+            ShapeSample { key, kind: logic::cursor_kind(&name), png, hotspot: [hot_x as f32, hot_y as f32], size: [w as u32, h as u32], scale: self.scale };
         self.last = Some(sample.clone());
         Some(sample)
     }

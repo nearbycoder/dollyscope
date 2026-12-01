@@ -23,12 +23,16 @@ fn get(url: &str) -> Result<Vec<u8>, String> {
 }
 
 /// Finds the newest signed manifest among recent releases (pre-releases included while the app
-/// itself is a pre-release).
+/// itself is a pre-release), if it's newer than this version.
 pub fn fetch_latest() -> Result<Option<UpdateManifest>, String> {
+    fetch_newest(env!("CARGO_PKG_VERSION")).map(|m| m.filter(|m| m.is_newer_than(env!("CARGO_PKG_VERSION"))))
+}
+
+/// The newest release with a valid signed manifest, as seen by version `current`.
+pub fn fetch_newest(current: &str) -> Result<Option<UpdateManifest>, String> {
     let key = licensing::update_public_key().ok_or("this build has no update key")?;
     let body = get(RELEASES)?;
     let releases: serde_json::Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
-    let current = env!("CARGO_PKG_VERSION");
     let include_pre = licensing::Version::parse(current).is_some_and(|v| v.is_prerelease());
     let mut best: Option<UpdateManifest> = None;
     for r in releases.as_array().into_iter().flatten() {
@@ -45,7 +49,61 @@ pub fn fetch_latest() -> Result<Option<UpdateManifest>, String> {
             best = Some(m);
         }
     }
-    Ok(best.filter(|m| m.is_newer_than(current)))
+    Ok(best)
+}
+
+/// Downloads this computer's installer next to the person's other downloads, checks it against the
+/// signed manifest's SHA-256 (a mismatch deletes it), then opens it: the disk image on macOS, the
+/// installer on Windows, the file manager on Linux.
+pub fn download(s: &mut Ui) {
+    let Some(info) = s.update_info.as_mut() else { return };
+    let Some(asset) = info.asset.clone() else { return };
+    if info.progress.is_some() {
+        return;
+    }
+    info.progress = Some(0.0);
+    info.error = None;
+    info.file = None;
+    let dest = dirs::download_dir().unwrap_or_else(std::env::temp_dir).join(&asset.name);
+    let handle = s.handle.clone();
+    s.spawn(
+        move || {
+            let report = |p: f32| {
+                if let Some(h) = &handle {
+                    h.update(move |s: &mut Ui, _| {
+                        if let Some(i) = s.update_info.as_mut()
+                            && i.progress.is_some()
+                        {
+                            i.progress = Some(p);
+                        }
+                    });
+                }
+            };
+            captions::download(&asset.url, &dest, &asset.sha256, asset.size, report).map(|_| dest).map_err(|e| match e {
+                captions::CaptionError::Checksum => "The download didn't match the signed checksum, so it was deleted. Try again, or download from the website.".to_string(),
+                e => format!("Couldn't download the update: {e}"),
+            })
+        },
+        |s, result, tx| {
+            let Some(info) = s.update_info.as_mut() else { return };
+            info.progress = None;
+            match result {
+                Ok(path) => {
+                    open_installer(&path, tx);
+                    info.file = Some(path);
+                }
+                Err(e) => info.error = Some(e),
+            }
+        },
+    );
+}
+
+pub fn open_installer(path: &std::path::Path, tx: &mut rune::Tx) {
+    if cfg!(target_os = "linux") {
+        let _ = tx.reveal_path(path);
+    } else {
+        let _ = tx.open_path(path);
+    }
 }
 
 /// Checks in the background (`manual` skips the once-a-day limit).
@@ -64,9 +122,9 @@ pub fn check(s: &mut Ui, manual: bool) {
     s.save_settings();
     s.spawn(fetch_latest, move |s, r, _| match r {
         Ok(Some(m)) => {
-            let url = m.asset_for_this_platform().map(|a| a.url.clone()).unwrap_or_else(|| format!("{}download/", crate::ui::SITE_URL));
+            let asset = m.asset_for_this_platform().cloned();
             s.update = UpdateState::Available(m.version.clone());
-            s.update_info = Some(UpdateInfo { version: m.version, notes: m.notes, url });
+            s.update_info = Some(UpdateInfo { version: m.version, notes: m.notes, url: format!("{}download/", crate::ui::SITE_URL), asset, ..Default::default() });
             if manual || !s.headless {
                 s.toast(crate::state::ToastKind::Info, "An update is available", "See Settings → Updates.");
             }

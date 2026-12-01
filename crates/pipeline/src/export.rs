@@ -1,6 +1,8 @@
 //! Export: every output frame is decoded, composited on the GPU, converted to NV12 on the GPU and
-//! encoded by the OS/GPU encoder, with the mixed audio alongside. GIFs render RGBA at their own
-//! size and frame rate.
+//! encoded by the OS/GPU encoder (or Cisco's OpenH264 where that's all there is, once the person
+//! has downloaded it), with the mixed audio alongside. GIFs render RGBA at their own size and
+//! frame rate. Sources can be H.264, HEVC or Motion JPEG (recordings made without an H.264
+//! encoder); the decoder hands every one over as BT.709 limited-range NV12.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

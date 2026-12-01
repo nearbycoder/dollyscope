@@ -172,7 +172,15 @@ pub struct Recording {
 pub struct UpdateInfo {
     pub version: String,
     pub notes: String,
+    /// The download page (used when the release has no installer for this computer).
     pub url: String,
+    /// This computer's installer from the signed manifest (name, URL, SHA-256, size).
+    pub asset: Option<licensing::UpdateAsset>,
+    /// Download progress (0–1) while downloading.
+    pub progress: Option<f32>,
+    /// The verified installer once downloaded.
+    pub file: Option<std::path::PathBuf>,
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -219,6 +227,8 @@ pub struct Ui {
     pub headless: bool,
     pub clock: f64,
     pub hevc_available: bool,
+    /// The encoders this computer has, and the optional OpenH264 download.
+    pub codecs: crate::codecs::Codecs,
     /// Caption model download progress (0–1) while downloading.
     pub model_download: Option<f32>,
     /// Finished background jobs waiting to be applied (headless runs and tests, whose runtime
@@ -271,6 +281,7 @@ impl Ui {
             headless,
             clock: 0.0,
             hevc_available: false,
+            codecs: Default::default(),
             model_download: None,
             jobs: Arc::default(),
         };
@@ -334,6 +345,19 @@ impl Ui {
                 });
             }
             None => log::warn!("spawn before the app handle was set"),
+        }
+    }
+
+    /// Posts state changes from a worker thread while it runs (download progress): through the
+    /// app handle, or the job queue in headless runs.
+    pub fn poster(&self) -> impl Fn(Job) + Send + Clone + 'static {
+        let (headless, jobs, handle) = (self.headless, self.jobs.clone(), self.handle.clone());
+        move |job: Job| {
+            if headless {
+                jobs.lock().push(job);
+            } else if let Some(h) = &handle {
+                h.update(move |s, tx| job(s, tx));
+            }
         }
     }
 

@@ -416,3 +416,194 @@ fn webcam_bubble_drags_in_the_preview() {
     h.key(Key::Command('z'), Mods { cmd: true, ..Mods::default() });
     assert_eq!(h.rt.state.editor.as_ref().unwrap().op.project.camera.position, [0.8, 0.7]);
 }
+
+#[test]
+fn opening_a_project_folder_opens_the_editor() {
+    if !has_encoder() {
+        return;
+    }
+    let mut h = harness(onboarded);
+    let lib = h.rt.state.library_dir();
+    let dir = crate::fixtures::sample_project(&lib).expect("sample project");
+    let other = h.root.join("notes.txt");
+    std::fs::write(&other, "not a project").unwrap();
+    let paths = vec![other, dir.path().to_path_buf()];
+    h.rt.update(move |s, tx| crate::on_open_files(s, &paths, tx));
+    h.settle();
+    assert_eq!(h.rt.state.screen, Screen::Editor);
+    assert!(h.has("timeline"));
+}
+
+/// Key of the focused element, if any.
+fn focused(h: &H) -> Option<String> {
+    h.rt.elements().into_iter().find(|e| e.focused && !e.exiting).and_then(|e| e.key)
+}
+
+#[test]
+fn onboarding_works_with_the_keyboard_alone() {
+    let mut h = harness(|_| {});
+    // Tab until the primary button has focus, then Enter, through every step.
+    for step in ["onboarding-permissions", "onboarding-trial", "onboarding-ready"] {
+        let mut tabs = 0;
+        while focused(&h).as_deref() != Some("onboarding-next") {
+            h.key(Key::Tab, Mods::default());
+            tabs += 1;
+            assert!(tabs < 30, "Tab never reached the Next button (focus: {:?})", focused(&h));
+        }
+        h.key(Key::Enter, Mods::default());
+        h.settle();
+        assert!(h.has(step), "Enter on Next reached {step}");
+    }
+    while focused(&h).as_deref() != Some("onboarding-next") {
+        h.key(Key::Tab, Mods::default());
+    }
+    h.key(Key::Text(" ".into()), Mods::default());
+    h.settle();
+    assert_eq!(h.rt.state.screen, Screen::Home, "Space activates the focused button too");
+}
+
+#[test]
+fn record_with_nothing_to_capture_explains_itself() {
+    let mut h = harness(onboarded);
+    // Headless runs list no displays, like a machine where capture is unavailable.
+    h.rt.update(crate::recording::start_now);
+    // macOS/Windows refuse at once; Linux asks the (absent) portal and fails in the background.
+    h.wait("the recording attempt to end", |s| s.recording.is_none());
+    h.settle();
+    let toast = h.rt.state.toasts.iter().find(|t| t.kind == crate::state::ToastKind::Error).expect("an error toast explains why");
+    assert!(toast.title == "Nothing to record" || toast.title == "Couldn't start recording", "{}", toast.title);
+    assert!(h.rt.elements().iter().any(|e| !e.exiting && e.text.as_deref() == Some(toast.title.as_str())), "the toast is on screen");
+    h.snap("error-nothing-to-record");
+}
+
+/// A computer without an H.264 encoder (Linux without VA-API H.264, Windows N, a VM): MP4 export
+/// offers the one-time OpenH264 download from Cisco with Cisco's attribution, GIF export stays
+/// available, a failed download explains itself and can be retried, and Settings shows the
+/// codec with a Remove button.
+#[test]
+fn no_h264_encoder_offers_the_openh264_download() {
+    use crate::codecs::OpenH264State;
+    use crate::state::ExportPreset;
+    const ATTRIBUTION: &str = "OpenH264 Video Codec provided by Cisco Systems, Inc.";
+    let mut h = harness(onboarded);
+    let lib = h.rt.state.library_dir();
+    // Recorded as such a computer would: Motion JPEG.
+    let dir = crate::fixtures::sample_project(&lib).expect("sample project");
+    // The "download" is a local file that passes the hash checks but is no library Cisco built,
+    // so it installs and then fails to load: no network, nothing loaded.
+    let (src, bin) = crate::codecs::fake_download(&h.root);
+    let src2 = src.clone();
+    h.rt.update(move |s, _| {
+        s.codecs.hardware = Some(Vec::new());
+        s.codecs.openh264 = OpenH264State::Missing;
+        s.codecs.local_source = Some((src2, bin));
+        s.open_editor(dir);
+        s.export.open = true;
+        s.export.preset = ExportPreset::Original;
+    });
+    h.settle();
+    let el = |h: &H, key: &str| h.rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no element {key}"));
+    assert!(h.has("codec-download-card"), "the card replaces the MP4 settings");
+    assert!(!h.has("export-quality") && !h.has("export-summary"));
+    assert_eq!(h.text("codec-attribution"), ATTRIBUTION);
+    let download = el(&h, "codec-download");
+    assert_eq!(download.role, "button");
+    assert!(download.label.as_deref().is_some_and(|l| l.starts_with("Download OpenH264 (") && l.ends_with(" MB)")), "{:?}", download.label);
+    assert_eq!(el(&h, "codec-license").role, "link");
+    assert_eq!(el(&h, "codec-download-card").label.as_deref(), Some("H.264 codec needed"));
+    assert!(!el(&h, "export-go").focusable, "Export is unavailable until there's an encoder");
+    let a11y = h.rt.accessibility_json().to_string();
+    for label in ["H.264 codec needed", "Cisco's license", ATTRIBUTION] {
+        assert!(a11y.contains(label), "accessible text {label:?} missing");
+    }
+    h.snap("export-codec-card");
+    // GIF needs no encoder.
+    h.rt.update(|s, _| s.export.preset = ExportPreset::Gif);
+    h.settle();
+    assert!(!h.has("codec-download-card") && el(&h, "export-go").focusable);
+    h.rt.update(|s, _| s.export.preset = ExportPreset::Web);
+    h.settle();
+
+    // The download verifies and installs, but this file won't load: an error and Try Again, and
+    // nothing is left installed or turned on.
+    h.click("codec-download");
+    h.wait("the download to finish", |s| matches!(s.codecs.openh264, OpenH264State::Failed(_)));
+    h.settle();
+    assert!(h.has("codec-download-error") && h.has("codec-download-retry"), "{:?}", h.rt.state.codecs.openh264);
+    assert!(h.text("codec-download-error").starts_with("Couldn't install OpenH264"), "{}", h.text("codec-download-error"));
+    assert!(!media::openh264::is_installed(&h.rt.state.paths.codecs(), bin) && !media::openh264::is_active());
+    h.snap("export-codec-error");
+    // A corrupted download fails its checksum before anything is unpacked.
+    let mut bytes = std::fs::read(&src).unwrap();
+    bytes[40] ^= 0x01;
+    std::fs::write(&src, &bytes).unwrap();
+    h.click("codec-download-retry");
+    h.wait("the retry to finish", |s| matches!(&s.codecs.openh264, OpenH264State::Failed(e) if e.contains("checksum")));
+    h.settle();
+    assert!(h.text("codec-download-error").contains("checksum"), "{}", h.text("codec-download-error"));
+
+    // Once OpenH264 is installed, MP4 export is back and the dialog credits Cisco.
+    h.rt.update(|s, _| s.codecs.openh264 = OpenH264State::Installed);
+    h.settle();
+    assert!(!h.has("codec-download-card") && h.has("export-quality") && el(&h, "export-go").focusable);
+    assert!(h.has("export-openh264-note"));
+    assert!(h.rt.accessibility_json().to_string().contains(&format!("H.264 by OpenH264 · {ATTRIBUTION}")));
+
+    // Settings → Recording: what records and exports, the codec, and Remove.
+    h.rt.update(|s, _| {
+        s.export.open = false;
+        s.screen = Screen::Settings;
+        s.settings_tab = SettingsTab::Recording;
+    });
+    h.settle();
+    assert!(h.has("encoder-status") && h.has("openh264-status"));
+    assert_eq!(h.text("openh264-attribution"), ATTRIBUTION);
+    let remove = el(&h, "openh264-remove");
+    assert_eq!((remove.role, remove.label.as_deref()), ("button", Some("Remove OpenH264")));
+    h.snap("settings-recording-openh264");
+    h.click("openh264-remove");
+    assert_eq!(h.rt.state.codecs.openh264, OpenH264State::Missing);
+    assert!(h.has("openh264-download"), "it can be downloaded again from here");
+    assert_eq!(el(&h, "openh264-download").label.as_deref(), Some("Download OpenH264"));
+    h.click("settings-tab-about");
+    assert!(h.text("about-openh264").starts_with(ATTRIBUTION), "{}", h.text("about-openh264"));
+}
+
+#[test]
+fn update_card_shows_download_progress_and_verification() {
+    let mut h = harness(onboarded);
+    h.rt.update(|s, _| {
+        s.screen = Screen::Settings;
+        s.settings_tab = SettingsTab::Updates;
+        s.update = crate::state::UpdateState::Available("1.0.1".into());
+        s.update_info = Some(crate::state::UpdateInfo {
+            version: "1.0.1".into(),
+            notes: "Fixes.".into(),
+            url: "https://example.invalid/download/".into(),
+            asset: Some(licensing::UpdateAsset { name: "Dollyscope-1.0.1.dmg".into(), url: "https://example.invalid/x.dmg".into(), sha256: "00".repeat(32), size: 42 << 20 }),
+            ..Default::default()
+        });
+    });
+    h.settle();
+    assert!(h.has("update-card"));
+    assert!(h.text("update-download").is_empty() || h.has("update-download"));
+    assert!(h.rt.elements().iter().any(|e| e.label.as_deref() == Some("Download (42 MB)")), "the size is on the button");
+    h.snap("settings-update-available");
+    h.rt.update(|s, _| s.update_info.as_mut().unwrap().progress = Some(0.4));
+    h.settle();
+    assert!(h.has("update-progress") && !h.has("update-download"));
+    h.rt.update(|s, _| {
+        let i = s.update_info.as_mut().unwrap();
+        i.progress = None;
+        i.error = Some("The download didn't match the signed checksum, so it was deleted.".into());
+    });
+    h.settle();
+    assert!(h.has("update-error") && h.has("update-download"), "a failed download can be retried");
+    h.rt.update(|s, _| {
+        let i = s.update_info.as_mut().unwrap();
+        i.error = None;
+        i.file = Some(PathBuf::from("/tmp/Dollyscope-1.0.1.dmg"));
+    });
+    h.settle();
+    assert!(h.has("update-verified") && h.has("update-open"));
+}

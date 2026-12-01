@@ -48,6 +48,7 @@ winresource = "0.1"
 
 [dev-dependencies]
 tempfile.workspace = true
+bzip2.workspace = true
 png.workspace = true
 ed25519-dalek.workspace = true
 

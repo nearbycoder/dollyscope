@@ -1,18 +1,23 @@
 //! Media I/O on FFmpeg's libraries (an LGPL-2.1+ build, dynamically linked; see
 //! `scripts/ffmpeg/build-ffmpeg.sh`). H.264 and HEVC are only ever *encoded* by the operating
 //! system's or the GPU's encoder (VideoToolbox, Media Foundation, NVENC, AMF, VA-API); no software
-//! H.264/HEVC encoder ships in the app.
+//! H.264/HEVC encoder ships in the app. Computers without one record Motion JPEG (FFmpeg's own,
+//! royalty-free) and can export H.264 through Cisco's OpenH264, which the person downloads from
+//! Cisco when they ask for it ([`openh264`], `docs/openh264.md`).
 //!
 //! - [`encode::Mp4Writer`]: NV12/BGRA frames + float audio in, MP4 out.
 //! - [`decode::VideoDecoder`]: seekable, hardware-accelerated where available, NV12 out.
 //! - [`audio`]: streaming audio reader (any format FFmpeg reads → 48 kHz float) and WAV writer.
 //! - [`gif::GifWriter`]: palette-quantized animated GIFs.
+//! - [`color`]: YCbCr conversions between JPEG's colour space and the compositor's.
 
 pub mod audio;
+pub mod color;
 pub mod decode;
 pub mod encode;
 pub mod gif;
 mod hw;
+pub mod openh264;
 
 pub use ffmpeg_next as ff;
 

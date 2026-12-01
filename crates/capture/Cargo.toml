@@ -10,12 +10,16 @@ publish.workspace = true
 name = "capture"
 
 [features]
-default = ["recorder", "wayland"]
+default = ["recorder", "pipewire"]
 # The recording session (FFmpeg encoding, cpal audio). Off, only the platform capture backends
 # build, which lets them be checked for other targets without FFmpeg or audio libraries.
 recorder = ["dep:media", "dep:effects", "dep:cpal", "dep:png", "dep:nokhwa", "dep:image"]
-# Wayland screen capture through the xdg-desktop-portal and PipeWire (Linux).
-wayland = ["dep:ashpd", "dep:pipewire", "dep:tokio"]
+# PipeWire (Linux): Wayland screen capture through the xdg-desktop-portal, and system audio (the
+# default output's monitor) in X11 and Wayland sessions. Without it, Linux system audio is
+# unavailable (never an input device instead).
+pipewire = ["dep:ashpd", "dep:pipewire", "dep:tokio"]
+# The earlier name of `pipewire`.
+wayland = ["pipewire"]
 
 [dependencies]
 model.workspace = true

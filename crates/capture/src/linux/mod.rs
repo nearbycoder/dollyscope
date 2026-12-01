@@ -1,12 +1,15 @@
-//! Linux backend. On Wayland (with the `wayland` feature) the xdg-desktop-portal ScreenCast
+//! Linux backend. On Wayland (with the `pipewire` feature) the xdg-desktop-portal ScreenCast
 //! interface picks a monitor or window and PipeWire delivers its frames and pointer position; on
 //! X11 the screen is grabbed with MIT-SHM (or plain GetImage), the pointer and its shape come from
-//! QueryPointer and XFixes, and keys from polling the keymap. System audio is a PulseAudio/PipeWire
-//! monitor source through cpal (see `mic.rs`). The OS-independent parts live in `linux_logic.rs`.
+//! QueryPointer and XFixes, and keys from polling the keymap. System audio, in either session, is
+//! the default output's PipeWire monitor (`system_audio.rs`, used by `mic.rs`). The
+//! OS-independent parts live in `linux_logic.rs`.
 
-mod x11;
-#[cfg(feature = "wayland")]
+#[cfg(feature = "pipewire")]
+pub(crate) mod system_audio;
+#[cfg(feature = "pipewire")]
 mod wayland;
+mod x11;
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -20,12 +23,12 @@ use crate::{CaptureError, Display, Permission, Permissions, Result, ScreenStream
 /// if the app is started before the session variables are final).
 fn session() -> SessionKind {
     let var = |k: &str| std::env::var(k).ok();
-    detect_session(var("WAYLAND_DISPLAY").as_deref(), var("XDG_SESSION_TYPE").as_deref(), var("DISPLAY").as_deref(), cfg!(feature = "wayland"))
+    detect_session(var("WAYLAND_DISPLAY").as_deref(), var("XDG_SESSION_TYPE").as_deref(), var("DISPLAY").as_deref(), cfg!(feature = "pipewire"))
 }
 
 fn no_session() -> CaptureError {
     let on_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
-    if on_wayland && !cfg!(feature = "wayland") {
+    if on_wayland && !cfg!(feature = "pipewire") {
         CaptureError::Unavailable("This is a Wayland session, but this build has no Wayland screen capture and there's no X11 DISPLAY to fall back to.".into())
     } else {
         CaptureError::Unavailable("No graphical session found: neither WAYLAND_DISPLAY nor DISPLAY is set.".into())
@@ -69,7 +72,7 @@ fn find_program(name: &str) -> Option<PathBuf> {
 
 pub fn displays() -> Result<Vec<Display>> {
     match session() {
-        #[cfg(feature = "wayland")]
+        #[cfg(feature = "pipewire")]
         SessionKind::Wayland => Ok(wayland::displays()),
         SessionKind::X11 => x11::displays(),
         _ => Err(no_session()),
@@ -89,7 +92,7 @@ pub fn windows() -> Result<Vec<Window>> {
 /// shares a screen or window, or cancels), so call it off the UI thread.
 pub fn start_screen(cfg: &StreamConfig, sink: Arc<dyn Sink>) -> Result<Box<dyn ScreenStream>> {
     match session() {
-        #[cfg(feature = "wayland")]
+        #[cfg(feature = "pipewire")]
         SessionKind::Wayland => wayland::start_screen(cfg, sink),
         SessionKind::X11 => x11::start_screen(cfg, sink),
         _ => Err(no_session()),

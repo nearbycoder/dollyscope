@@ -1,14 +1,18 @@
 //! The export dialog: presets, codec, frame rate, quality, then a save dialog and a progress bar.
+//! On a computer with no H.264 encoder, MP4 presets show the one-time OpenH264 download instead
+//! (`crate::codecs`); GIF needs no encoder.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use media::encode::Codec;
+use media::openh264;
 use model::Aspect;
 use pipeline::{ExportFormat, ExportJob, ExportProgress};
 use rune::{Color, El, Tx, col, el, icon, row};
 use rune_kit::Kit;
 
+use crate::codecs::{self, OpenH264State};
 use crate::state::{ExportPreset, ToastKind, Ui};
 use crate::theme::{Brand, icons};
 use crate::ui::widgets::*;
@@ -119,7 +123,10 @@ pub fn dialog(s: &Ui, k: &Kit, b: &Brand) -> El {
         let presets: Vec<&str> = ExportPreset::ALL.iter().map(|p| p.label()).collect();
         let pi = ExportPreset::ALL.iter().position(|p| *p == e.preset).unwrap_or(0);
         body = body.child(segmented_row(k, b, "export-preset", "Preset", &presets, pi, |s, i| s.export.preset = ExportPreset::ALL[i]));
-        if e.preset != ExportPreset::Gif {
+        let blocked = mp4_blocked(s);
+        if blocked {
+            body = body.child(codec_card(s, b));
+        } else if e.preset != ExportPreset::Gif {
             if s.hevc_available {
                 body = body.child(segmented_row(k, b, "export-codec", "Codec", &["H.264 (plays everywhere)", "HEVC (smaller)"], if e.hevc { 1 } else { 0 }, |s, i| s.export.hevc = i == 1));
             }
@@ -127,8 +134,18 @@ pub fn dialog(s: &Ui, k: &Kit, b: &Brand) -> El {
                 body = body.child(segmented_row(k, b, "export-fps", "Frame rate", &["30 fps", "60 fps"], if e.fps >= 60 { 1 } else { 0 }, |s, i| s.export.fps = if i == 1 { 60 } else { 30 }));
             }
             body = body.child(slider_row_w(k, b, "export-quality", "Quality", e.quality, 0.0..=1.0, 0.05, format!("{:.0}%", e.quality * 100.0), 436.0, |s, v| s.export.quality = v));
+            if s.codecs.exports_with_openh264() {
+                body = body.child(
+                    row()
+                        .key("export-openh264-note")
+                        .gap(8.0)
+                        .items_center()
+                        .child(icon(&icons::CHECK, 14.0).color(b.good))
+                        .child(txt(format!("H.264 by OpenH264 · {}", openh264::ATTRIBUTION), 11.5, 500.0, b.muted).wrap().grow(1.0).shrink()),
+                );
+            }
         }
-        if let Some((w, h, fps, _, _)) = plan(s) {
+        if let Some((w, h, fps, _, _)) = plan(s).filter(|_| !blocked) {
             body = body.child(txt(format!("{w} × {h} · {fps:.0} fps · about {:.0} MB", estimate_mb(s).unwrap_or(0.0).max(1.0)), 12.0, 500.0, b.muted).key("export-summary"));
         }
         if s.watermark() {
@@ -144,7 +161,8 @@ pub fn dialog(s: &Ui, k: &Kit, b: &Brand) -> El {
                     .child(txt("Your trial has ended, so this export carries a small watermark. Buy a license to remove it.", 12.0, 400.0, b.ink).wrap().grow(1.0).shrink()),
             );
         }
-        body = body.child(row().gap(8.0).justify_end().child(button(b, "export-cancel-dialog", "Cancel", None, false, |s, _| s.export.open = false)).child(button(b, "export-go", "Export…", Some(&icons::EXPORT), true, choose_destination)));
+        let go = if blocked { button_disabled(b, "export-go", "Export…", Some(&icons::EXPORT), true) } else { button(b, "export-go", "Export…", Some(&icons::EXPORT), true, choose_destination) };
+        body = body.child(row().gap(8.0).justify_end().child(button(b, "export-cancel-dialog", "Cancel", None, false, |s, _| s.export.open = false)).child(go));
     }
     el().key("export-dialog")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -160,6 +178,54 @@ pub fn dialog(s: &Ui, k: &Kit, b: &Brand) -> El {
         .child(body)
 }
 
+/// MP4 is picked but nothing here can encode H.264 (yet).
+fn mp4_blocked(s: &Ui) -> bool {
+    s.export.preset != ExportPreset::Gif && !s.codecs.can_export_h264()
+}
+
+/// Shown in place of the MP4 settings on a computer with no H.264 encoder: the one-time,
+/// opt-in OpenH264 download from Cisco, with its attribution.
+fn codec_card(s: &Ui, b: &Brand) -> El {
+    let size = codecs::download_size();
+    let mut card = col()
+        .key("codec-download-card")
+        .role("group")
+        .label("H.264 codec needed")
+        .w_full()
+        .gap(10.0)
+        .padding(14.0)
+        .radius(10.0)
+        .fill(b.raised)
+        .border(1.0, b.amber.alpha(0.35))
+        .child(row().gap(8.0).items_center().child(icon(&icons::DOWNLOAD, 16.0).color(b.amber)).child(txt("This computer has no H.264 encoder", 13.0, 650.0, b.ink)));
+    if s.codecs.openh264 == OpenH264State::Unsupported {
+        return card.child(txt("MP4 export needs one, and Cisco publishes no OpenH264 codec for this kind of computer. GIF export works without it.", 12.0, 400.0, b.muted).wrap().key("codec-unsupported"));
+    }
+    card = card
+        .child(txt(format!("MP4 export needs one. Dollyscope can download Cisco's free OpenH264 codec ({size}) once, straight from Cisco, and use it from then on. You can remove it in Settings → Recording. GIF export works without it."), 12.0, 400.0, b.muted).wrap())
+        .child(txt(openh264::ATTRIBUTION, 12.0, 600.0, b.ink).key("codec-attribution"));
+    let license = link(b, "codec-license", "Cisco's license", openh264::LICENSE_URL);
+    match &s.codecs.openh264 {
+        OpenH264State::Downloading(p) => {
+            let p = p.clamp(0.0, 1.0);
+            card.child(
+                el().key("codec-download-progress").role("progressbar").label("Downloading OpenH264").range_value(p as f64, 0.0, 1.0).w_full().h(6.0).radius(3.0).fill(b.line).child(el().h_full().w_frac(p).radius(3.0).fill(b.amber)),
+            )
+            .child(txt(format!("Downloading and verifying… {:.0}%", p * 100.0), 11.5, 500.0, b.muted).key("codec-download-status"))
+        }
+        OpenH264State::Failed(err) => card
+            .child(txt(format!("Couldn't install OpenH264: {err}"), 12.0, 500.0, b.tally).wrap().key("codec-download-error").live_region(rune::LiveRegion::Polite))
+            .child(row().gap(12.0).items_center().child(button(b, "codec-download-retry", "Try Again", Some(&icons::RESTART), true, |s, _| codecs::start_download(s)).label("Try downloading OpenH264 again")).child(license)),
+        _ => card.child(
+            row()
+                .gap(12.0)
+                .items_center()
+                .child(button(b, "codec-download", &format!("Download OpenH264 ({size})"), Some(&icons::DOWNLOAD), true, |s, _| codecs::start_download(s)))
+                .child(license),
+        ),
+    }
+}
+
 fn sanitize(name: &str) -> String {
     let n: String = name.chars().map(|c| if c.is_alphanumeric() || " -_.()".contains(c) { c } else { '-' }).collect();
     let n = n.trim().to_string();
@@ -167,6 +233,9 @@ fn sanitize(name: &str) -> String {
 }
 
 fn choose_destination(s: &mut Ui, tx: &mut Tx) {
+    if mp4_blocked(s) {
+        return;
+    }
     let Some((_, _, _, fmt, _)) = plan(s) else { return };
     let ext = if matches!(fmt, ExportFormat::Gif) { "gif" } else { "mp4" };
     let title = s.editor.as_ref().map(|e| e.title.text.to_string()).unwrap_or_default();

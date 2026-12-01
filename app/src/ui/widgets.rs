@@ -39,6 +39,7 @@ pub fn icon_button(b: &Brand, key: &str, i: &'static Icon, label: &str, active: 
         .hover_fill(b.ink.alpha(0.07))
         .press_fill(b.ink.alpha(0.12))
         .cursor(rune::Cursor::Pointer)
+        .press_on_return()
         .on_press_tx(on)
         .child(icon(i, 18.0).color(if active { b.amber } else { b.muted }))
 }
@@ -62,11 +63,27 @@ pub fn button(b: &Brand, key: &str, label: &str, i: Option<&'static Icon>, prima
         .hover_fill(if primary { b.amber.alpha(0.88) } else { b.ink.alpha(0.06) })
         .press_fill(if primary { b.amber.alpha(0.78) } else { b.ink.alpha(0.1) })
         .cursor(rune::Cursor::Pointer)
+        .press_on_return()
         .on_press_tx(on);
     if let Some(i) = i {
         r = r.child(icon(i, 16.0).color(fg));
     }
     r.child(txt(label, 13.0, 600.0, fg))
+}
+
+/// A button that can't be used right now: dimmed, announced as unavailable, no action.
+pub fn button_disabled(b: &Brand, key: &str, label: &str, i: Option<&'static Icon>, primary: bool) -> El {
+    let (bg, fg, border) = if primary { (b.amber, b.amber_ink, b.amber) } else { (b.raised, b.ink, b.line) };
+    let mut r = row().key(key).role("button").label(label).disabled(true).h(34.0).px(14.0).gap(8.0).items_center().justify_center().radius(9.0).fill(bg).border(1.0, border).opacity(0.45);
+    if let Some(i) = i {
+        r = r.child(icon(i, 16.0).color(fg));
+    }
+    r.child(txt(label, 13.0, 600.0, fg))
+}
+
+/// A text link that opens `url` in the browser.
+pub fn link(b: &Brand, key: &str, label: &str, url: &str) -> El {
+    el().key(key).href(url).label(label).focusable(true).cursor(rune::Cursor::Pointer).press_on_return().child(txt(label, 12.0, 600.0, b.amber))
 }
 
 /// The big red record button.
@@ -87,6 +104,7 @@ pub fn record_button(b: &Brand, key: &str, label: &str, shortcut: &str, on: impl
         .press_fill(b.tally.alpha(0.8))
         .shadow(6.0, 24.0, b.tally.alpha(0.35))
         .cursor(rune::Cursor::Pointer)
+        .press_on_return()
         .on_press_tx(on)
         .child(el().size(14.0, 14.0).radius(7.0).fill(Color::WHITE))
         .child(txt(label, 15.0, 700.0, Color::WHITE))

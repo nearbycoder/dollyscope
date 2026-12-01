@@ -68,6 +68,12 @@ cpal = "0.18"
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
 fontdue = "0.9"
 tempfile = "3"
+# Cisco's prebuilt OpenH264, loaded at run time after the person downloads it. Never the `source`
+# feature: only Cisco's own binary is covered by their H.264 patent license (docs/openh264.md).
+openh264 = { version = "0.9.10", default-features = false, features = ["libloading"] }
+openh264-sys2 = { version = "0.9.10", default-features = false, features = ["libloading"] }
+# Pure-Rust bzip2 (libbz2-rs-sys backend) for Cisco's .bz2 downloads.
+bzip2 = "0.6"
 
 # Cargo does not inherit [patch.crates-io] from dependencies; keep these on the same URL and rev as `rune`.
 [patch.crates-io]

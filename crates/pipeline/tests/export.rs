@@ -14,10 +14,15 @@ const W: u32 = 1280;
 const H: u32 = 720;
 
 fn make_project(dir: &std::path::Path) -> ProjectDir {
+    make_project_with(dir, Codec::H264)
+}
+
+fn make_project_with(dir: &std::path::Path, codec: Codec) -> ProjectDir {
     let pd = ProjectDir(dir.to_path_buf());
     // Screen: 4 s at 30 fps of a light "app" with a moving dark block.
-    let cfg = VideoConfig { width: W, height: H, fps: 30.0, codec: Codec::H264, bitrate: 4_000_000, keyint_secs: 1.0, realtime: true };
+    let cfg = VideoConfig { width: W, height: H, fps: 30.0, codec, bitrate: 4_000_000, keyint_secs: 1.0, realtime: true };
     let mut w = Mp4Writer::create(&pd.file("screen.mp4"), &cfg, None, WriterOptions::default()).unwrap();
+    let screen_codec = w.codec_description();
     for i in 0..120usize {
         let mut y = vec![220u8; (W * H) as usize];
         let bx = 100 + i * 8;
@@ -42,7 +47,7 @@ fn make_project(dir: &std::path::Path) -> ProjectDir {
         app_version: "1.0.0".into(),
         platform: "macos".into(),
         source: SourceKind::Display { name: "Test".into() },
-        screen: VideoTrackMeta { file: "screen.mp4".into(), width: W, height: H, fps: 30.0, codec: "h264".into(), start_offset: 0.0, duration: 4.0, scale: 1.0 },
+        screen: VideoTrackMeta { file: "screen.mp4".into(), width: W, height: H, fps: 30.0, codec: screen_codec, start_offset: 0.0, duration: 4.0, scale: 1.0 },
         camera: None,
         mic: Some(AudioTrackMeta { file: "mic.wav".into(), sample_rate: 48_000, channels: 1, start_offset: 0.0, duration: 4.0, device: "Test mic".into() }),
         system_audio: None,
@@ -124,4 +129,43 @@ fn exports_mp4_and_gif_with_edits() {
     assert!(matches!(export(&op, &comp, &job, &progress), Err(pipeline::PipelineError::Cancelled)));
     assert!(!tmp.path().join("cancel.mp4").exists());
     assert!(std::fs::read_dir(tmp.path()).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().ends_with(".partial")));
+}
+
+/// Computers without an H.264 encoder record Motion JPEG; the editor and export read it like any
+/// recording (here: GIF, which needs no encoder, and MP4 through whatever H.264 encoder exists).
+#[test]
+fn exports_a_motion_jpeg_recording() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pd = make_project_with(tmp.path(), Codec::Mjpeg);
+    let op = OpenProject::open(pd).unwrap();
+    assert!(op.meta.screen.is_motion_jpeg(), "{}", op.meta.screen.codec);
+    let comp = op.composition();
+    let gif = tmp.path().join("out.gif");
+    let (gw, gh) = comp.canvas.output_size_for_width(320);
+    let job = ExportJob { format: ExportFormat::Gif, path: gif.clone(), width: gw, height: gh, fps: 10.0, quality: 0.7, watermark: false };
+    match export(&op, &comp, &job, &ExportProgress::default()) {
+        Ok(r) => assert_eq!(r.frames, 30),
+        Err(pipeline::PipelineError::Gpu(e)) => {
+            eprintln!("no GPU, skipping: {e}");
+            return;
+        }
+        Err(e) => panic!("{e}"),
+    }
+    if media::encode::working_encoders(Codec::H264).is_empty() {
+        eprintln!("no H.264 encoder here; skipping the MP4 half");
+        return;
+    }
+    let (w, h) = comp.canvas.output_size(720);
+    let out = tmp.path().join("out.mp4");
+    let job = ExportJob { format: ExportFormat::Mp4(Codec::H264), path: out.clone(), width: w, height: h, fps: 30.0, quality: 0.7, watermark: false };
+    let r = export(&op, &comp, &job, &ExportProgress::default()).unwrap();
+    assert_eq!(r.frames, 90);
+    let mut dec = VideoDecoder::open(&out).unwrap();
+    assert!((dec.info().duration - 3.0).abs() < 0.1, "duration {}", dec.info().duration);
+    // Zoomed in on the click, the light app (luma 220 in the recording) fills the corner, at the
+    // same brightness a hardware H.264 recording gives: no full/limited range mix-up.
+    let t = comp.edit.src_to_out(1.9).unwrap();
+    let f = dec.frame_at(t).unwrap().unwrap();
+    let corner = f.y[(10 * w + 10) as usize];
+    assert!((214..=226).contains(&corner), "corner luma {corner}");
 }

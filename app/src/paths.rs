@@ -47,6 +47,11 @@ impl Paths {
         self.data.join("models")
     }
 
+    /// Codecs the person chose to download (Cisco's OpenH264).
+    pub fn codecs(&self) -> PathBuf {
+        self.data.join("codecs")
+    }
+
     pub fn library(&self, settings: &model::AppSettings) -> PathBuf {
         if settings.library.is_empty() { self.default_library.clone() } else { PathBuf::from(&settings.library) }
     }

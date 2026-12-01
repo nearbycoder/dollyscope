@@ -46,6 +46,8 @@ pub struct CameraCapture {
     frames: Arc<AtomicU64>,
     pub path: PathBuf,
     pub name: String,
+    /// What the track is encoded with, as recording metadata names it (`h264 (…)`, `mjpeg (mjpeg)`).
+    pub codec: String,
 }
 
 impl CameraCapture {
@@ -68,7 +70,7 @@ impl CameraCapture {
             .spawn(move || run(index, &out, time, stop2, frames2, ready_tx))
             .map_err(CaptureError::Io)?;
         match ready_rx.recv_timeout(std::time::Duration::from_secs(8)) {
-            Ok(Ok(name)) => Ok(Self { stop, thread: Some(thread), frames, path: path.to_path_buf(), name }),
+            Ok(Ok((name, codec))) => Ok(Self { stop, thread: Some(thread), frames, path: path.to_path_buf(), name, codec }),
             Ok(Err(e)) => {
                 let _ = thread.join();
                 Err(e)
@@ -91,7 +93,7 @@ impl CameraCapture {
     }
 }
 
-fn run(index: CameraIndex, path: &Path, time: Arc<TimeMap>, stop: Arc<AtomicBool>, frames: Arc<AtomicU64>, ready: std::sync::mpsc::Sender<Result<String>>) -> Result<(u64, f64, u32, u32)> {
+fn run(index: CameraIndex, path: &Path, time: Arc<TimeMap>, stop: Arc<AtomicBool>, frames: Arc<AtomicU64>, ready: std::sync::mpsc::Sender<Result<(String, String)>>) -> Result<(u64, f64, u32, u32)> {
     let want = RequestedFormat::new::<RgbFormat>(RequestedFormatType::Closest(CameraFormat::new(Resolution::new(1280, 720), FrameFormat::YUYV, 30)));
     let mut cam = match nokhwa::Camera::new(index, want).and_then(|mut c| c.open_stream().map(|_| c)) {
         Ok(c) => c,
@@ -104,10 +106,18 @@ fn run(index: CameraIndex, path: &Path, time: Arc<TimeMap>, stop: Arc<AtomicBool
     let name = cam.info().human_name();
     let fmt = cam.camera_format();
     let (w, h) = ((fmt.width() & !1).max(2), (fmt.height() & !1).max(2));
-    let cfg = VideoConfig { width: w, height: h, fps: 30.0, codec: Codec::H264, bitrate: 4_000_000, keyint_secs: 1.0, realtime: true };
+    // Same fallback as the screen: OpenH264 or Motion JPEG without an OS/GPU encoder.
+    let codec = media::encode::recording_codec(Codec::H264, w, h, 30.0);
+    let cfg = VideoConfig { width: w, height: h, fps: 30.0, codec, bitrate: 4_000_000, keyint_secs: 1.0, realtime: true };
     let rec = path.with_extension("rec.mp4");
-    let mut writer = Mp4Writer::create(&rec, &cfg, None, WriterOptions { fragmented: true })?;
-    let _ = ready.send(Ok(name));
+    let mut writer = match Mp4Writer::create(&rec, &cfg, None, WriterOptions { fragmented: true }) {
+        Ok(w) => w,
+        Err(e) => {
+            let _ = ready.send(Err(CaptureError::Unavailable(format!("camera: {e}"))));
+            return Err(e.into());
+        }
+    };
+    let _ = ready.send(Ok((name, writer.codec_description())));
     let (mut y, mut uv) = (Vec::new(), Vec::new());
     let mut start: Option<f64> = None;
     let mut last = -1.0;

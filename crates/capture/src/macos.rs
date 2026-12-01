@@ -129,6 +129,21 @@ pub fn request_microphone_permission() {
     let _: () = unsafe { msg_send![cls, requestAccessForMediaType: &*ty, completionHandler: &*block] };
 }
 
+/// Shows macOS's camera prompt (or the settings page once it was declined).
+pub fn request_camera_permission() {
+    use objc2::msg_send;
+    use objc2::runtime::AnyClass;
+    use objc2_foundation::NSString;
+    if av_status("vide") == Permission::Denied {
+        open_permission_settings("camera");
+        return;
+    }
+    let Some(cls) = AnyClass::get(c"AVCaptureDevice") else { return };
+    let ty = NSString::from_str("vide");
+    let block = block2::RcBlock::new(|_granted: objc2::runtime::Bool| {});
+    let _: () = unsafe { msg_send![cls, requestAccessForMediaType: &*ty, completionHandler: &*block] };
+}
+
 pub fn open_permission_settings(which: &str) {
     let pane = match which {
         "screen" => "Privacy_ScreenCapture",

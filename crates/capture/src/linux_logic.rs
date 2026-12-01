@@ -3,8 +3,8 @@
 //! metadata (crop region, cursor position, timestamps) into the recorded picture. Nothing here
 //! touches X11 or PipeWire, so it is unit-tested on every OS.
 
-// Built for tests on every OS; the PipeWire helpers are only used with the `wayland` feature.
-#![cfg_attr(not(all(target_os = "linux", feature = "wayland")), allow(dead_code))]
+// Built for tests on every OS; the PipeWire helpers are only used with the `pipewire` feature.
+#![cfg_attr(not(all(target_os = "linux", feature = "pipewire")), allow(dead_code))]
 
 use model::{CursorKind, Mods};
 
@@ -240,8 +240,8 @@ pub(crate) fn cursor_kind(name: &str) -> CursorKind {
         "ew-resize" | "col-resize" | "e-resize" | "w-resize" | "h_double_arrow" | "sb_h_double_arrow" | "size_hor" | "split_h" | "left_side" | "right_side" => {
             CursorKind::ResizeEw
         }
-        "ns-resize" | "row-resize" | "n-resize" | "s-resize" | "v_double_arrow" | "sb_v_double_arrow" | "double_arrow" | "size_ver" | "split_v" | "top_side"
-        | "bottom_side" => CursorKind::ResizeNs,
+        "ns-resize" | "row-resize" | "n-resize" | "s-resize" | "v_double_arrow" | "sb_v_double_arrow" | "double_arrow" | "size_ver" | "split_v"
+        | "top_side" | "bottom_side" => CursorKind::ResizeNs,
         "nwse-resize" | "nw-resize" | "se-resize" | "top_left_corner" | "bottom_right_corner" | "size_fdiag" | "bd_double_arrow" => CursorKind::ResizeNwse,
         "nesw-resize" | "ne-resize" | "sw-resize" | "top_right_corner" | "bottom_left_corner" | "size_bdiag" | "fd_double_arrow" => CursorKind::ResizeNesw,
         "not-allowed" | "no-drop" | "crossed_circle" | "forbidden" | "circle" | "dnd-no-drop" | "dnd-none" => CursorKind::NotAllowed,
@@ -406,7 +406,8 @@ fn is_keypad(sym: u32) -> bool {
 }
 
 const F_NAMES: [&str; 24] = [
-    "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23", "F24",
+    "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23",
+    "F24",
 ];
 
 /// Names of non-text keys, spelled exactly like the macOS backend's.
@@ -927,6 +928,52 @@ impl FramePacer {
     }
 }
 
+// ---- system audio ----
+
+/// Interleaved samples from the bytes of an F32LE PipeWire buffer (a trailing partial sample is
+/// ignored; NaN and infinities become silence so one bad buffer can't poison the WAV).
+pub(crate) fn f32le_samples(bytes: &[u8]) -> Vec<f32> {
+    bytes
+        .chunks_exact(4)
+        .map(|b| {
+            let s = f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+            if s.is_finite() { s } else { 0.0 }
+        })
+        .collect()
+}
+
+/// Interleaved frames of `from` channels as `to` channels (1 or 2), like the microphone path:
+/// mono averages every channel; stereo keeps the first two (front left/right) or doubles mono.
+pub(crate) fn remix(samples: &[f32], from: usize, to: usize) -> Vec<f32> {
+    if from == 0 || to == 0 {
+        return Vec::new();
+    }
+    if from == to {
+        return samples[..samples.len() / from * from].to_vec();
+    }
+    let mut out = Vec::with_capacity(samples.len() / from * to);
+    for frame in samples.chunks_exact(from) {
+        if to == 1 {
+            out.push(frame.iter().sum::<f32>() / from as f32);
+        } else {
+            let (l, r) = (frame[0], frame.get(1).copied().unwrap_or(frame[0]));
+            out.extend_from_slice(&[l, r]);
+        }
+    }
+    out
+}
+
+/// Capture-clock time of the first of `frames` frames at `rate` Hz that ended at `now` (what
+/// the microphone path stamps too).
+pub(crate) fn first_frame_time(now: f64, frames: usize, rate: u32) -> f64 {
+    if rate == 0 { now } else { now - frames as f64 / rate as f64 }
+}
+
+/// Peak absolute sample (the level meter).
+pub(crate) fn peak(samples: &[f32]) -> f32 {
+    samples.iter().fold(0.0f32, |m, s| m.max(s.abs()))
+}
+
 // ---- X11 state masks ----
 
 /// Pressed buttons from an X11 key/button mask: Button1 (primary) → bit 0, Button3 (secondary) →
@@ -1049,7 +1096,9 @@ mod tests {
 
     #[test]
     fn modifiers_and_media_keys_are_skipped() {
-        for sym in [keysym::SHIFT_L, keysym::CONTROL_R, keysym::ALT_L, keysym::SUPER_L, keysym::CAPS_LOCK, keysym::ISO_LEVEL3_SHIFT, keysym::NUM_LOCK, keysym::META_L] {
+        for sym in
+            [keysym::SHIFT_L, keysym::CONTROL_R, keysym::ALT_L, keysym::SUPER_L, keysym::CAPS_LOCK, keysym::ISO_LEVEL3_SHIFT, keysym::NUM_LOCK, keysym::META_L]
+        {
             assert_eq!(key_label(50, &[sym], &st()), KeyLabel::Skip, "{sym:x}");
         }
         assert_eq!(key_label(122, &[0x1008ff11], &st()), KeyLabel::Skip, "XF86AudioLowerVolume");
@@ -1329,6 +1378,40 @@ mod tests {
         // After a stall it doesn't burst to catch up.
         let mut p = FramePacer::new(10);
         assert!(p.take(0.0) && p.take(5.0) && !p.take(5.01));
+    }
+
+    #[test]
+    fn system_audio_samples_and_channels() {
+        // F32LE bytes → samples; a trailing partial sample is dropped, NaN/inf become silence.
+        let mut bytes = Vec::new();
+        for s in [0.5f32, -0.25, f32::NAN, f32::INFINITY, 1.0] {
+            bytes.extend_from_slice(&s.to_le_bytes());
+        }
+        bytes.extend_from_slice(&[0, 0]);
+        assert_eq!(f32le_samples(&bytes), vec![0.5, -0.25, 0.0, 0.0, 1.0]);
+        assert!(f32le_samples(&[1, 2, 3]).is_empty());
+        // Stereo stays stereo (a partial frame is dropped).
+        assert_eq!(remix(&[0.1, 0.2, 0.3, 0.4, 0.5], 2, 2), vec![0.1, 0.2, 0.3, 0.4]);
+        // 5.1 → stereo keeps front left/right.
+        assert_eq!(remix(&[0.1, 0.2, 0.9, 0.9, 0.9, 0.9, 0.3, 0.4, 0.0, 0.0, 0.0, 0.0], 6, 2), vec![0.1, 0.2, 0.3, 0.4]);
+        // Mono doubles to both sides; stereo averages down to mono.
+        assert_eq!(remix(&[0.5, -0.5], 1, 2), vec![0.5, 0.5, -0.5, -0.5]);
+        assert_eq!(remix(&[0.2, 0.4, -1.0, 1.0], 2, 1), vec![0.3, 0.0]);
+        assert!(remix(&[0.1, 0.2], 0, 2).is_empty() && remix(&[0.1], 1, 0).is_empty());
+        assert_eq!(peak(&[0.1, -0.8, 0.5]), 0.8);
+        assert_eq!(peak(&[]), 0.0);
+    }
+
+    #[test]
+    fn system_audio_timestamps() {
+        // 1024 frames at 48 kHz that just arrived started 21.33 ms ago.
+        assert!((first_frame_time(100.0, 1024, 48_000) - (100.0 - 1024.0 / 48_000.0)).abs() < 1e-12);
+        assert_eq!(first_frame_time(100.0, 0, 48_000), 100.0);
+        assert_eq!(first_frame_time(100.0, 480, 0), 100.0);
+        // Two queued buffers stamped as one batch: the second follows the first without overlap.
+        let (now, rate) = (50.0, 48_000);
+        let batch = first_frame_time(now, 2 * 960, rate);
+        assert!((batch + 960.0 / rate as f64 - first_frame_time(now, 960, rate)).abs() < 1e-12);
     }
 
     #[test]

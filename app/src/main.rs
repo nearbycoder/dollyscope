@@ -4,6 +4,8 @@
 
 mod autopilot;
 mod captioning;
+mod desktop_integration;
+mod codecs;
 mod fixtures;
 mod license_store;
 mod paths;
@@ -129,6 +131,22 @@ pub fn on_open_url(s: &mut Ui, url: &str, tx: &mut Tx) {
         if let Some(h) = &s.handle {
             h.open();
         }
+    }
+}
+
+/// A `.dollyscope` project opened from the file manager (or dropped on the Dock icon) opens in the
+/// editor; anything else is ignored.
+pub fn on_open_files(s: &mut Ui, paths: &[std::path::PathBuf], _tx: &mut Tx) {
+    let Some(path) = paths.iter().find(|p| p.is_dir() && p.extension().is_some_and(|e| e == model::library::BUNDLE_EXT) && p.join(model::library::RECORDING_FILE).exists()) else {
+        return;
+    };
+    if s.recording.is_some() {
+        s.toast(ToastKind::Info, "Recording in progress", "Stop the recording to open another project.");
+        return;
+    }
+    s.open_editor(model::ProjectDir(path.clone()));
+    if let Some(h) = &s.handle {
+        h.open();
     }
 }
 
@@ -310,6 +328,28 @@ fn main() {
     if args.get(1).map(String::as_str) == Some("--activate") {
         std::process::exit(cli_activate(args.get(2).map(String::as_str).unwrap_or("")));
     }
+    // `dollyscope --check-update [as-version]`: the update check without the UI. Verifies the newest
+    // release's signed manifest and says whether it's newer than this (or the given) version.
+    if args.get(1).map(String::as_str) == Some("--check-update") {
+        let current = args.get(2).cloned().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
+        std::process::exit(match updater::fetch_newest(&current) {
+            Ok(Some(m)) => {
+                let asset = m.asset_for_this_platform();
+                println!("Newest release: {} ({}), manifest signature verified.", m.version, m.date);
+                println!("Installer for this computer: {}", asset.map_or("none".into(), |a| format!("{} ({} bytes, sha256 {})", a.url, a.size, a.sha256)));
+                println!("{}", if m.is_newer_than(&current) { format!("An update from {current} is available.") } else { format!("{current} is up to date.") });
+                0
+            }
+            Ok(None) => {
+                println!("No release with a signed manifest yet.");
+                0
+            }
+            Err(e) => {
+                eprintln!("Update check failed: {e}");
+                1
+            }
+        });
+    }
     if args.get(1).map(String::as_str) == Some("--version") {
         println!("Dollyscope {}", env!("CARGO_PKG_VERSION"));
         return;
@@ -318,6 +358,7 @@ fn main() {
     if !rune::single_instance(APP_ID) {
         return;
     }
+    desktop_integration::integrate();
     #[cfg(target_os = "macos")]
     rune_mac::launch();
     let _ = rune_notify::register(&rune_notify::Identity::new(APP_ID, "Dollyscope"));
@@ -328,6 +369,7 @@ fn main() {
             .app_id(APP_ID)
             .keep_running()
             .on_open_url(on_open_url)
+            .on_open_files(on_open_files)
             .global_shortcut("mod+shift+2", |s: &mut Ui, tx: &mut Tx| recording::toggle(s, tx));
         for item in menu_items() {
             app = app.menu_item(item);
@@ -392,6 +434,7 @@ fn main() {
             h2.update(|s, _| {
                 s.refresh_sources();
                 updater::check(s, false);
+                codecs::init(s);
                 let hevc = !media::encode::working_encoders(media::encode::Codec::Hevc).is_empty();
                 s.hevc_available = hevc;
             });

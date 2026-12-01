@@ -26,6 +26,8 @@ pub struct RecordingRequest {
     /// Camera name (`Some("")` = the first camera; None = no camera).
     pub camera: Option<String>,
     pub key_detail: KeyDetail,
+    /// The codec wanted. Without an OS/GPU encoder for it the recording falls back to OpenH264
+    /// (when installed, up to 1440p30) or Motion JPEG; see [`media::encode::recording_codec`].
     pub codec: Codec,
     pub dir: ProjectDir,
     pub title: String,
@@ -133,7 +135,8 @@ impl Sink for RecSink {
 struct EncoderResult {
     frames: u64,
     activity: Vec<model::ActivityRegion>,
-    encoder: &'static str,
+    /// What the recording metadata stores, e.g. `mjpeg (mjpeg)`.
+    codec: String,
 }
 
 fn encoder_loop(rx: Receiver<Msg>, pool: Arc<Mutex<Vec<Vec<u8>>>>, path: PathBuf, cfg: VideoConfig, encoder_name: Arc<Mutex<String>>) -> Result<EncoderResult> {
@@ -185,9 +188,9 @@ fn encoder_loop(rx: Receiver<Msg>, pool: Arc<Mutex<Vec<Vec<u8>>>>, path: PathBuf
         }
     }
     let frames = writer.frames_written();
-    let encoder = writer.encoder_name();
+    let codec = writer.codec_description();
     writer.finish()?;
-    Ok(EncoderResult { frames, activity: analyzer.regions, encoder })
+    Ok(EncoderResult { frames, activity: analyzer.regions, codec })
 }
 
 pub struct Recorder {
@@ -202,6 +205,8 @@ pub struct Recorder {
     loopback: Option<AudioCapture>,
     camera: Option<crate::camera::CameraCapture>,
     size: (u32, u32),
+    /// The screen's codec, after any fallback.
+    codec: Codec,
     display_scale: f64,
     created_at: String,
 }
@@ -250,11 +255,14 @@ impl Recorder {
             time.rebase(started);
         }
         let (w, h) = stream.size();
+        // No OS/GPU encoder: OpenH264 if the person installed it (and it can keep up), else
+        // Motion JPEG.
+        let codec = media::encode::recording_codec(req.codec, w, h, req.fps as f64);
         let vcfg = VideoConfig {
             width: w,
             height: h,
             fps: req.fps as f64,
-            codec: req.codec,
+            codec,
             bitrate: VideoConfig::bitrate_for(w, h, req.fps as f64, 1.0, true),
             keyint_secs: 1.0,
             realtime: true,
@@ -282,7 +290,7 @@ impl Recorder {
             None => None,
         };
         let loopback = if req.system_audio && !native_system_audio {
-            match AudioCapture::start(None, cfg!(target_os = "windows"), &dir.file("system.wav"), time.clone()) {
+            match AudioCapture::start_system(&dir.file("system.wav"), time.clone()) {
                 Ok(m) => Some(m),
                 Err(e) => {
                     sink.error(format!("system audio: {e}"));
@@ -315,6 +323,7 @@ impl Recorder {
             loopback,
             camera,
             size: (w, h),
+            codec,
             display_scale,
             created_at: RecordingMeta::now_rfc3339(),
         })
@@ -336,6 +345,11 @@ impl Recorder {
         self.size
     }
 
+    /// The screen's codec: the requested one, or the fallback this computer needs.
+    pub fn codec(&self) -> Codec {
+        self.codec
+    }
+
     pub fn pause(&self) {
         self.time.pause();
     }
@@ -351,7 +365,7 @@ impl Recorder {
         let _ = std::fs::remove_dir_all(dir.path());
     }
 
-    fn shutdown(&mut self) -> Result<(EncoderResult, InputLog, Option<AudioResult>, Option<AudioResult>, String, Option<(u64, f64, u32, u32)>)> {
+    fn shutdown(&mut self) -> Result<(EncoderResult, InputLog, Option<AudioResult>, Option<AudioResult>, String, Option<(u64, f64, u32, u32, String)>)> {
         let end = self.time.elapsed();
         let mut describe = String::new();
         if let Some(s) = self.stream.take() {
@@ -379,7 +393,14 @@ impl Recorder {
         } else {
             None
         };
-        let camera = self.camera.take().and_then(|c| c.finish().ok()).filter(|c| c.0 > 0);
+        let camera = self
+            .camera
+            .take()
+            .and_then(|c| {
+                let codec = c.codec.clone();
+                c.finish().ok().map(|(frames, offset, w, h)| (frames, offset, w, h, codec))
+            })
+            .filter(|c| c.0 > 0);
         Ok((enc, log, mic, system, describe, camera))
     }
 
@@ -407,17 +428,17 @@ impl Recorder {
                 width: self.size.0,
                 height: self.size.1,
                 fps: self.req.fps as f64,
-                codec: format!("{} ({})", if self.req.codec == Codec::Hevc { "hevc" } else { "h264" }, enc.encoder),
+                codec: enc.codec.clone(),
                 start_offset: 0.0,
                 duration,
                 scale: self.display_scale,
             },
-            camera: camera.map(|(frames, offset, w, h)| VideoTrackMeta {
+            camera: camera.map(|(frames, offset, w, h, codec)| VideoTrackMeta {
                 file: "camera.mp4".into(),
                 width: w,
                 height: h,
                 fps: 30.0,
-                codec: "h264".into(),
+                codec,
                 start_offset: offset,
                 duration: frames as f64 / 30.0,
                 scale: 1.0,

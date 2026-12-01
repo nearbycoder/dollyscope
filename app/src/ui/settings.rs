@@ -6,6 +6,7 @@ use model::settings::ThemePreference;
 use rune::{El, col, el, icon, row};
 use rune_kit::Kit;
 
+use crate::codecs::{self, OpenH264State};
 use crate::state::{SettingsTab, ToastKind, Ui, UpdateState};
 use crate::theme::{Brand, icons};
 use crate::ui::widgets::*;
@@ -94,11 +95,16 @@ fn general(s: &Ui, k: &Kit, b: &Brand) -> El {
 }
 
 fn perm_row(b: &Brand, key: &str, title: &str, detail: &str, p: Permission, which: &'static str) -> El {
-    let (label, fg) = match p {
-        Permission::Granted => ("Allowed", b.good),
-        Permission::Denied => ("Not allowed", b.tally),
-        Permission::NotNeeded => ("Not needed", b.faint),
-        Permission::Unknown => ("Not set", b.amber),
+    // Linux has no ahead-of-time permissions: the portal (Wayland) or nothing (X11) decides when a
+    // recording starts, so "unknown" there means "asked when used", with nothing to click.
+    let linux = cfg!(target_os = "linux");
+    let (label, fg, action) = match p {
+        Permission::Granted => ("Allowed", b.good, None),
+        Permission::NotNeeded => ("Not needed", b.faint, None),
+        Permission::Unknown if linux => ("Asked when used", b.faint, None),
+        Permission::Denied if linux => ("Not allowed", b.tally, None),
+        Permission::Denied => ("Not allowed", b.tally, Some("Open Settings…")),
+        Permission::Unknown => ("Not set", b.amber, Some("Allow…")),
     };
     let mut r = row()
         .key(key)
@@ -110,13 +116,14 @@ fn perm_row(b: &Brand, key: &str, title: &str, detail: &str, p: Permission, whic
         .items_center()
         .child(col().gap(2.0).grow(1.0).shrink().child(txt(title, 13.0, 600.0, b.ink)).child(txt(detail, 11.5, 400.0, b.muted).wrap()))
         .child(chip(label, fg, fg.alpha(0.14)));
-    if !matches!(p, Permission::Granted | Permission::NotNeeded) {
-        r = r.child(button(b, &format!("{key}-grant"), "Allow…", None, false, move |s, _| {
-            match which {
-                "screen" => capture::request_screen_permission(),
-                "microphone" => capture::request_microphone_permission(),
-                "input" => capture::request_input_permission(),
-                other => capture::open_permission_settings(other),
+    if let Some(action) = action {
+        r = r.child(button(b, &format!("{key}-grant"), action, None, false, move |s, _| {
+            match (which, p) {
+                ("screen", Permission::Unknown) => capture::request_screen_permission(),
+                ("microphone", Permission::Unknown) => capture::request_microphone_permission(),
+                ("camera", Permission::Unknown) => capture::request_camera_permission(),
+                ("input", Permission::Unknown) => capture::request_input_permission(),
+                _ => capture::open_permission_settings(which),
             }
             s.perms = capture::permissions();
         }));
@@ -132,7 +139,14 @@ pub fn permissions_list(s: &Ui, b: &Brand) -> El {
         .child(perm_row(b, "perm-screen", "Screen recording", "Required to capture your screen.", p.screen, "screen"))
         .child(perm_row(b, "perm-mic", "Microphone", "To record your voice. Optional.", p.microphone, "microphone"))
         .child(perm_row(b, "perm-camera", "Camera", "For the webcam bubble. Optional.", p.camera, "camera"))
-        .child(perm_row(b, "perm-input", "Keyboard (Input Monitoring)", "To show shortcuts and zoom toward typing. Optional; typing is never stored unless you ask.", p.input, "input"))
+        .child(perm_row(
+            b,
+            "perm-input",
+            if cfg!(target_os = "macos") { "Keyboard (Input Monitoring)" } else { "Keyboard" },
+            "To show shortcuts and zoom toward typing. Optional; typing is never stored unless you ask.",
+            p.input,
+            "input",
+        ))
 }
 
 fn recording(s: &Ui, k: &Kit, b: &Brand) -> El {
@@ -152,8 +166,72 @@ fn recording(s: &Ui, k: &Kit, b: &Brand) -> El {
                 .child(col().gap(2.0).child(txt("Start / stop recording", 12.5, 500.0, b.ink)).child(txt("Works from any app.", 11.5, 400.0, b.muted)))
                 .child(keycap(b, &rune::Chord::parse(&s.settings.record_shortcut).map(|c| c.label()).unwrap_or_default())),
         )
+        .child(section(b, "Video encoder"))
+        .child(encoder_settings(s, b))
         .child(section(b, "Permissions"))
         .child(permissions_list(s, b))
+}
+
+/// Which H.264 encoder recordings and exports use, and the optional OpenH264 codec (where people
+/// turn it on or off, so it carries Cisco's attribution).
+fn encoder_settings(s: &Ui, b: &Brand) -> El {
+    let (title, detail, status, fg) = match &s.codecs.hardware {
+        None => ("H.264 encoder".to_string(), "Checking this computer's encoders…", "Checking", b.faint),
+        Some(hw) if !hw.is_empty() => (format!("H.264 encoder: {}", codecs::encoder_label(hw[0])), "Recordings and exports use your computer's own hardware encoder.", "Hardware", b.good),
+        Some(_) => (
+            "No hardware H.264 encoder".to_string(),
+            "New recordings use Motion JPEG: the same picture, in larger files. MP4 export needs the OpenH264 codec; GIF export always works.",
+            "Motion JPEG",
+            b.amber,
+        ),
+    };
+    let mut c = col().key("encoder-settings").gap(8.0).child(
+        row()
+            .key("encoder-status")
+            .w_full()
+            .gap(12.0)
+            .padding(12.0)
+            .radius(10.0)
+            .fill(b.raised)
+            .items_center()
+            .child(col().gap(2.0).grow(1.0).shrink().child(txt(title, 13.0, 600.0, b.ink)).child(txt(detail, 11.5, 400.0, b.muted).wrap()))
+            .child(chip(status, fg, fg.alpha(0.14))),
+    );
+    if let Some(r) = openh264_row(s, b) {
+        c = c.child(r);
+    }
+    c
+}
+
+fn openh264_row(s: &Ui, b: &Brand) -> Option<El> {
+    let state = &s.codecs.openh264;
+    let relevant = s.codecs.needs_openh264() || matches!(state, OpenH264State::Installed | OpenH264State::Downloading(_) | OpenH264State::Failed(_));
+    if !relevant {
+        return None;
+    }
+    let (status, fg, note) = match state {
+        OpenH264State::Unsupported => ("Not available".to_string(), b.faint, "Cisco publishes no OpenH264 codec for this kind of computer.".to_string()),
+        OpenH264State::Missing => ("Not installed".to_string(), b.amber, format!("Downloaded from Cisco ({}) only if you ask, and checked against the copy Dollyscope expects.", codecs::download_size())),
+        OpenH264State::Downloading(p) => (format!("Downloading {:.0}%", p * 100.0), b.amber, "Downloading from Cisco and verifying…".to_string()),
+        OpenH264State::Installed => ("Installed".to_string(), b.good, "Used for H.264 while this computer has no hardware encoder. Remove it to turn it off.".to_string()),
+        OpenH264State::Failed(e) => ("Failed".to_string(), b.tally, e.clone()),
+    };
+    let text = col()
+        .gap(2.0)
+        .grow(1.0)
+        .shrink()
+        .child(txt(format!("OpenH264 {}", media::openh264::VERSION), 13.0, 600.0, b.ink))
+        .child(txt(media::openh264::ATTRIBUTION, 11.5, 500.0, b.muted).key("openh264-attribution"))
+        .child(txt(note, 11.5, 400.0, b.muted).wrap().key("openh264-note"))
+        .child(link(b, "openh264-license", "Cisco's license", media::openh264::LICENSE_URL));
+    let mut r = row().key("openh264-status").w_full().gap(12.0).padding(12.0).radius(10.0).fill(b.raised).items_center().child(text).child(chip(&status, fg, fg.alpha(0.14)));
+    r = match state {
+        OpenH264State::Installed => r.child(button(b, "openh264-remove", "Remove", Some(&icons::TRASH), false, |s, _| codecs::remove(s)).label("Remove OpenH264")),
+        OpenH264State::Missing => r.child(button(b, "openh264-download", "Download", Some(&icons::DOWNLOAD), true, |s, _| codecs::start_download(s)).label("Download OpenH264")),
+        OpenH264State::Failed(_) => r.child(button(b, "openh264-retry", "Try Again", Some(&icons::RESTART), true, |s, _| codecs::start_download(s)).label("Try downloading OpenH264 again")),
+        _ => r,
+    };
+    Some(r)
 }
 
 fn license(s: &Ui, b: &Brand) -> El {
@@ -243,24 +321,42 @@ fn updates(s: &Ui, k: &Kit, b: &Brand) -> El {
         .child(row().gap(8.0).child(button(b, "updates-check", "Check now", None, false, |s, _| crate::updater::check(s, true))));
     if let Some(info) = &s.update_info {
         let url = info.url.clone();
-        c = c.child(
-            col()
-                .key("update-card")
-                .gap(8.0)
-                .padding(14.0)
-                .radius(10.0)
-                .fill(b.raised)
-                .child(txt(format!("Dollyscope {}", info.version), 14.0, 650.0, b.ink))
-                .child(txt(&info.notes, 12.0, 400.0, b.muted).wrap())
-                .child(button(b, "update-download", "Download", None, true, move |_, tx| {
-                    let _ = tx.open_url(&url);
-                })),
-        );
+        let mut card = col()
+            .key("update-card")
+            .gap(8.0)
+            .padding(14.0)
+            .radius(10.0)
+            .fill(b.raised)
+            .child(txt(format!("Dollyscope {}", info.version), 14.0, 650.0, b.ink))
+            .child(txt(&info.notes, 12.0, 400.0, b.muted).wrap());
+        if let Some(p) = info.progress {
+            card = card.child(txt(format!("Downloading… {:.0}%", p * 100.0), 12.0, 500.0, b.muted).key("update-progress").role("progressbar").range_value(p as f64, 0.0, 1.0));
+        } else if let Some(file) = &info.file {
+            let file = file.clone();
+            card = card
+                .child(txt(format!("Downloaded and verified: {}", file.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()), 12.0, 500.0, b.good).key("update-verified"))
+                .child(button(b, "update-open", if cfg!(target_os = "linux") { "Show in folder" } else { "Open installer" }, None, true, move |_, tx| crate::updater::open_installer(&file, tx)));
+        } else if let Some(asset) = &info.asset {
+            card = card.child(button(b, "update-download", &format!("Download ({:.0} MB)", asset.size as f64 / 1_048_576.0), None, true, |s, _| crate::updater::download(s)));
+        } else {
+            card = card.child(button(b, "update-download", "Open the download page", None, true, move |_, tx| {
+                let _ = tx.open_url(&url);
+            }));
+        }
+        if let Some(e) = &info.error {
+            card = card.child(txt(e, 12.0, 500.0, b.tally).wrap().key("update-error"));
+        }
+        c = c.child(card);
     }
     c
 }
 
-fn about(_s: &Ui, b: &Brand) -> El {
+fn about(s: &Ui, b: &Brand) -> El {
+    let openh264 = if s.codecs.openh264 == OpenH264State::Installed {
+        "Installed at your request."
+    } else {
+        "Downloaded from Cisco only if you ask, on computers without a hardware H.264 encoder."
+    };
     col()
         .key("settings-about")
         .child(row().gap(12.0).items_center().child(icon(&icons::MARK, 40.0).color(b.amber)).child(col().gap(2.0).child(txt("Dollyscope", 20.0, 750.0, b.ink)).child(txt(format!("Version {}", env!("CARGO_PKG_VERSION")), 12.5, 400.0, b.muted))))
@@ -275,6 +371,7 @@ fn about(_s: &Ui, b: &Brand) -> El {
                 .child(txt("No account. No telemetry. Recordings never leave your computer. Captions are transcribed on this computer.", 12.0, 400.0, b.muted).wrap()),
         )
         .child(txt(format!("Built with Rune, wgpu and FFmpeg ({}, LGPL-2.1+, dynamically linked). Third-party licenses are listed in THIRD_PARTY_NOTICES.md inside the app.", media::ffmpeg_version()), 11.5, 400.0, b.faint).wrap())
+        .child(txt(format!("{} {openh264}", media::openh264::ATTRIBUTION), 11.5, 400.0, b.faint).wrap().key("about-openh264"))
         .child(row().gap(8.0).child(button(b, "about-site", "Website", None, false, |_, tx| {
             let _ = tx.open_url(SITE_URL);
         })))

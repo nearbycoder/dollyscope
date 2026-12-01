@@ -1,9 +1,12 @@
-//! Seekable video decoding to NV12, hardware-accelerated where the OS offers it.
+//! Seekable video decoding to NV12, hardware-accelerated where the OS offers it. Whatever the
+//! source's colour space (Motion JPEG is full-range BT.601), frames come out as the BT.709
+//! limited-range NV12 the compositor samples.
 
 use std::path::Path;
 
 use ffmpeg_sys_next as sys;
 
+use crate::color::{self, Matrix, YuvMap, YuvSpace};
 use crate::{Context, MediaError, Result, ff, hw, init};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -44,7 +47,7 @@ pub struct VideoDecoder {
     _hw: Option<hw::BufferRef>,
     hw_fmt: Option<sys::AVPixelFormat>,
     info: VideoInfo,
-    scaler: Option<(ff::software::scaling::Context, ff::format::Pixel, u32, u32)>,
+    scaler: Option<(ff::software::scaling::Context, ff::format::Pixel, u32, u32, YuvSpace)>,
     eof: bool,
     position: f64,
     /// `frame_at` state: the frame on screen and the first frame after it.
@@ -207,15 +210,28 @@ impl VideoDecoder {
         };
         let (w, h) = (frame.width(), frame.height());
         let mut out = DecodedFrame { pts, width: w, height: h, y: vec![0; (w * h) as usize], uv: vec![0; (w * h / 2) as usize] };
-        if frame.format() == ff::format::Pixel::NV12 {
+        let fmt = frame.format();
+        let space = source_space(frame);
+        let map = YuvMap::new(space, YuvSpace::VIDEO);
+        let even = w % 2 == 0 && h % 2 == 0;
+        if fmt == ff::format::Pixel::NV12 && map.is_identity() {
             unpack(frame, 0, &mut out.y, w as usize, h as usize);
             unpack(frame, 1, &mut out.uv, w as usize, h as usize / 2);
+        } else if matches!(fmt, ff::format::Pixel::YUV420P | ff::format::Pixel::YUVJ420P) && even {
+            // Software H.264 (a plain re-interleave) and Motion JPEG (full-range BT.601).
+            let src = [0, 1, 2].map(|i| (frame.data(i), frame.stride(i)));
+            color::i420_to_nv12(&map, w as usize, h as usize, src, &mut out.y, &mut out.uv);
         } else {
-            let fmt = frame.format();
-            if self.scaler.as_ref().is_none_or(|(_, f, sw_, sh)| *f != fmt || *sw_ != w || *sh != h) {
+            // Anything else (4:2:2 JPEG, 10-bit, odd sizes): swscale, told both colour spaces.
+            if self.scaler.as_ref().is_none_or(|(_, f, sw_, sh, sp)| *f != fmt || *sw_ != w || *sh != h || *sp != space) {
                 let ctx = ff::software::scaling::Context::get(fmt, w, h, ff::format::Pixel::NV12, w, h, ff::software::scaling::Flags::POINT)
                     .ctx("create colour converter")?;
-                self.scaler = Some((ctx, fmt, w, h));
+                unsafe {
+                    let src = sys::sws_getCoefficients(if space.matrix == Matrix::Bt601 { sys::SWS_CS_ITU601 } else { sys::SWS_CS_ITU709 });
+                    let dst = sys::sws_getCoefficients(sys::SWS_CS_ITU709);
+                    sys::sws_setColorspaceDetails(ctx.as_ptr() as *mut _, src, i32::from(space.full_range), dst, 0, 0, 1 << 16, 1 << 16);
+                }
+                self.scaler = Some((ctx, fmt, w, h, space));
             }
             let mut nv12 = ff::frame::Video::new(ff::format::Pixel::NV12, w, h);
             self.scaler.as_mut().unwrap().0.run(frame, &mut nv12).ctx("convert to NV12")?;
@@ -224,6 +240,20 @@ impl VideoDecoder {
         }
         Ok(out)
     }
+}
+
+/// The colour space a decoded picture is in. JPEG is full range, and BT.601 unless tagged
+/// otherwise; untagged video is taken to be BT.709 (our recordings are, and always tagged).
+fn source_space(frame: &ff::frame::Video) -> YuvSpace {
+    use ff::format::Pixel;
+    let full = frame.color_range() == ff::color::Range::JPEG || matches!(frame.format(), Pixel::YUVJ420P | Pixel::YUVJ422P | Pixel::YUVJ444P | Pixel::YUVJ440P | Pixel::YUVJ411P);
+    let matrix = match frame.color_space() {
+        ff::color::Space::BT709 => Matrix::Bt709,
+        ff::color::Space::BT470BG | ff::color::Space::SMPTE170M | ff::color::Space::FCC => Matrix::Bt601,
+        ff::color::Space::Unspecified if full => Matrix::Bt601,
+        _ => Matrix::Bt709,
+    };
+    YuvSpace { matrix, full_range: full }
 }
 
 fn unpack(frame: &ff::frame::Video, plane: usize, out: &mut [u8], row_bytes: usize, rows: usize) {
