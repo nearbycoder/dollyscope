@@ -9,7 +9,38 @@ use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
 use crate::paths::Paths;
 use crate::state::{Screen, SettingsTab, Ui};
 
+/// Aborts the test process if one test runs far too long, naming it, so a hang fails CI in minutes
+/// instead of running into the job timeout. Disarmed when the harness drops.
+struct Watchdog(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Watchdog {
+    fn arm() -> Self {
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = done.clone();
+        let name = std::thread::current().name().unwrap_or("a UI test").to_string();
+        std::thread::spawn(move || {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(600);
+            while std::time::Instant::now() < until {
+                if flag.load(std::sync::atomic::Ordering::Relaxed) {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+            eprintln!("{name} has run for 10 minutes; aborting so the hang is visible");
+            std::process::abort();
+        });
+        Self(done)
+    }
+}
+
+impl Drop for Watchdog {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 struct H {
+    _watchdog: Watchdog,
     rt: Runtime<Ui>,
     root: PathBuf,
     /// One renderer for the runtime's life: Rune remembers which glyphs it uploaded, so a second
@@ -28,7 +59,7 @@ fn harness(prep: impl FnOnce(&Path)) -> H {
     let mut rt = app.headless_runtime((1320.0, 860.0), Env::new(true, 1.0));
     rt.update(move |s, _| s.handle = Some(handle));
     rt.frame(0.0);
-    H { rt, root, gpu: None, _tmp: tmp }
+    H { _watchdog: Watchdog::arm(), rt, root, gpu: None, _tmp: tmp }
 }
 
 fn onboarded(root: &Path) {

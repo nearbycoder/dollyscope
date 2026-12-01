@@ -211,7 +211,12 @@ jobs:
 
       - name: Test
         shell: bash
-        run: cargo test --workspace --locked --no-fail-fast
+        run: |
+          # Windows runners (software D3D12 + Media Foundation) once hung two UI tests running side
+          # by side; run tests one at a time there.
+          threads=""
+          if [ "$RUNNER_OS" = Windows ]; then threads="--test-threads=1"; fi
+          cargo test --workspace --locked --no-fail-fast -- $threads
 
       - name: Render every screen with the headless CLI
         # Debug builds include Rune's headless tooling. Needs a GPU (Linux: Mesa's software Vulkan);
