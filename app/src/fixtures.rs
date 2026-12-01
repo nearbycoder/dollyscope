@@ -56,27 +56,39 @@ fn frame(t: f64) -> (Vec<u8>, Vec<u8>) {
 
 /// Writes the sample project into `library` (once) and returns it.
 pub fn sample_project(library: &Path) -> Option<ProjectDir> {
+    match try_sample_project(library) {
+        Ok(dir) => Some(dir),
+        Err(e) => {
+            log::warn!("sample project: {e}");
+            None
+        }
+    }
+}
+
+/// [`sample_project`], saying what failed.
+pub fn try_sample_project(library: &Path) -> Result<ProjectDir, String> {
     let lib = Library::new(library);
     if let Some(e) = lib.list().into_iter().find(|e| e.title == "Sample recording") {
-        return Some(e.dir);
+        return Ok(e.dir);
     }
-    let dir = lib.create_dir("sample").ok()?;
+    let dir = lib.create_dir("sample").map_err(|e| format!("library folder: {e}"))?;
     // Recorded as this computer would: H.264, or Motion JPEG without an H.264 encoder.
     let codec = media::encode::recording_codec(Codec::H264, W, H, FPS);
     let cfg = VideoConfig { width: W, height: H, fps: FPS, codec, bitrate: 6_000_000, keyint_secs: 1.0, realtime: false };
-    let mut w = Mp4Writer::create(&dir.file("screen.mp4"), &cfg, None, WriterOptions::default()).ok()?;
+    let mut w = Mp4Writer::create(&dir.file("screen.mp4"), &cfg, None, WriterOptions::default()).map_err(|e| format!("screen video ({codec:?}): {e}"))?;
     let screen_codec = w.codec_description();
     let n = (SECS * FPS) as usize;
     for i in 0..n {
         let t = i as f64 / FPS;
         let (y, uv) = frame(t);
-        w.write_video(t, Frame::Nv12 { y: &y, y_stride: W as usize, uv: &uv, uv_stride: W as usize }).ok()?;
+        w.write_video(t, Frame::Nv12 { y: &y, y_stride: W as usize, uv: &uv, uv_stride: W as usize })
+            .map_err(|e| format!("screen frame {i} ({}): {e}", w.encoder_name()))?;
     }
-    w.finish().ok()?;
-    let mut mic = media::audio::WavSink::create(&dir.file("mic.wav"), 48_000, 1).ok()?;
+    w.finish().map_err(|e| format!("finishing the screen video: {e}"))?;
+    let mut mic = media::audio::WavSink::create(&dir.file("mic.wav"), 48_000, 1).map_err(|e| format!("mic track: {e}"))?;
     let tone: Vec<f32> = (0..(48_000.0 * SECS) as usize).map(|i| (i as f32 * 2.0 * std::f32::consts::PI * 220.0 / 48_000.0).sin() * 0.12).collect();
-    mic.write(&tone).ok()?;
-    mic.finish().ok()?;
+    mic.write(&tone).map_err(|e| format!("mic track: {e}"))?;
+    mic.finish().map_err(|e| format!("mic track: {e}"))?;
     // The pointer glides to the button, clicks at 2 s, moves to the field, clicks and types.
     let path = |t: f64| -> (f32, f32) {
         if t < 1.8 {
@@ -119,11 +131,11 @@ pub fn sample_project(library: &Path) -> Option<ProjectDir> {
         input: "input.json".into(),
         duration: SECS,
     };
-    dir.save_recording(&meta).ok()?;
-    dir.save_input(&meta, &input).ok()?;
+    dir.save_recording(&meta).map_err(|e| format!("recording.json: {e}"))?;
+    dir.save_input(&meta, &input).map_err(|e| format!("input.json: {e}"))?;
     let mut project = Project { title: "Sample recording".into(), ..Project::default() };
     effects::regenerate_auto(&mut project.zoom, &input, W, H, SECS);
-    dir.save_project(&project).ok()?;
+    dir.save_project(&project).map_err(|e| format!("project.json: {e}"))?;
     capture::recorder::write_thumbnail(&dir, SECS);
-    Some(dir)
+    Ok(dir)
 }

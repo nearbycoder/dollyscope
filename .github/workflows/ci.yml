@@ -210,7 +210,7 @@ jobs:
 
       - name: Test
         shell: bash
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
       - name: Render every screen with the headless CLI
         # Debug builds include Rune's headless tooling. Needs a GPU (Linux: Mesa's software Vulkan);

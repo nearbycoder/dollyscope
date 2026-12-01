@@ -133,8 +133,11 @@ fn test_key(email: &str) -> String {
     licensing::key::sign_for_tests(&sk, &payload)
 }
 
+/// Whether the sample project can be made here: with an OS/GPU H.264 encoder, or the Motion JPEG
+/// fallback every build has (so the editor tests also run on CI machines without a GPU encoder).
 fn has_encoder() -> bool {
-    !media::encode::working_encoders(media::encode::Codec::H264).is_empty()
+    use media::encode::{Codec, working_encoders};
+    !working_encoders(Codec::H264).is_empty() || !working_encoders(Codec::Mjpeg).is_empty()
 }
 
 /// Exports composite on the GPU; CI machines without one skip that part.
@@ -298,7 +301,7 @@ fn editor_keyboard_edits_undo_and_export() {
     }
     let mut h = harness(onboarded);
     let lib = h.rt.state.library_dir();
-    let dir = crate::fixtures::sample_project(&lib).expect("sample project");
+    let dir = crate::fixtures::try_sample_project(&lib).expect("sample project");
     h.rt.update(move |s, _| s.open_editor(dir));
     h.frame();
     assert_eq!(h.rt.state.screen, Screen::Editor);
@@ -375,7 +378,7 @@ fn export_errors_are_reported() {
     }
     let mut h = harness(onboarded);
     let lib = h.rt.state.library_dir();
-    let dir = crate::fixtures::sample_project(&lib).unwrap();
+    let dir = crate::fixtures::try_sample_project(&lib).expect("sample project");
     h.rt.update(move |s, _| {
         s.open_editor(dir);
         s.export.open = true;
@@ -397,7 +400,7 @@ fn webcam_bubble_drags_in_the_preview() {
     }
     let mut h = harness(onboarded);
     let lib = h.rt.state.library_dir();
-    let dir = crate::fixtures::sample_project(&lib).expect("sample project");
+    let dir = crate::fixtures::try_sample_project(&lib).expect("sample project");
     h.rt.update(move |s, _| {
         s.open_editor(dir);
         // Pretend the sample has a camera track (the preview isn't decoded in headless runs).
@@ -445,7 +448,7 @@ fn opening_a_project_folder_opens_the_editor() {
     }
     let mut h = harness(onboarded);
     let lib = h.rt.state.library_dir();
-    let dir = crate::fixtures::sample_project(&lib).expect("sample project");
+    let dir = crate::fixtures::try_sample_project(&lib).expect("sample project");
     let other = h.root.join("notes.txt");
     std::fs::write(&other, "not a project").unwrap();
     let paths = vec![other, dir.path().to_path_buf()];
@@ -509,7 +512,7 @@ fn no_h264_encoder_offers_the_openh264_download() {
     let mut h = harness(onboarded);
     let lib = h.rt.state.library_dir();
     // Recorded as such a computer would: Motion JPEG.
-    let dir = crate::fixtures::sample_project(&lib).expect("sample project");
+    let dir = crate::fixtures::try_sample_project(&lib).expect("sample project");
     // The "download" is a local file that passes the hash checks but is no library Cisco built,
     // so it installs and then fails to load: no network, nothing loaded.
     let (src, bin) = crate::codecs::fake_download(&h.root);

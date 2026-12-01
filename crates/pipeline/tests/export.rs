@@ -12,7 +12,8 @@ const W: u32 = 1280;
 const H: u32 = 720;
 
 fn make_project(dir: &std::path::Path) -> ProjectDir {
-    make_project_with(dir, Codec::H264)
+    // As the recorder would: H.264, or Motion JPEG on machines without an H.264 encoder.
+    make_project_with(dir, media::encode::recording_codec(Codec::H264, W, H, 30.0))
 }
 
 fn make_project_with(dir: &std::path::Path, codec: Codec) -> ProjectDir {
@@ -77,6 +78,10 @@ fn exports_mp4_and_gif_with_edits() {
     let comp = op.composition();
     assert!((comp.duration() - 3.0).abs() < 1e-6, "4 s − 0.5 s cut − 0.5 s saved by 2× = 3 s, got {}", comp.duration());
 
+    if media::encode::working_encoders(Codec::H264).is_empty() {
+        eprintln!("no H.264 encoder here; skipping the MP4 export (exports_a_motion_jpeg_recording covers GIF)");
+        return;
+    }
     let (w, h) = comp.canvas.output_size(720);
     let out = tmp.path().join("out.mp4");
     let progress = ExportProgress::default();

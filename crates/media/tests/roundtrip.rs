@@ -64,9 +64,23 @@ fn write_clip(path: &std::path::Path, frames: usize, fragmented: bool, codec: Co
     name
 }
 
+/// Whether this machine can encode H.264 with an OS/GPU encoder. CI runners without one skip
+/// the H.264 tests (Motion JPEG covers the same paths in tests/mjpeg.rs); set
+/// DOLLYSCOPE_REQUIRE_H264=1 to make a missing encoder a failure instead.
+fn h264_or_skip(test: &str) -> bool {
+    if !working_encoders(Codec::H264).is_empty() {
+        return true;
+    }
+    assert!(std::env::var_os("DOLLYSCOPE_REQUIRE_H264").is_none(), "no H.264 encoder on this machine");
+    eprintln!("{test}: no H.264 encoder on this machine; skipped");
+    false
+}
+
 #[test]
 fn h264_round_trip_with_seeking_and_audio() {
-    assert!(!working_encoders(Codec::H264).is_empty(), "no H.264 encoder on this machine");
+    if !h264_or_skip("h264_round_trip_with_seeking_and_audio") {
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("clip.mp4");
     let encoder = write_clip(&path, 60, false, Codec::H264);
@@ -107,6 +121,9 @@ fn h264_round_trip_with_seeking_and_audio() {
 
 #[test]
 fn fragmented_recording_reads_and_remuxes_for_exact_seeking() {
+    if !h264_or_skip("fragmented_recording_reads_and_remuxes_for_exact_seeking") {
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("rec.mp4");
     write_clip(&path, 45, true, Codec::H264);
@@ -149,6 +166,9 @@ fn hevc_round_trip_when_available() {
 
 #[test]
 fn bgra_input_converts() {
+    if !h264_or_skip("bgra_input_converts") {
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("bgra.mp4");
     let cfg = VideoConfig { width: W, height: H, fps: FPS, codec: Codec::H264, bitrate: 3_000_000, keyint_secs: 1.0, realtime: true };
