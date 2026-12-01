@@ -64,7 +64,9 @@ node scripts/release/manifest.mjs --version "$version" --dir "$dir" --repo "$rep
 
 files=()
 for f in "$dir"/*; do
-  case "$f" in *notes.md) ;; *) files+=("$f") ;; esac
+  case "$f" in
+    *.dmg|*.exe|*.zip|*.AppImage|*.deb|*.sha256|*/latest.json|*/latest.json.sig) files+=("$f") ;;
+  esac
 done
 echo "release $tag on $repo:"; printf '  %s\n' "${files[@]##*/}"
 if [ "$dry" = 1 ]; then echo "(dry run: nothing published)"; exit 0; fi

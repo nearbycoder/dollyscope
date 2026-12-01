@@ -400,7 +400,7 @@ fn updates(s: &Ui, k: &Kit, b: &Brand) -> El {
             .radius(10.0)
             .fill(b.raised)
             .child(txt(format!("Dollyscope {}", info.version), 14.0, 650.0, b.ink))
-            .child(txt(&info.notes, 12.0, 400.0, b.muted).wrap());
+            .child(txt(summary(&info.notes), 12.0, 400.0, b.muted).wrap());
         if let Some(p) = info.progress {
             card = card.child(
                 txt(format!("Downloading… {:.0}%", p * 100.0), 12.0, 500.0, b.muted).key("update-progress").role("progressbar").range_value(p as f64, 0.0, 1.0),
@@ -456,4 +456,10 @@ fn about(s: &Ui, b: &Brand) -> El {
         .child(row().gap(8.0).child(button(b, "about-site", "Website", None, false, |_, tx| {
             let _ = tx.open_url(SITE_URL);
         })))
+}
+
+/// The release notes' first paragraph as plain text (the manifest carries Markdown).
+fn summary(notes: &str) -> String {
+    let first = notes.split("\n\n").map(str::trim).find(|p| !p.is_empty()).unwrap_or("");
+    first.replace("**", "").replace('`', "")
 }
