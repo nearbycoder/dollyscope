@@ -8,7 +8,9 @@
 pub mod activity;
 pub mod clock;
 pub mod input;
+#[cfg(feature = "recorder")]
 pub mod mic;
+#[cfg(feature = "recorder")]
 pub mod recorder;
 
 #[cfg(target_os = "macos")]
@@ -28,6 +30,7 @@ use linux as platform;
 
 use std::sync::Arc;
 
+#[cfg(feature = "recorder")]
 pub use recorder::{Recorder, RecorderStatus, RecordingRequest};
 
 #[derive(Debug, thiserror::Error)]
@@ -38,6 +41,7 @@ pub enum CaptureError {
     Unavailable(String),
     #[error("capture failed: {0}")]
     Failed(String),
+    #[cfg(feature = "recorder")]
     #[error(transparent)]
     Media(#[from] media::MediaError),
     #[error(transparent)]
