@@ -126,7 +126,7 @@ jobs report back with `AppHandle::update` (`Ui::spawn`); headless runs and tests
 | OS | Output | Notes |
 |---|---|---|
 | macOS | `Dollyscope.app` in a DMG (universal) | FFmpeg dylibs in `Contents/Frameworks` (@rpath); hardened runtime + Developer ID + notarization when secrets exist, else ad-hoc |
-| Windows | NSIS per-user installer, portable zip | FFmpeg DLLs next to the exe; static CRT; registers `dollyscope://`; Authenticode when a certificate exists |
+| Windows | NSIS per-user installer, portable zip | FFmpeg DLLs and Microsoft's redistributable VC++ runtime next to the exe; registers `dollyscope://`; Authenticode when a certificate exists |
 | Linux | AppImage, .deb | FFmpeg in `lib/dollyscope` ($ORIGIN rpath); built on Ubuntu 22.04 (glibc 2.35); AppImage carries fallback copies of libva/libpipewire/libasound used only when the system lacks them, and on launch adds its own app-menu entry and `dollyscope://` handler under `~/.local/share` (the .deb registers both system-wide) |
 
 See [RELEASE.md](RELEASE.md).

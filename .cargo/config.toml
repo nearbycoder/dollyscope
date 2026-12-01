@@ -14,6 +14,5 @@ GGML_F16C = "ON"
 [net]
 git-fetch-with-cli = true
 
-# Windows: link the C runtime statically so the app runs without the VC++ redistributable.
-[target.x86_64-pc-windows-msvc]
-rustflags = ["-C", "target-feature=+crt-static"]
+# Windows uses the dynamic C runtime (like whisper.cpp's CMake build); the packages carry
+# Microsoft's redistributable VC++ runtime DLLs next to the .exe (scripts/package/windows.sh).

@@ -39,6 +39,14 @@ mkdir -p "$stage/licenses" "$dist"
 
 cp target/release/dollyscope.exe "$stage/"
 cp "$ffmpeg"/bin/*.dll "$stage/"
+# Microsoft's redistributable VC++ runtime, app-local, so the app runs on PCs without the
+# VC++ Redistributable installed (Visual Studio "Distributable Code").
+vswhere="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+vs="$(cygpath -u "$("$vswhere" -latest -products '*' -property installationPath | tr -d '\r')")"
+crt="$(ls -d "$vs"/VC/Redist/MSVC/*/x64/Microsoft.VC14*.CRT 2>/dev/null | sort | tail -1)"
+[ -n "$crt" ] || { echo "no VC++ redistributable folder under $vs" >&2; exit 1; }
+cp "$crt"/*.dll "$stage/"
+echo "VC++ runtime from $crt"
 cp "$ffmpeg/COPYING.LGPLv2.1" "$stage/licenses/FFmpeg-COPYING.LGPLv2.1.txt"
 cp "$ffmpeg/BUILDINFO.txt" "$stage/licenses/FFmpeg-BUILDINFO.txt"
 [ -f THIRD_PARTY_NOTICES.md ] && cp THIRD_PARTY_NOTICES.md "$stage/licenses/THIRD_PARTY_NOTICES.txt"

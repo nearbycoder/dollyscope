@@ -139,6 +139,12 @@ The user interface is built with [Rune](https://github.com/anomalyco/rune), Copy
 MIT License. Rune includes cursor bitmaps derived from Chromium's Windows cursor resources (BSD
 3-Clause, Copyright 2015 The Chromium Authors), used on Windows and Linux.
 
+## Microsoft Visual C++ runtime (Windows packages)
+
+The Windows packages include Microsoft's redistributable Visual C++ runtime libraries
+(`vcruntime140*.dll`, `msvcp140*.dll` and related files), distributed under the Microsoft Visual
+Studio license terms for Distributable Code.
+
 ## Fonts (SIL Open Font License 1.1)
 
 - **Inter** — Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter).
