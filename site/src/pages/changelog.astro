@@ -1,0 +1,131 @@
+---
+import Base from '../layouts/Base.astro';
+import Slate from '../components/Slate.astro';
+import changelog from '../data/changelog.json';
+import { url, RELEASES_URL, formatDate } from '../lib/site';
+---
+
+<Base
+  title="Dollyscope changelog: every release, in order"
+  description="What’s new in Dollyscope, release by release: recording, auto-zoom, cursor effects, the editor, captions and export."
+  path="changelog/"
+  og="og/changelog.png"
+  current="changelog"
+>
+  <section class="page-head" aria-labelledby="cl-title">
+    <div class="wrap">
+      <Slate sc="19" title="Reel notes" note={`${changelog.entries.length} ${changelog.entries.length === 1 ? 'release' : 'releases'}`} />
+      <h1 id="cl-title" class="display display--lg">Changelog<span class="amber">.</span></h1>
+      <p class="lede">Every release, newest first. Installers for each version are on <a href={RELEASES_URL} rel="noopener">GitHub Releases</a>.</p>
+    </div>
+  </section>
+
+  <div class="wrap cl">
+    {
+      changelog.entries.map((entry, i) => (
+        <article class="reel" id={`v${entry.version}`} aria-labelledby={`rel-${i}`}>
+          <header class="reel__meta">
+            <p class="label reel__no">Reel {String(changelog.entries.length - i).padStart(2, '0')}</p>
+            <h2 id={`rel-${i}`} class="reel__version">{entry.version}</h2>
+            <p class="reel__date">
+              <time datetime={entry.date}>{formatDate(entry.date)}</time>
+            </p>
+            {/-(alpha|beta|rc)/i.test(entry.version) && <span class="chip">Pre-release</span>}
+          </header>
+          <div class="reel__body">
+            <h3 class="reel__title">{entry.title}</h3>
+            <p class="muted">{entry.summary}</p>
+            {entry.sections.map((section) => (
+              <section class="reel__section">
+                <h4 class="label reel__section-title">{section.title}</h4>
+                <ul class="check-list" role="list">
+                  {section.items.map((item) => (
+                    <li>{item}</li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+            <p class="reel__links">
+              <a href={url('download/')}>Download</a>
+              <a href={`${RELEASES_URL}/tag/v${entry.version}`} rel="noopener">Release on GitHub</a>
+            </p>
+          </div>
+        </article>
+      ))
+    }
+  </div>
+</Base>
+
+<style>
+  .cl {
+    padding-bottom: clamp(72px, 10vw, 140px);
+    display: grid;
+    gap: 48px;
+  }
+  .reel {
+    display: grid;
+    grid-template-columns: minmax(180px, 0.32fr) minmax(0, 1fr);
+    gap: clamp(20px, 4vw, 64px);
+    padding-top: 32px;
+    border-top: 1px solid var(--line-strong);
+  }
+  .reel__meta {
+    position: sticky;
+    top: 100px;
+    align-self: start;
+    display: grid;
+    gap: 8px;
+    justify-items: start;
+  }
+  .reel__no {
+    color: var(--amber-ink);
+  }
+  .reel__version {
+    font-family: var(--font-display);
+    font-weight: 780;
+    font-size: clamp(2.6rem, 5vw, 4rem);
+    line-height: 0.9;
+    text-transform: uppercase;
+    overflow-wrap: anywhere;
+  }
+  .reel__date {
+    color: var(--ink-2);
+  }
+  .reel__body {
+    display: grid;
+    gap: 20px;
+    max-width: 46em;
+  }
+  .reel__title {
+    font-size: 1.5rem;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+  .reel__section {
+    display: grid;
+    gap: 12px;
+    padding: 20px 22px;
+    border-radius: var(--radius);
+    border: 1px solid var(--line);
+    background: var(--stage-2);
+  }
+  .reel__section-title {
+    color: var(--ink-3);
+  }
+  .reel__section .check-list {
+    color: var(--ink-2);
+  }
+  .reel__links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 22px;
+  }
+  @media (max-width: 760px) {
+    .reel {
+      grid-template-columns: 1fr;
+    }
+    .reel__meta {
+      position: static;
+    }
+  }
+</style>

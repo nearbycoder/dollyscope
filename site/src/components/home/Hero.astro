@@ -1,0 +1,218 @@
+---
+import { url, PRICE, TRIAL_DAYS } from '../../lib/site';
+import DemoVideo from '../DemoVideo.astro';
+---
+
+<section class="hero" aria-labelledby="hero-title">
+  <div class="leak leak--amber hero__leak-a" aria-hidden="true"></div>
+  <div class="leak leak--red hero__leak-b" aria-hidden="true"></div>
+
+  <div class="wrap hero__inner">
+    <div class="hero__credit label" aria-hidden="true">
+      <span class="hero__credit-a">Dollyscope presents</span>
+      <span class="hero__credit-b">A pay-once production</span>
+    </div>
+
+    <h1 id="hero-title" class="display display--xl hero__title">
+      <span class="hero__line"><span>Hit record.</span></span>
+      <span class="hero__line hero__line--amber"><span>We’ll direct.</span></span>
+    </h1>
+
+    <div class="hero__deck">
+      <p class="hero__tagline">Windows, Mac and Linux. <span class="hero__pay">Pay once.</span></p>
+      <div class="hero__copy">
+        <p class="lede">
+          Dollyscope records your screen and edits it like a pro, on its own. It pushes in on your clicks and typing,
+          glides your cursor and frames every shot. Everything stays editable after you stop recording.
+        </p>
+        <div class="hero__cta">
+          <a class="btn btn--primary btn--lg" href={url('download/')}>
+            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 2.5v9m0 0L5.2 7.7M9 11.5l3.8-3.8M3 15.5h12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+            Download free trial
+          </a>
+          <a class="btn btn--lg" href={url('buy/')}>
+            Buy for ${PRICE.launch}
+            {PRICE.launchPricing && <s class="strike"><span class="visually-hidden">regular price </span>${PRICE.regular}</s>}
+          </a>
+        </div>
+        <p class="fine hero__fine">{TRIAL_DAYS}-day full-featured trial · No account · One-time launch price</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap hero__stage">
+    <DemoVideo
+      id="hero"
+      src={url('media/hero.mp4')}
+      poster={url('media/hero-poster.jpg')}
+      captions={url('media/hero.vtt')}
+      description="Silent demo. A screen recording finished by Dollyscope: the frame pushes in toward each click and eases back out, the cursor glides smoothly, and the recording sits on a soft gradient background with padding, rounded corners and a shadow."
+      eager
+      letterbox
+    />
+    <p class="billing">
+      <span class="b-sm">Dollyscope</span> <span class="b-sm">presents</span>
+      <span class="b-lg">a pay-once production</span>
+      <span class="b-sm">starring</span>
+      <span class="b-lg">auto-zoom</span> <span class="b-dot">·</span> <span class="b-lg">cursor glide</span>
+      <span class="b-dot">·</span> <span class="b-lg">click ripples</span>
+      <span class="b-sm">with</span> keystroke overlay · on-device captions · 4K at 60 fps · MP4 · GIF
+      <span class="b-sm">filmed on</span> <span class="b-lg">Windows · macOS · Linux</span>
+      <span class="b-sm">no account · no telemetry · no subscription</span>
+    </p>
+  </div>
+</section>
+
+<style>
+  .hero {
+    position: relative;
+    overflow: clip;
+    padding-top: clamp(24px, 3.4vw, 44px);
+    padding-bottom: clamp(24px, 3vw, 40px);
+    isolation: isolate;
+  }
+  .hero::after {
+    /* vignette */
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: radial-gradient(120% 80% at 50% 30%, transparent 55%, var(--vignette));
+    -webkit-mask-image: linear-gradient(#000 55%, transparent);
+    mask-image: linear-gradient(#000 55%, transparent);
+  }
+  .hero__leak-a {
+    width: min(1100px, 120vw);
+    aspect-ratio: 1;
+    top: -38%;
+    right: -22%;
+    z-index: -1;
+  }
+  .hero__leak-b {
+    width: min(900px, 110vw);
+    aspect-ratio: 1;
+    top: 18%;
+    left: -38%;
+    z-index: -1;
+  }
+  .hero__inner {
+    position: relative;
+  }
+  .hero__credit {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    color: var(--ink-3);
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: clamp(20px, 2.6vw, 34px);
+  }
+  .hero__credit-b {
+    color: var(--ink-2);
+  }
+  .hero__title {
+    margin-left: -0.04em;
+  }
+  .hero__line {
+    display: block;
+    overflow: hidden;
+    padding-block: 0.05em;
+    margin-block: -0.05em;
+    white-space: nowrap;
+  }
+  .hero__line > span {
+    display: block;
+    animation: hero-rise 1.05s var(--spring) both;
+  }
+  .hero__line + .hero__line > span {
+    animation-delay: 0.12s;
+  }
+  .hero__line--amber {
+    color: var(--amber-display);
+  }
+  @keyframes hero-rise {
+    from {
+      transform: translate3d(0, 104%, 0);
+    }
+  }
+  .hero__deck {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    gap: clamp(20px, 4vw, 64px);
+    align-items: start;
+    margin-top: clamp(24px, 3.4vw, 44px);
+  }
+  .hero__tagline {
+    font-weight: 650;
+    font-size: clamp(1.6rem, 1.1rem + 2.1vw, 2.9rem);
+    line-height: 1.08;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+    animation: fade-up 0.9s 0.35s var(--spring) both;
+  }
+  .hero__pay {
+    color: var(--amber-display);
+    white-space: nowrap;
+  }
+  .hero__copy {
+    animation: fade-up 0.9s 0.45s var(--spring) both;
+  }
+  @keyframes fade-up {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 18px, 0);
+    }
+  }
+  .hero__cta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 26px;
+  }
+  .hero__fine {
+    margin-top: 14px;
+  }
+  .hero__stage {
+    position: relative;
+    margin-top: clamp(36px, 4.4vw, 60px);
+  }
+  .billing {
+    margin: clamp(28px, 4vw, 44px) auto 0;
+    max-width: 980px;
+    text-align: center;
+    font-family: var(--font-display);
+    font-weight: 600;
+    text-transform: uppercase;
+    font-size: clamp(1rem, 0.9rem + 0.45vw, 1.3rem);
+    line-height: 1.25;
+    letter-spacing: 0.04em;
+    color: var(--ink-3);
+    text-wrap: balance;
+  }
+  .billing .b-sm {
+    font-size: 0.68em;
+    letter-spacing: 0.12em;
+    vertical-align: 0.18em;
+  }
+  .billing .b-lg {
+    color: var(--ink-2);
+    font-weight: 750;
+  }
+  .billing .b-dot {
+    color: var(--amber-ink);
+  }
+  @media (max-width: 860px) {
+    .hero__deck {
+      grid-template-columns: 1fr;
+    }
+  }
+  @media (max-width: 520px) {
+    .hero__credit-a {
+      display: none;
+    }
+    .hero__cta .btn {
+      flex: 1 1 100%;
+    }
+  }
+</style>

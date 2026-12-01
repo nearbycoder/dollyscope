@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="168 168 688 688" width="688" height="688">
+  <title>Dollyscope</title>
+  <!--
+    Single-colour Dollyscope glyph (no tile), for the macOS menu-bar template image and other
+    one-ink uses. Pure black on transparent: macOS tints template images automatically.
+    The tally light is cut out of the arc so it still reads as a separate dot.
+  -->
+  <defs>
+    <mask id="ds-tally-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#FFFFFF"/>
+      <circle cx="697.1" cy="291.4" r="72" fill="#000000"/>
+    </mask>
+  </defs>
+  <g fill="none" stroke="#000000" stroke-width="80" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M224 404V320a96 96 0 0 1 96-96h76"/>
+    <path d="M396 800h-76a96 96 0 0 1-96-96v-84"/>
+    <path d="M562 228.4A288 288 0 0 1 562 795.6" mask="url(#ds-tally-cut)"/>
+  </g>
+  <circle cx="512" cy="512" r="150" fill="#000000"/>
+  <circle cx="697.1" cy="291.4" r="44" fill="#000000"/>
+</svg>

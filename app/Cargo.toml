@@ -41,6 +41,9 @@ time.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 rune-mac.workspace = true
 
+[build-dependencies]
+winresource = "0.1"
+
 [dev-dependencies]
 tempfile.workspace = true
 png.workspace = true

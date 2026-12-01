@@ -1,0 +1,168 @@
+---
+import Legal from '../layouts/Legal.astro';
+import { url, SELLER, SUPPORT_EMAIL } from '../lib/site';
+
+const toc = [
+  { id: 'summary', label: 'The short version' },
+  { id: 'who', label: 'Who we are' },
+  { id: 'app', label: 'The Dollyscope app' },
+  { id: 'purchase', label: 'Buying a license' },
+  { id: 'website', label: 'This website' },
+  { id: 'sharing', label: 'Who else receives data' },
+  { id: 'retention', label: 'How long we keep it' },
+  { id: 'rights', label: 'Your rights' },
+  { id: 'changes', label: 'Changes and contact' },
+];
+---
+
+<Legal
+  title="Privacy policy (draft) | Dollyscope"
+  heading="Privacy policy"
+  description="How Dollyscope handles personal data: no account, no telemetry, recordings stay on your computer. What Stripe, our email provider, GitHub and Hugging Face receive."
+  path="privacy/"
+  sc="20"
+  note="Privacy"
+  updated="2026-11-30"
+  toc={toc}
+>
+  <h2 id="summary">The short version</h2>
+  <div class="summary">
+    <p>
+      The Dollyscope app has no account and no telemetry. Your recordings, projects and exports stay on your computer and
+      are never uploaded. We only handle personal data when you buy a license (your email address, and your name if you
+      give it) so we can deliver and recover your key. Payments are processed by Stripe; we never see your card number.
+    </p>
+  </div>
+
+  <h2 id="who">Who we are</h2>
+  <p>
+    Dollyscope is made and sold by {SELLER} (“we”, “us”). We are the controller of the personal data described here.
+    Contact: {SUPPORT_EMAIL}.
+  </p>
+
+  <h2 id="app">The Dollyscope app</h2>
+  <h3>Your recordings</h3>
+  <p>
+    Everything you record, edit and export is stored on your computer, in places you choose. Dollyscope does not upload
+    recordings, projects, exports, screenshots or audio anywhere. Captions are produced on your device; your audio is not
+    sent to us or to anyone else.
+  </p>
+  <h3>No account, no telemetry</h3>
+  <p>
+    There is no sign-in. The app contains no analytics, usage tracking or advertising, and it works fully offline.
+  </p>
+  <h3>Your license key</h3>
+  <p>
+    A license key contains the email address you entered at checkout, the name you entered (if any), a license ID and the
+    date it was issued, signed so the app can verify it. Activation happens offline on your computer: the app checks the
+    signature locally and does not contact us. Because the key contains your email address, treat it like a personal
+    document and don’t publish it.
+  </p>
+  <h3>The only two network requests the app makes</h3>
+  <ul>
+    <li>
+      <strong>Update check (optional).</strong> If enabled, Dollyscope asks GitHub whether a newer version exists, and
+      downloads updates from GitHub when you choose to install them. GitHub receives your IP address and standard request
+      information (such as the app’s user agent), under
+      <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener nofollow">GitHub’s privacy statement</a>.
+      You can turn the update check off in the app.
+    </li>
+    <li>
+      <strong>Caption model download (only if you use captions).</strong> The first time you turn on captions, Dollyscope
+      downloads a Whisper speech-recognition model from Hugging Face and verifies its checksum. Hugging Face receives your
+      IP address and standard request information, under
+      <a href="https://huggingface.co/privacy" rel="noopener nofollow">Hugging Face’s privacy policy</a>. After that, captions
+      run entirely offline.
+    </li>
+  </ul>
+
+  <h2 id="purchase">Buying a license</h2>
+  <h3>What we collect</h3>
+  <p>When you buy, you give us your email address and, optionally, your name. Our license service stores:</p>
+  <ul>
+    <li>your email address and name (if given), which are also written into your license key;</li>
+    <li>the Stripe payment ID, amount, currency, and the date of the purchase;</li>
+    <li>your license key and its status (for example, issued or refunded);</li>
+    <li>a one-way hash of the payment’s confirmation code, so the success page can prove it belongs to your purchase.</li>
+  </ul>
+  <p>
+    We use this to take the payment, issue and email your key, resend it when you ask, handle refunds and keep the records
+    the law requires. The legal bases are performing our contract with you, our legitimate interest in preventing fraud
+    and abuse, and our legal obligations (such as tax and accounting rules).
+  </p>
+  <h3>Stripe</h3>
+  <p>
+    Payments are processed by Stripe. On the checkout page, Stripe’s payment form collects your payment details directly;
+    they go to Stripe and never reach our servers. Stripe receives your email address (also used for Stripe’s receipt),
+    your name if you gave it, your payment method details, billing details Stripe asks for, your IP address and device
+    information it uses to prevent fraud. Stripe may set cookies on the checkout page for that purpose. See
+    <a href="https://stripe.com/privacy" rel="noopener nofollow">Stripe’s privacy policy</a>.
+  </p>
+  <h3>License emails</h3>
+  <p>
+    We send your license key, and any key you ask us to resend, through our email provider ([Email provider, currently
+    Resend]). It processes your email address and the message content in order to deliver it.
+  </p>
+  <h3>Key recovery</h3>
+  <p>
+    When you use <a href={url('recover/')}>key recovery</a>, we look up licenses for the address you enter and email them to
+    that address only. To limit abuse we briefly count requests per email address and per IP address; those counters are
+    deleted automatically after about an hour. The page shows the same answer whether or not a purchase exists.
+  </p>
+
+  <h2 id="website">This website</h2>
+  <ul>
+    <li>
+      <strong>No analytics, no tracking.</strong> This site uses no analytics, advertising or tracking cookies, and loads no
+      third-party code, except Stripe’s on the checkout page.
+    </li>
+    <li>
+      <strong>Hosting.</strong> The site is hosted on GitHub Pages. GitHub may log your IP address and request details for
+      security and operations, under GitHub’s privacy statement.
+    </li>
+    <li>
+      <strong>Theme preference.</strong> If you switch between the dark and light theme, your choice is saved in your
+      browser’s local storage. It never leaves your device.
+    </li>
+    <li>
+      <strong>License service.</strong> The checkout, success and recovery pages talk to our license service, which runs on
+      Cloudflare Workers. Cloudflare processes your IP address and request details to deliver it.
+    </li>
+  </ul>
+
+  <h2 id="sharing">Who else receives data</h2>
+  <p>
+    We don’t sell or rent personal data, and we don’t share it for advertising. We share it only with the service
+    providers named above (Stripe, our email provider, Cloudflare, GitHub and, for model downloads made directly by the
+    app, Hugging Face), with professional advisers where needed, and with authorities when the law requires it. Some of
+    these providers process data in the United States and other countries; where required, transfers rely on safeguards
+    such as the EU Standard Contractual Clauses.
+  </p>
+
+  <h2 id="retention">How long we keep it</h2>
+  <ul>
+    <li>Unfinished checkouts are deleted automatically after 30 days.</li>
+    <li>
+      Purchase and license records are kept for as long as you might need to recover your key, and at least as long as tax
+      and accounting law requires ([retention period]).
+    </li>
+    <li>Rate-limit counters for key recovery expire after about an hour.</li>
+  </ul>
+  <p>
+    You can ask us to delete your purchase records sooner where the law allows. We then can’t resend your key, so keep a
+    copy first.
+  </p>
+
+  <h2 id="rights">Your rights</h2>
+  <p>
+    Depending on where you live, you can ask to access, correct, delete or export your personal data, and to object to or
+    restrict how we use it. Email {SUPPORT_EMAIL} from the address you bought with. You may also complain to your data
+    protection authority. Dollyscope isn’t directed at children under 16, and we don’t knowingly collect their data.
+  </p>
+
+  <h2 id="changes">Changes and contact</h2>
+  <p>
+    If we change this policy, we’ll update this page and the date at the top; for significant changes we’ll say so on the
+    site. Questions: {SUPPORT_EMAIL}, {SELLER}, [postal address].
+  </p>
+</Legal>

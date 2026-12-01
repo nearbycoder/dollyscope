@@ -1,0 +1,760 @@
+---
+import Slate from '../Slate.astro';
+
+function bars(seed: number, n: number) {
+  let s = seed;
+  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  return Array.from({ length: n }, (_, i) => 0.18 + 0.82 * r() * (0.5 + 0.5 * Math.abs(Math.sin(i / 3.2))));
+}
+const wave = bars(5, 56);
+const words = ['Captions', 'are', 'made', 'on', 'your', 'device.'];
+const aspects = [
+  { v: '16-9', l: '16:9' },
+  { v: '9-16', l: '9:16' },
+  { v: '1-1', l: '1:1' },
+  { v: '4-5', l: '4:5' },
+];
+const backgrounds = [
+  { v: 'gradient', l: 'Gradient' },
+  { v: 'wallpaper', l: 'Wallpaper' },
+  { v: 'blur', l: 'Blur' },
+  { v: 'solid', l: 'Solid' },
+];
+---
+
+<section class="section sheet-section" aria-labelledby="sheet-title">
+  <div class="wrap">
+    <Slate sc="06–10" title="Contact sheet" note="Roll 2" />
+    <div class="sheet-head">
+      <div class="cq">
+        <h2 id="sheet-title" class="display display--fit lines" style="--fit:11.5;--fit-max:5.5rem">
+          <span class="line"><span>The rest of the crew.</span></span>
+        </h2>
+      </div>
+      <p class="lede reveal">An editor, a look department, captions, a print lab and a rig that stays out of the way.</p>
+    </div>
+
+    <div class="sheet">
+      <p class="sheet__edge" aria-hidden="true">▸ Dollyscope 5219 &nbsp; 06 &nbsp;▸ 07 &nbsp;▸ 08 &nbsp;▸ 09 &nbsp;▸ 10</p>
+      <div class="sheet__grid">
+        <article class="frame frame--edit reveal" aria-labelledby="f-edit">
+          <p class="frame__no label" aria-hidden="true"><span>06</span>The edit</p>
+          <div class="frame__art tl" data-loop aria-hidden="true">
+            <div class="tl__ruler"></div>
+            <div class="tl__lane">
+              <span class="tl__seg tl__seg--a"><i class="tl__trim"></i></span>
+              <span class="tl__cut">Cut</span>
+              <span class="tl__seg tl__seg--b"><em>2×<span class="tl__long"> speed</span></em></span>
+              <span class="tl__seg tl__seg--c"><i class="tl__trim tl__trim--r"></i></span>
+            </div>
+            <div class="tl__lane tl__lane--zoom">
+              <span class="tl__zoom" style="left:6%;width:24%"><span class="tl__long">Zoom </span>1.8×</span>
+              <span class="tl__zoom tl__zoom--manual" style="left:61%;width:21%"><span class="tl__long">Zoom </span>1.4×</span>
+            </div>
+            <span class="tl__head"></span>
+          </div>
+          <h3 id="f-edit" class="frame__title">Trim, cut, speed up, zoom.</h3>
+          <p>A timeline with trim, cut, speed-up and zoom segments. Auto-zooms land there as segments you can move, stretch or delete.</p>
+        </article>
+
+        <article class="frame frame--captions reveal" style="--i:1" aria-labelledby="f-captions">
+          <p class="frame__no label" aria-hidden="true"><span>07</span>The captions</p>
+          <div class="frame__art cap" data-loop aria-hidden="true">
+            <svg class="cap__wave" viewBox="0 0 112 24" preserveAspectRatio="none">
+              {wave.map((h, i) => <rect x={i * 2} y={12 - h * 11} width="1.1" height={h * 22} rx="0.55" />)}
+            </svg>
+            <p class="cap__line">{words.map((w, i) => <span style={`--w:${i}`}>{w}</span>)}</p>
+          </div>
+          <h3 id="f-captions" class="frame__title">Captions, made on your machine.</h3>
+          <p>Optional on-device speech-to-text. The Whisper model downloads once, is checksum-verified, and runs on your GPU where possible.</p>
+        </article>
+
+        <article class="frame frame--look reveal" aria-labelledby="f-look">
+          <p class="frame__no label" aria-hidden="true"><span>08</span>The look</p>
+          <div class="look">
+            <div class="frame__art look__stage" aria-hidden="true">
+              <div class="look__bg">
+                <div class="look__shot"><i></i><i></i><i></i></div>
+              </div>
+            </div>
+            <div class="look__controls">
+              <fieldset class="look__group">
+                <legend class="label">Aspect</legend>
+                {
+                  aspects.map((a, i) => (
+                    <label class="look__opt">
+                      <input type="radio" name="look-aspect" value={a.v} checked={i === 0} />
+                      <span>{a.l}</span>
+                    </label>
+                  ))
+                }
+              </fieldset>
+              <fieldset class="look__group">
+                <legend class="label">Background</legend>
+                {
+                  backgrounds.map((b, i) => (
+                    <label class="look__opt">
+                      <input type="radio" name="look-bg" value={b.v} checked={i === 0} />
+                      <span>{b.l}</span>
+                    </label>
+                  ))
+                }
+              </fieldset>
+            </div>
+          </div>
+          <h3 id="f-look" class="frame__title">Frame it. Try it here.</h3>
+          <p>Padding, background (gradients, built-in wallpapers, blur, solid colour or your own image), corner radius, shadow and inset. Presets for 16:9, 9:16, 1:1 and 4:5.</p>
+        </article>
+
+        <article class="frame frame--print reveal" style="--i:1" aria-labelledby="f-print">
+          <p class="frame__no label" aria-hidden="true"><span>09</span>The print</p>
+          <div class="frame__art print" data-loop aria-hidden="true">
+            <div class="print__formats">
+              <span class="is-on">MP4 · H.264</span><span>HEVC</span><span>GIF</span>
+            </div>
+            <div class="print__presets label"><span>Web</span><span class="is-on">Social</span></div>
+            <div class="print__bar"><span></span></div>
+            <div class="print__meta label"><span>Hardware encoder</span><span class="print__pct"></span><span class="print__cancel">Cancel</span></div>
+          </div>
+          <h3 id="f-print" class="frame__title">MP4 or GIF, fast.</h3>
+          <p>MP4 (H.264, plus HEVC where available) and GIF, with web and social presets. Hardware encoding, a progress bar and a cancel button.</p>
+        </article>
+
+        <article class="frame frame--rig reveal" aria-labelledby="f-rig">
+          <p class="frame__no label" aria-hidden="true"><span>10</span>The rig</p>
+          <div class="rig">
+            <div class="rig__title">
+              <h3 id="f-rig" class="frame__title">Native, not a browser in disguise.</h3>
+              <p>Built in Rust, with no Electron. A small download that starts fast, sits in your tray or menu bar, and follows your system’s dark or light mode.</p>
+            </div>
+            <dl class="rig__specs">
+              <div><dt class="label">Built in</dt><dd>Rust</dd></div>
+              <div><dt class="label">Electron</dt><dd>None</dd></div>
+              <div><dt class="label">Lives in</dt><dd>Tray · menu bar</dd></div>
+              <div><dt class="label">Looks</dt><dd>Dark · light</dd></div>
+              <div><dt class="label">Linux</dt><dd>X11 · Wayland</dd></div>
+            </dl>
+          </div>
+        </article>
+      </div>
+      <p class="sheet__edge sheet__edge--bottom" aria-hidden="true">◂ 10 &nbsp;◂ 09 &nbsp;◂ 08 &nbsp;◂ 07 &nbsp;◂ 06 &nbsp; Dollyscope 5219 ◂</p>
+    </div>
+  </div>
+</section>
+
+<style>
+  .sheet-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr);
+    gap: 24px 48px;
+    align-items: end;
+    margin-top: clamp(26px, 3.5vw, 44px);
+  }
+  @media (max-width: 860px) {
+    .sheet-head {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  /* The film strip always reads as film: dark stock with sprocket holes, in both themes. */
+  .sheet {
+    --ink: #f4f1ea;
+    --ink-2: #bdb6aa;
+    --ink-3: #9a9388;
+    --line: rgb(244 241 234 / 0.12);
+    --line-strong: rgb(244 241 234 / 0.26);
+    --amber-ink: #ffb13b;
+    --stage: #0b0a0d;
+    --stage-2: #131216;
+    --stage-3: #1b1a1f;
+    --stage-4: #26252b;
+    position: relative;
+    margin-top: clamp(32px, 5vw, 60px);
+    padding: 46px clamp(12px, 2vw, 26px);
+    border-radius: 18px;
+    background: var(--film);
+    color: var(--ink);
+    box-shadow: var(--shadow-screen);
+  }
+  .sheet::before,
+  .sheet::after {
+    content: '';
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    height: 12px;
+    background: repeating-linear-gradient(90deg, var(--sprocket) 0 14px, transparent 14px 30px);
+    opacity: 0.9;
+    border-radius: 2px;
+  }
+  .sheet::before {
+    top: 12px;
+  }
+  .sheet::after {
+    bottom: 12px;
+  }
+  .sheet__edge {
+    position: absolute;
+    top: 26px;
+    left: 24px;
+    font-family: var(--font-mono);
+    font-size: 0.625rem;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: #d39a3e;
+    white-space: nowrap;
+    overflow: hidden;
+    max-width: calc(100% - 48px);
+  }
+  .sheet__edge--bottom {
+    top: auto;
+    bottom: 26px;
+    right: 24px;
+    left: auto;
+  }
+  .sheet__grid {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .frame {
+    position: relative;
+    grid-column: span 6;
+    display: flex;
+    flex-direction: column;
+    padding: clamp(16px, 2vw, 24px);
+    border-radius: 10px;
+    background: var(--stage-2);
+    border: 1px solid var(--line);
+    color: var(--ink-2);
+  }
+  .frame--edit {
+    grid-column: span 7;
+  }
+  .frame--captions {
+    grid-column: span 5;
+  }
+  .frame--look {
+    grid-column: span 7;
+  }
+  .frame--print {
+    grid-column: span 5;
+  }
+  .frame--rig {
+    grid-column: span 12;
+  }
+  .frame__no {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    color: var(--ink-3);
+    font-size: 0.6875rem;
+  }
+  .frame__no span {
+    color: var(--amber-ink);
+  }
+  .frame__art {
+    margin: 16px 0 20px;
+  }
+  .frame__title {
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: clamp(1.6rem, 2.4vw, 2.1rem);
+    line-height: 0.98;
+    text-transform: uppercase;
+    color: var(--ink);
+    margin-bottom: 10px;
+  }
+  .frame p:not(.frame__no) {
+    font-size: 0.96875rem;
+  }
+  @media (max-width: 1000px) {
+    .frame,
+    .frame--edit,
+    .frame--captions,
+    .frame--look,
+    .frame--print {
+      grid-column: span 6;
+    }
+  }
+  @media (max-width: 720px) {
+    .sheet__grid > .frame {
+      grid-column: 1 / -1;
+    }
+  }
+
+  /* 06 — timeline */
+  .tl {
+    position: relative;
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 10px;
+    background: var(--stage);
+    border: 1px solid var(--line);
+    overflow: hidden;
+  }
+  .tl__ruler {
+    height: 12px;
+    background: repeating-linear-gradient(90deg, var(--line-strong) 0 1px, transparent 1px 10%) bottom / 100% 6px no-repeat,
+      repeating-linear-gradient(90deg, var(--line-strong) 0 1px, transparent 1px 2%) bottom / 100% 3px no-repeat;
+  }
+  .tl__lane {
+    position: relative;
+    display: flex;
+    gap: 4px;
+    height: 44px;
+  }
+  .tl__seg {
+    position: relative;
+    border-radius: 7px;
+    background:
+      repeating-linear-gradient(90deg, rgb(0 0 0 / 0.2) 0 1px, transparent 1px 36px),
+      linear-gradient(180deg, #5b6cff, #4555e0);
+  }
+  .tl__seg--a {
+    flex: 3.2;
+  }
+  .tl__seg--b {
+    flex: 2.2;
+    display: grid;
+    place-items: center;
+    background:
+      repeating-linear-gradient(-45deg, rgb(255 255 255 / 0.12) 0 6px, transparent 6px 12px),
+      linear-gradient(180deg, #5b6cff, #4555e0);
+  }
+  .tl__seg--b em {
+    font: 600 0.75rem/1 var(--font-sans);
+    font-style: normal;
+    color: #fff;
+    padding: 3px 7px;
+    border-radius: 6px;
+    background: rgb(0 0 0 / 0.35);
+  }
+  .tl__seg--c {
+    flex: 2.6;
+  }
+  .tl__trim {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 9px;
+    border-radius: 7px 0 0 7px;
+    background: #ffb13b;
+  }
+  .tl__trim--r {
+    left: auto;
+    right: 0;
+    border-radius: 0 7px 7px 0;
+  }
+  .tl__cut {
+    flex: 0.9;
+    display: grid;
+    place-items: center;
+    border-radius: 7px;
+    border: 1.5px dashed var(--line-strong);
+    font: 500 0.6875rem/1 var(--font-mono);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+  .tl__lane--zoom {
+    height: 30px;
+  }
+  @media (max-width: 560px) {
+    .tl__long {
+      display: none;
+    }
+    .tl__cut {
+      font-size: 0.5625rem;
+      letter-spacing: 0.04em;
+    }
+  }
+  .tl__zoom {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 7px;
+    background: rgb(255 177 59 / 0.2);
+    border: 1px solid #ffb13b;
+    color: #ffcd80;
+    font: 500 0.6875rem/1 var(--font-mono);
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .tl__zoom--manual {
+    border-style: dashed;
+  }
+  .tl__head {
+    position: absolute;
+    top: 6px;
+    bottom: 6px;
+    left: 12px;
+    right: 12px;
+    border-left: 2px solid #ff453a;
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .tl__head {
+      animation: tl-sweep 6s linear -2.2s infinite;
+    }
+  }
+  @keyframes tl-sweep {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(100%);
+    }
+  }
+
+  /* 07 — captions */
+  .cap {
+    display: grid;
+    gap: 14px;
+    padding: 18px;
+    border-radius: 10px;
+    background:
+      radial-gradient(80% 100% at 50% 0%, rgb(95 179 255 / 0.16), transparent 70%),
+      var(--stage);
+    border: 1px solid var(--line);
+  }
+  .cap__wave {
+    width: 100%;
+    height: 44px;
+  }
+  .cap__wave rect {
+    fill: #5fb3ff;
+    opacity: 0.85;
+  }
+  .cap__line {
+    justify-self: center;
+    padding: 8px 14px;
+    border-radius: 10px;
+    background: rgb(0 0 0 / 0.6);
+    font-weight: 600;
+    font-size: 1.0625rem;
+    color: rgb(244 241 234 / 0.55);
+    text-align: center;
+  }
+  .cap__line span {
+    display: inline-block;
+    margin-inline: 0.12em;
+  }
+  .cap__line span:nth-child(-n + 3) {
+    color: #fff;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .cap__line span {
+      animation: cap-word 4.8s infinite backwards;
+      animation-delay: calc(var(--w) * 0.45s - 2.4s);
+    }
+  }
+  @keyframes cap-word {
+    0% {
+      color: rgb(244 241 234 / 0.5);
+    }
+    4%,
+    82% {
+      color: #fff;
+    }
+    92%,
+    100% {
+      color: rgb(244 241 234 / 0.5);
+    }
+  }
+
+  /* 08 — look: a real little control, no script needed */
+  .look {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    gap: 16px;
+    margin: 16px 0 20px;
+    align-items: center;
+  }
+  .look__stage {
+    margin: 0;
+    aspect-ratio: 16 / 10;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    background: var(--stage);
+    border: 1px solid var(--line);
+    overflow: hidden;
+  }
+  .look__bg {
+    --w: 94%;
+    --h: 84.6%;
+    width: var(--w);
+    height: var(--h);
+    display: grid;
+    place-items: center;
+    border-radius: 8px;
+    background: linear-gradient(135deg, #ffa646, #ff5e62 55%, #8f4dff);
+    transition:
+      width 0.8s var(--spring),
+      height 0.8s var(--spring),
+      background 0.4s ease;
+  }
+  .look__shot {
+    width: 78%;
+    height: 72%;
+    max-width: 92%;
+    border-radius: 8px;
+    background: #f6f4ef;
+    box-shadow: 0 16px 30px -12px rgb(0 0 0 / 0.55);
+    display: grid;
+    align-content: start;
+    gap: 8%;
+    padding: 9% 10%;
+  }
+  .look__shot i {
+    display: block;
+    height: 7px;
+    border-radius: 4px;
+    background: #d6d0c5;
+  }
+  .look__shot i:first-child {
+    width: 55%;
+    background: #2a2730;
+  }
+  .look__shot i:last-child {
+    width: 70%;
+  }
+  .look:has(input[value='9-16']:checked) .look__bg {
+    --w: 30.2%;
+    --h: 86%;
+  }
+  .look:has(input[value='1-1']:checked) .look__bg {
+    --w: 53.75%;
+    --h: 86%;
+  }
+  .look:has(input[value='4-5']:checked) .look__bg {
+    --w: 43%;
+    --h: 86%;
+  }
+  .look:has(input[value='wallpaper']:checked) .look__bg {
+    background:
+      radial-gradient(120% 60% at 50% 120%, #1d3b5c 40%, transparent 41%),
+      radial-gradient(140% 70% at 20% 110%, #2d5f84 45%, transparent 46%),
+      radial-gradient(160% 80% at 80% 100%, #e9895a 45%, transparent 46%),
+      linear-gradient(180deg, #ffcf8a, #f08a5d);
+  }
+  .look:has(input[value='blur']:checked) .look__bg {
+    background:
+      radial-gradient(40% 50% at 25% 30%, rgb(255 120 80 / 0.9), transparent 70%),
+      radial-gradient(45% 55% at 75% 70%, rgb(120 90 255 / 0.85), transparent 70%),
+      radial-gradient(35% 45% at 70% 20%, rgb(80 200 255 / 0.7), transparent 70%),
+      #3a3446;
+  }
+  .look:has(input[value='solid']:checked) .look__bg {
+    background: #ffb13b;
+  }
+  .look__controls {
+    display: grid;
+    gap: 14px;
+  }
+  .look__group {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .look__group legend {
+    padding: 0;
+    margin-bottom: 8px;
+    color: var(--ink-3);
+    font-size: 0.6875rem;
+  }
+  .look__opt {
+    position: relative;
+  }
+  .look__opt input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    margin: 0;
+    cursor: pointer;
+  }
+  .look__opt span {
+    display: inline-grid;
+    place-items: center;
+    min-height: 36px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--ink-2);
+    transition:
+      background 0.2s ease,
+      color 0.2s ease;
+  }
+  .look__opt input:checked + span {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: #0b0a0d;
+  }
+  .look__opt input:focus-visible + span {
+    outline: 2px solid #ffb13b;
+    outline-offset: 2px;
+  }
+  .look__opt:hover span {
+    border-color: var(--ink-3);
+  }
+  @media (max-width: 1100px) {
+    .look {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  /* 09 — print */
+  .print {
+    display: grid;
+    gap: 14px;
+    padding: 18px;
+    border-radius: 10px;
+    background: var(--stage);
+    border: 1px solid var(--line);
+  }
+  .print__formats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .print__formats span,
+  .print__presets span {
+    padding: 6px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--line-strong);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--ink-2);
+  }
+  .print__formats .is-on,
+  .print__presets .is-on {
+    background: #ffb13b;
+    border-color: #ffb13b;
+    color: #140d02;
+  }
+  .print__presets {
+    display: flex;
+    gap: 6px;
+    font-size: 0.6875rem;
+  }
+  .print__presets span {
+    font-family: var(--font-mono);
+    font-weight: 500;
+    font-size: 0.6875rem;
+  }
+  .print__bar {
+    height: 8px;
+    border-radius: 99px;
+    background: var(--stage-4);
+    overflow: hidden;
+  }
+  .print__bar span {
+    display: block;
+    height: 100%;
+    width: 100%;
+    border-radius: 99px;
+    background: linear-gradient(90deg, #ffb13b, #ff7a3b);
+    transform-origin: left;
+    transform: scaleX(0.72);
+  }
+  @property --pct {
+    syntax: '<integer>';
+    inherits: false;
+    initial-value: 72;
+  }
+  .print__meta {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 0.6875rem;
+    color: var(--ink-3);
+  }
+  .print__pct {
+    counter-reset: pct var(--pct);
+    color: var(--ink);
+  }
+  .print__pct::after {
+    content: counter(pct) '%';
+  }
+  .print__cancel {
+    text-decoration: underline;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .print__bar span {
+      animation: print-bar 5s cubic-bezier(0.3, 0, 0.6, 1) -3s infinite;
+    }
+    .print__pct {
+      animation: print-pct 5s cubic-bezier(0.3, 0, 0.6, 1) -3s infinite;
+    }
+  }
+  @keyframes print-bar {
+    0% {
+      transform: scaleX(0);
+    }
+    85%,
+    100% {
+      transform: scaleX(1);
+    }
+  }
+  @keyframes print-pct {
+    0% {
+      --pct: 0;
+    }
+    85%,
+    100% {
+      --pct: 100;
+    }
+  }
+
+  /* 10 — rig */
+  .rig {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+    gap: 18px 40px;
+    align-items: center;
+    margin-top: 14px;
+  }
+  .rig__specs {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .rig__specs div {
+    padding: 14px;
+    border-radius: 10px;
+    background: var(--stage);
+    border: 1px solid var(--line);
+  }
+  .rig__specs dt {
+    color: var(--ink-3);
+    font-size: 0.6875rem;
+  }
+  .rig__specs dd {
+    margin-top: 6px;
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: 1.35rem;
+    line-height: 1;
+    text-transform: uppercase;
+    color: var(--ink);
+  }
+  @media (max-width: 1000px) {
+    .rig {
+      grid-template-columns: 1fr;
+    }
+    .rig__specs {
+      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    }
+  }
+</style>

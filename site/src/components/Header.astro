@@ -1,0 +1,49 @@
+---
+import Mark from './Mark.astro';
+import ThemeToggle from './ThemeToggle.astro';
+import { url, PRICE } from '../lib/site';
+
+interface Props {
+  current?: string;
+}
+const { current } = Astro.props;
+const links = [
+  { href: url('#scenes'), label: 'Features', key: 'features' },
+  { href: url('#pricing'), label: 'Pricing', key: 'pricing' },
+  { href: url('#faq'), label: 'FAQ', key: 'faq' },
+  { href: url('changelog/'), label: 'Changelog', key: 'changelog' },
+];
+---
+
+<header class="site-header">
+  <div class="wrap site-header__inner">
+    <a class="brand" href={url()}>
+      <Mark class="brand__mark" uid="hdr" />
+      <span class="brand__name">Dollyscope</span><span class="visually-hidden">, home</span>
+    </a>
+    <nav class="nav" aria-label="Primary">
+      {
+        links.map((l) => (
+          <a href={l.href} aria-current={current === l.key ? 'page' : undefined}>
+            {l.label}
+          </a>
+        ))
+      }
+    </nav>
+    <div class="header-actions">
+      <ThemeToggle />
+      <a class="btn btn--sm header-download" href={url('download/')} aria-current={current === 'download' ? 'page' : undefined}>Download</a>
+      <a class="btn btn--sm btn--primary header-buy" href={url('buy/')}>Buy ${PRICE.launchPricing ? PRICE.launch : PRICE.regular}</a>
+      <details class="menu" data-menu>
+        <summary aria-label="Menu">
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path></svg>
+        </summary>
+        <nav class="menu__panel" aria-label="Menu">
+          {links.map((l) => <a href={l.href}>{l.label}</a>)}
+          <a href={url('download/')}>Download</a>
+          <a href={url('recover/')}>Lost your key?</a>
+        </nav>
+      </details>
+    </div>
+  </div>
+</header>

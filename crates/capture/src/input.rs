@@ -41,6 +41,13 @@ impl TimeMap {
         (r >= -0.05).then_some(r.max(0.0))
     }
 
+    /// Moves the start to `t0` (capture clock), forgetting pauses. Used when starting the stream
+    /// waited on the person (the Wayland screen-share picker), so that wait isn't recorded.
+    pub fn rebase(&self, t0: f64) {
+        let mut i = self.inner.lock().unwrap();
+        *i = TimeMapInner { t0, paused_since: None, paused_total: 0.0 };
+    }
+
     pub fn now(&self) -> Option<f64> {
         self.map(clock::now())
     }

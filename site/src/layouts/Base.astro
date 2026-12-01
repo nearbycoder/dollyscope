@@ -1,0 +1,115 @@
+---
+import '../styles/global.css';
+import Header from '../components/Header.astro';
+import Footer from '../components/Footer.astro';
+import displayFont from '../fonts/display.woff2?url';
+import sansFont from '../fonts/inter.woff2?url';
+import { url, absoluteUrl, API_BASE } from '../lib/site';
+
+interface Props {
+  title: string;
+  description: string;
+  /** Path of this page relative to the base, e.g. 'download/' ('' for home). */
+  path: string;
+  /** Open Graph image under public/, e.g. 'og/home.png'. */
+  og?: string;
+  ogAlt?: string;
+  noindex?: boolean;
+  current?: string;
+  /** Extra CSP origins for this page, or false for no CSP (the buy page, which embeds Stripe). */
+  csp?: { script?: string[]; frame?: string[]; connect?: string[]; img?: string[] } | false;
+}
+const {
+  title,
+  description,
+  path,
+  og = 'og/home.png',
+  ogAlt = 'Dollyscope: Hit record. We’ll direct. Windows, Mac and Linux. Pay once.',
+  noindex = false,
+  current,
+  csp = {},
+} = Astro.props;
+const canonical = absoluteUrl(path);
+const ogImage = absoluteUrl(og);
+
+// Content Security Policy (production only; the dev server injects its own scripts).
+// Its job here is the privacy promise: no third-party requests, except Stripe on /buy/.
+const apiOrigin = API_BASE ? new URL(API_BASE).origin : '';
+const extra = csp || {};
+const policy = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline' ${(extra.script ?? []).join(' ')}`,
+  "style-src 'self' 'unsafe-inline'",
+  `img-src 'self' data: ${(extra.img ?? []).join(' ')}`,
+  "font-src 'self'",
+  "media-src 'self'",
+  `connect-src 'self' ${apiOrigin} ${(extra.connect ?? []).join(' ')}`,
+  `frame-src ${(extra.frame ?? []).length ? (extra.frame ?? []).join(' ') : "'none'"}`,
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+]
+  .map((d) => d.replace(/\s+/g, ' ').trim())
+  .join('; ');
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {import.meta.env.PROD && csp !== false && <meta http-equiv="Content-Security-Policy" content={policy} />}
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    {noindex && <meta name="robots" content="noindex" />}
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#08080A" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#F3EFE6" media="(prefers-color-scheme: light)" />
+    <link rel="icon" href={url('favicon.svg')} type="image/svg+xml" />
+    <link rel="icon" href={url('favicon-32.png')} sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href={url('apple-touch-icon.png')} />
+    <link rel="manifest" href={url('site.webmanifest')} />
+    <link rel="preload" href={displayFont} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={sansFont} as="font" type="font/woff2" crossorigin />
+    <slot name="head" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Dollyscope" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={ogAlt} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImage} />
+    <meta name="twitter:image:alt" content={ogAlt} />
+
+    <script is:inline>
+      (function () {
+        var d = document.documentElement;
+        d.classList.add('js');
+        try {
+          var t = localStorage.getItem('ds-theme');
+          if (t === 'light' || t === 'dark') d.setAttribute('data-theme', t);
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <Header current={current} />
+    <main id="main" tabindex="-1">
+      <slot />
+    </main>
+    <Footer />
+    <div class="grain" aria-hidden="true"></div>
+    <script>
+      import '../scripts/site';
+    </script>
+  </body>
+</html>

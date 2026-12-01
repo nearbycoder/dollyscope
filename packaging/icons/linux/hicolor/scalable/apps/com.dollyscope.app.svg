@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Dollyscope</title>
+  <!--
+    Dollyscope mark. A "D" drawn as a viewfinder: two corner brackets on the left, a dolly-smooth
+    arc on the right, an amber lens concentric with the arc, and a small tally-red "recording" light
+    riding the arc. Full-bleed tile (corner radius 22.5%) so it also works as a favicon; for a macOS
+    app icon place the tile on Apple's 824/1024 grid.
+  -->
+  <defs>
+    <linearGradient id="ds-tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#232127"/>
+      <stop offset="1" stop-color="#09090B"/>
+    </linearGradient>
+    <radialGradient id="ds-glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFB13B" stop-opacity="0.3"/>
+      <stop offset="1" stop-color="#FFB13B" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ds-lens" cx="0.36" cy="0.32" r="0.78">
+      <stop offset="0" stop-color="#FFE3A6"/>
+      <stop offset="0.42" stop-color="#FFB13B"/>
+      <stop offset="1" stop-color="#E5780A"/>
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="230" fill="url(#ds-tile)"/>
+  <rect x="5" y="5" width="1014" height="1014" rx="225" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="10"/>
+  <circle cx="512" cy="512" r="330" fill="url(#ds-glow)"/>
+  <g fill="none" stroke="#F4F1EA" stroke-width="72" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M224 400V320a96 96 0 0 1 96-96h80"/>
+    <path d="M400 800h-80a96 96 0 0 1-96-96v-80"/>
+    <path d="M562 228.4A288 288 0 0 1 562 795.6"/>
+  </g>
+  <circle cx="512" cy="512" r="160" fill="url(#ds-lens)"/>
+  <ellipse cx="457.6" cy="452.8" rx="46" ry="27" transform="rotate(-40 457.6 452.8)" fill="#FFFFFF" fill-opacity="0.6"/>
+  <circle cx="697.1" cy="291.4" r="54" fill="#111014"/>
+  <circle cx="697.1" cy="291.4" r="42" fill="#FF453A"/>
+</svg>

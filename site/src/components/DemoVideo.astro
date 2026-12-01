@@ -1,0 +1,216 @@
+---
+// A demo clip in a camera viewfinder. The file only loads after the page has (or when the clip
+// nears the viewport), autoplays muted unless the visitor prefers reduced motion or Save-Data,
+// pauses off-screen, and always has a visible Pause/Play control.
+interface Props {
+  id: string;
+  src: string;
+  poster: string;
+  captions: string;
+  description: string;
+  /** Start loading as soon as the page is idle (the hero), instead of on approach. */
+  eager?: boolean;
+  /** Open the shot from a 2.39:1 letterbox to the full frame (the hero's title-card move). */
+  letterbox?: boolean;
+}
+const { id, src, poster, captions, description, eager = false, letterbox = false } = Astro.props;
+---
+
+<figure class="screen push" data-video-group>
+  <div class="screen__frame">
+    <video
+      class="screen__video"
+      id={`${id}-video`}
+      autoplay
+      muted
+      loop
+      playsinline
+      preload="none"
+      poster={poster}
+      width="1600"
+      height="900"
+      data-src={src}
+      data-eager={eager ? '' : undefined}
+      aria-describedby={`${id}-desc`}
+    >
+      <track kind="captions" src={captions} srclang="en" label="English (described)" />
+    </video>
+    {
+      letterbox && (
+        <>
+          <span class="lb lb--top" aria-hidden="true"><span class="label">Scope 2.39 : 1</span></span>
+          <span class="lb lb--bottom" aria-hidden="true" />
+        </>
+      )
+    }
+    <span class="vf vf--tl" aria-hidden="true"></span>
+    <span class="vf vf--tr" aria-hidden="true"></span>
+    <span class="vf vf--bl" aria-hidden="true"></span>
+    <span class="vf vf--br" aria-hidden="true"></span>
+    <div class="screen__osd label" aria-hidden="true">
+      <span class="osd-rec"><span class="rec-dot rec-dot--blink"></span>Rec</span>
+      <span class="tc"></span>
+    </div>
+    <button type="button" class="screen__toggle" data-video-toggle aria-controls={`${id}-video`}>
+      <svg class="i-pause" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4 2.5v9M10 2.5v9" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"></path></svg>
+      <svg class="i-play" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 2.2v9.6L11.8 7z" fill="currentColor"></path></svg>
+      <span data-label>Pause</span><span class="visually-hidden"> demo video</span>
+    </button>
+  </div>
+  <figcaption id={`${id}-desc`} class="visually-hidden">{description}</figcaption>
+  <noscript><p class="fine" style="margin-top:12px"><a href={src}>Watch the demo video (MP4)</a></p></noscript>
+</figure>
+
+<style>
+  .screen {
+    position: relative;
+  }
+  .screen__frame {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    border-radius: clamp(10px, 1.5vw, 20px);
+    overflow: hidden;
+    background: var(--screen);
+    box-shadow: var(--shadow-screen);
+  }
+  .screen__video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  /* Letterbox bars: the shot opens up from CinemaScope to the full frame. */
+  .lb {
+    display: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.js) .lb {
+      position: absolute;
+      left: 0;
+      right: 0;
+      z-index: 2;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      height: 12.8%;
+      background: #000;
+      pointer-events: none;
+      animation: lb-open 1.3s var(--push) 0.65s both;
+    }
+    :global(.js) .lb--top {
+      top: 0;
+      transform-origin: top;
+      padding-bottom: 6px;
+    }
+    :global(.js) .lb--bottom {
+      bottom: 0;
+      transform-origin: bottom;
+    }
+    .lb .label {
+      color: rgb(255 255 255 / 0.55);
+      font-size: 0.625rem;
+      animation: lb-fade 0.5s ease 0.45s both;
+    }
+  }
+  @keyframes lb-open {
+    to {
+      transform: scaleY(0);
+    }
+  }
+  @keyframes lb-fade {
+    to {
+      opacity: 0;
+    }
+  }
+  .vf {
+    position: absolute;
+    width: clamp(16px, 2.6vw, 38px);
+    aspect-ratio: 1;
+    border: 0 solid rgb(255 255 255 / 0.8);
+    pointer-events: none;
+    filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.5));
+  }
+  .vf--tl {
+    top: clamp(10px, 1.6vw, 22px);
+    left: clamp(10px, 1.6vw, 22px);
+    border-top-width: 2px;
+    border-left-width: 2px;
+    border-top-left-radius: 6px;
+  }
+  .vf--tr {
+    top: clamp(10px, 1.6vw, 22px);
+    right: clamp(10px, 1.6vw, 22px);
+    border-top-width: 2px;
+    border-right-width: 2px;
+    border-top-right-radius: 6px;
+  }
+  .vf--bl {
+    bottom: clamp(10px, 1.6vw, 22px);
+    left: clamp(10px, 1.6vw, 22px);
+    border-bottom-width: 2px;
+    border-left-width: 2px;
+    border-bottom-left-radius: 6px;
+  }
+  .vf--br {
+    bottom: clamp(10px, 1.6vw, 22px);
+    right: clamp(10px, 1.6vw, 22px);
+    border-bottom-width: 2px;
+    border-right-width: 2px;
+    border-bottom-right-radius: 6px;
+  }
+  .screen__osd {
+    position: absolute;
+    top: clamp(14px, 2.2vw, 30px);
+    left: clamp(34px, 5vw, 72px);
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    color: #fff;
+    font-size: clamp(0.625rem, 0.55rem + 0.3vw, 0.75rem);
+    text-shadow: 0 1px 3px rgb(0 0 0 / 0.6);
+    pointer-events: none;
+  }
+  @media (max-width: 560px) {
+    .screen__osd .tc {
+      display: none;
+    }
+    .screen__toggle {
+      min-height: 32px;
+      padding: 4px 12px 4px 10px;
+      font-size: 0.75rem;
+    }
+  }
+  .osd-rec {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .screen__toggle {
+    position: absolute;
+    right: clamp(12px, 2vw, 28px);
+    bottom: clamp(12px, 2vw, 28px);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 6px 14px 6px 12px;
+    border-radius: 999px;
+    border: 1px solid rgb(255 255 255 / 0.22);
+    background: rgb(10 10 12 / 0.62);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    color: #fff;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .screen__toggle:hover {
+    background: rgb(10 10 12 / 0.82);
+  }
+  .screen__toggle .i-play,
+  .screen__toggle[data-state='paused'] .i-pause {
+    display: none;
+  }
+  .screen__toggle[data-state='paused'] .i-play {
+    display: block;
+  }
+</style>

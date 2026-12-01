@@ -243,6 +243,12 @@ impl Recorder {
         });
         let cfg = StreamConfig { target: req.target.clone(), fps: req.fps, max_long_side: req.max_long_side, system_audio: req.system_audio && native_system_audio };
         let stream = crate::start_screen(&cfg, sink.clone())?;
+        // On Wayland, starting waits while the person picks what to share; start the clock now
+        // so that wait isn't dead time at the head of the video.
+        let started = clock::now();
+        if started - t0 > 0.25 {
+            time.rebase(started);
+        }
         let (w, h) = stream.size();
         let vcfg = VideoConfig {
             width: w,

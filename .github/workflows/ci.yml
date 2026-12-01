@@ -1,0 +1,263 @@
+# Lean CI. Every push and pull request: formatting, clippy and the core tests on Linux, plus
+# compile checks of the Windows and Linux capture backends (minutes: ~5). Pushes to main, version
+# tags and manual runs add the full three-OS matrix: FFmpeg (cached), every test, release builds
+# and installers. Tag runs build the universal macOS app; main pushes build Apple silicon only.
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+    paths:
+      - "app/**"
+      - "crates/**"
+      - "assets/fonts/**"
+      - "keys/**"
+      - "packaging/**"
+      - "scripts/ffmpeg/**"
+      - "scripts/package/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "rustfmt.toml"
+      - ".cargo/**"
+      - ".github/workflows/ci.yml"
+  pull_request:
+    paths:
+      - "app/**"
+      - "crates/**"
+      - "packaging/**"
+      - "scripts/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  RUST_BACKTRACE: "1"
+  FULL: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) }}
+
+jobs:
+  quick:
+    name: Quick checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup target add x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: quick
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy (core crates)
+        run: cargo clippy --locked -p dollyscope-model -p dollyscope-effects -p dollyscope-licensing --all-targets -- -D warnings
+      - name: Test (core crates)
+        run: cargo test --locked -p dollyscope-model -p dollyscope-effects -p dollyscope-licensing
+      - name: Capture backends compile (Linux X11, Windows)
+        run: |
+          cargo clippy --locked -p dollyscope-capture --no-default-features -- -D warnings
+          cargo clippy --locked -p dollyscope-capture --no-default-features --target x86_64-pc-windows-msvc -- -D warnings
+          cargo test --locked -p dollyscope-capture --no-default-features --lib -- win_logic linux_logic
+
+  ffmpeg-windows:
+    name: FFmpeg for Windows (cross-built)
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: third_party/ffmpeg/windows-x86_64
+          key: ffmpeg-windows-x86_64-${{ hashFiles('scripts/ffmpeg/build-ffmpeg.sh') }}
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mingw-w64 nasm pkg-config make
+          scripts/ffmpeg/build-ffmpeg.sh windows-x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-windows-x86_64
+          path: third_party/ffmpeg/windows-x86_64
+          retention-days: 1
+
+  build:
+    name: ${{ matrix.name }}
+    needs: [quick, ffmpeg-windows]
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x64
+            os: ubuntu-22.04
+            ffmpeg: linux-x86_64
+          - name: Windows x64
+            os: windows-2022
+            ffmpeg: windows-x86_64
+          - name: macOS
+            os: macos-14
+            ffmpeg: macos-universal
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      FFMPEG_DIR: ${{ github.workspace }}/third_party/ffmpeg/${{ matrix.ffmpeg }}
+      PKG_CONFIG_PATH: ${{ github.workspace }}/third_party/ffmpeg/${{ matrix.ffmpeg }}/lib/pkgconfig
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            nasm pkg-config make cmake clang libclang-dev patchelf dpkg-dev file \
+            libva-dev libdrm-dev libasound2-dev libpipewire-0.3-dev libspa-0.2-dev libfontconfig-dev \
+            libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libvulkan1 mesa-vulkan-drivers
+
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install
+          if [ "$RUNNER_OS" = macOS ]; then rustup target add aarch64-apple-darwin x86_64-apple-darwin; fi
+
+      - name: FFmpeg (cached)
+        if: runner.os != 'Windows'
+        id: ffmpeg
+        uses: actions/cache@v4
+        with:
+          path: third_party/ffmpeg/${{ matrix.ffmpeg }}
+          key: ffmpeg-${{ matrix.ffmpeg }}-${{ hashFiles('scripts/ffmpeg/build-ffmpeg.sh') }}
+      - name: FFmpeg (build)
+        if: runner.os != 'Windows' && steps.ffmpeg.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then brew install nasm; fi
+          scripts/ffmpeg/build-ffmpeg.sh ${{ matrix.ffmpeg }}
+      - name: FFmpeg (Windows, from the cross-build job)
+        if: runner.os == 'Windows'
+        uses: actions/download-artifact@v4
+        with:
+          name: ffmpeg-windows-x86_64
+          path: third_party/ffmpeg/windows-x86_64
+      - name: Windows paths
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo "$GITHUB_WORKSPACE\\third_party\\ffmpeg\\windows-x86_64\\bin" >> "$GITHUB_PATH"
+          echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: full-${{ matrix.ffmpeg }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Test
+        shell: bash
+        run: cargo test --workspace --locked
+
+      - name: Render every screen with the headless CLI
+        # Debug builds include Rune's headless tooling. Needs a GPU (Linux: Mesa's software Vulkan);
+        # GitHub's macOS VMs may not expose Metal, so there it only warns.
+        continue-on-error: ${{ runner.os == 'macOS' }}
+        shell: bash
+        run: |
+          cargo build --locked -p dollyscope-app
+          mkdir -p target/ci-snaps
+          for scene in onboarding onboarding-permissions onboarding-trial home trial-expired settings-license license-dialog editor editor-zoom export; do
+            DOLLYSCOPE_HOME="$RUNNER_TEMP/dollyscope-home" target/debug/dollyscope --snap "target/ci-snaps/$scene.png" --scene "$scene" --size 1320x860 --settle
+          done
+          ls -la target/ci-snaps
+
+      - name: macOS signing keychain
+        if: runner.os == 'macOS' && env.MACOS_CERT_P12 != ''
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          kc="$RUNNER_TEMP/signing.keychain-db"; pw="$(openssl rand -hex 16)"
+          security create-keychain -p "$pw" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$pw" "$kc"
+          echo "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -P "$MACOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$kc"
+          security set-key-partition-list -S apple-tool:,apple: -k "$pw" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        env:
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
+          MACOS_NOTARY_KEY_P8: ${{ secrets.MACOS_NOTARY_KEY_P8 }}
+        run: |
+          if [ -n "$MACOS_NOTARY_KEY_P8" ]; then
+            echo "$MACOS_NOTARY_KEY_P8" > "$RUNNER_TEMP/notary.p8"; export MACOS_NOTARY_KEY="$RUNNER_TEMP/notary.p8"
+          fi
+          if [ "${GITHUB_REF#refs/tags/v}" != "$GITHUB_REF" ]; then
+            scripts/package/macos.sh --universal
+          else
+            scripts/package/macos.sh
+          fi
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+          WINDOWS_SIGN_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          if [ -n "$WINDOWS_CERT_PFX" ]; then
+            echo "$WINDOWS_CERT_PFX" | base64 --decode > "$RUNNER_TEMP/cert.pfx"; export WINDOWS_SIGN_PFX="$RUNNER_TEMP/cert.pfx"
+          fi
+          scripts/package/windows.sh
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: scripts/package/linux.sh
+
+      - name: Installers start
+        shell: bash
+        run: scripts/package/smoke-test.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dollyscope-${{ matrix.ffmpeg }}
+          path: |
+            dist/*.dmg
+            dist/*.exe
+            dist/*.zip
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-snapshots-${{ matrix.ffmpeg }}
+          path: |
+            target/ui-snapshots
+            target/ci-snaps
+          retention-days: 3

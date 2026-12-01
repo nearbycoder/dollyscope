@@ -35,12 +35,14 @@ const PORTAL_DISPLAY: &str = "portal";
 /// recordings can skip the picker when the desktop allows it.
 static RESTORE_TOKENS: Mutex<[Option<String>; 2]> = Mutex::new([None, None]);
 
-/// The last monitor shared through the portal: logical size and device pixels per logical pixel.
+/// The last monitor shared through the portal: size in device pixels and device pixels per
+/// logical pixel.
 static LAST_SCREEN: Mutex<Option<(f64, f64, f64)>> = Mutex::new(None);
 
 /// Apps can't see the monitors on Wayland without the portal, so there's a single entry and the
-/// portal's picker chooses. Its size is the last shared monitor's (a 1920×1080 placeholder until
-/// one was shared); area targets are taken relative to it, as fractions of the chosen monitor.
+/// portal's picker chooses. Its bounds are the last shared monitor's, in device pixels like X11's
+/// (a 1920×1080 placeholder until one was shared); area targets are taken relative to them, as
+/// fractions of whichever monitor the user picks.
 pub(super) fn displays() -> Vec<Display> {
     let (width, height, scale) = LAST_SCREEN.lock().ok().and_then(|s| *s).unwrap_or((1920.0, 1080.0, 1.0));
     vec![Display { id: PORTAL_DISPLAY.into(), name: "Screen (chosen when recording starts)".into(), x: 0.0, y: 0.0, width, height, scale, primary: true }]
@@ -88,7 +90,10 @@ struct Shared {
 }
 
 async fn open_portal(pick: Pick) -> std::result::Result<(Screencast, ashpd::desktop::Session<Screencast>, Shared), Failure> {
-    let proxy = Screencast::new().await.map_err(portal_failure)?;
+    // A connection of our own rather than ashpd's process-wide one: that one's reader task would
+    // live on the first recording's runtime, which ends with the recording.
+    let connection = ashpd::zbus::Connection::session().await.map_err(|e| Failure::Unavailable(format!("Can't reach the D-Bus session bus: {e}")))?;
+    let proxy = Screencast::with_connection(connection).await.map_err(portal_failure)?;
     let wanted = match pick {
         Pick::Monitor => SourceType::MONITOR,
         Pick::Window => SourceType::WINDOW,
@@ -607,10 +612,10 @@ pub(super) fn start_screen(cfg: &StreamConfig, sink: Arc<dyn Sink>) -> Result<Bo
     let out = *out_cell.get_or_init(|| logic::area_output((fw.max(1), fh.max(1)), area, cfg.max_long_side));
     // Device pixels per logical pixel: the stream's pixel width over the monitor's logical width.
     let scale = match (pick, shared.logical) {
-        (Pick::Monitor, Some((lw, lh))) if lw > 0 && lh > 0 && fw > 0 => {
+        (Pick::Monitor, Some((lw, lh))) if lw > 0 && lh > 0 && fw > 0 && fh > 0 => {
             let s = fw as f64 / lw as f64;
             if let Ok(mut last) = LAST_SCREEN.lock() {
-                *last = Some((lw as f64, lh as f64, s));
+                *last = Some((fw as f64, fh as f64, s));
             }
             s
         }

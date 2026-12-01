@@ -1,0 +1,276 @@
+---
+import Slate from '../Slate.astro';
+import { PRICE } from '../../lib/site';
+import { CHECKED, CHECKED_LABEL, SOURCES, YEARS, SCREEN_STUDIO_YEARLY, SCREEN_STUDIO_MONTHLY } from '../../data/comparison';
+
+// The table is the chart: native rows and cells, with bars drawn inside the cells on one
+// shared scale. Emphasis form: Dollyscope in the accent, the subscription in the muted grey.
+const dolly = PRICE.launchPricing ? PRICE.launch : PRICE.regular;
+const rows = YEARS.map((y) => ({ y, dolly, sub: SCREEN_STUDIO_YEARLY * y }));
+const max = Math.max(...rows.map((r) => r.sub));
+const usd = (n: number) => `$${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+---
+
+<section class="section box" id="compare" aria-labelledby="box-title">
+  <div class="wrap">
+    <Slate sc="12" title="Box office" note={`As of ${CHECKED_LABEL}`} />
+    <div class="box__grid">
+      <div class="box__intro cq">
+        <h2 id="box-title" class="display display--fit lines" style="--fit:16;--fit-max:7.25rem">
+          <span class="line"><span>Pay once.</span></span>
+          <span class="line" style="--i:1"><span class="amber">Keep the print.</span></span>
+        </h2>
+        <p class="lede reveal" style="margin-top:24px">
+          Dollyscope runs entirely on your computer, so there’s nothing to rent. Buy it once and it’s yours, with every
+          1.x update included.
+        </p>
+        <ul class="box__facts reveal" role="list">
+          <li>
+            <strong>{usd(PRICE.regular)} one-time</strong>{PRICE.launchPricing && <> ({usd(PRICE.launch)} at launch)</>}
+            for Dollyscope, on Windows, macOS and Linux.
+          </li>
+          <li>
+            Screen Studio is sold by subscription ($9/month billed yearly or ${SCREEN_STUDIO_MONTHLY}/month billed
+            monthly); one-time licenses are no longer available for new purchases.<sup><a href="#src-1">1</a></sup>
+          </li>
+          <li>Screen Studio currently supports macOS only.<sup><a href="#src-2">2</a></sup></li>
+          <li>
+            Also subscription-only: Tella ($13–24/month)<sup><a href="#src-3">3</a></sup> and Camtasia (from $179.88/year).<sup><a href="#src-4">4</a></sup>
+          </li>
+        </ul>
+      </div>
+
+      <figure class="ledger reveal" style="--i:1">
+        <div class="ledger__head">
+          <p class="ledger__title">What you’ve paid, over time</p>
+          <ul class="ledger__legend" role="list">
+            <li><span class="sw sw--accent" aria-hidden="true"></span>Dollyscope, one-time{PRICE.launchPricing && ' launch price'}</li>
+            <li><span class="sw sw--muted" aria-hidden="true"></span>Screen Studio, yearly plan</li>
+          </ul>
+        </div>
+        <table class="ledger__table" role="table">
+          <caption class="visually-hidden">
+            Cumulative cost in US dollars after one, two and three years: Dollyscope at its one-time price versus
+            Screen Studio’s yearly plan at ${SCREEN_STUDIO_YEARLY} a year. Prices as of {CHECKED_LABEL}.
+          </caption>
+          <thead class="visually-hidden" role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" scope="col">After</th>
+              <th role="columnheader" scope="col">Dollyscope</th>
+              <th role="columnheader" scope="col">Screen Studio, yearly plan</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            {
+              rows.map((r, i) => (
+                <tr role="row" class="group">
+                  <th role="rowheader" scope="row" class="group__label">
+                    After {r.y} {r.y === 1 ? 'year' : 'years'}
+                  </th>
+                  <td role="cell" class="group__cell">
+                    <span class="bar bar--accent" style={`--v:${r.dolly / max}`} />
+                    <span class="val">{usd(r.dolly)}</span>
+                    {i === 0 && <span class="who" aria-hidden="true">Dollyscope</span>}
+                  </td>
+                  <td role="cell" class="group__cell">
+                    <span class="bar bar--muted" style={`--v:${r.sub / max}`} />
+                    <span class="val">{usd(r.sub)}</span>
+                    {i === 0 && <span class="who" aria-hidden="true">Screen Studio</span>}
+                  </td>
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+        <figcaption class="fine ledger__note">
+          Assumes the yearly plan renews at today’s price. Dollyscope’s one-time price includes every 1.x update; the
+          regular price is {usd(PRICE.regular)}.
+        </figcaption>
+      </figure>
+    </div>
+
+    <ol class="sources fine" aria-label="Sources">
+      <li id="src-1">
+        <a href={SOURCES.screenStudioPricing.href} rel="noopener nofollow">{SOURCES.screenStudioPricing.label}</a>
+      </li>
+      <li id="src-2"><a href={SOURCES.screenStudioFaq.href} rel="noopener nofollow">{SOURCES.screenStudioFaq.label}</a></li>
+      <li id="src-3"><a href={SOURCES.tella.href} rel="noopener nofollow">{SOURCES.tella.label}</a></li>
+      <li id="src-4"><a href={SOURCES.camtasia.href} rel="noopener nofollow">{SOURCES.camtasia.label}</a></li>
+    </ol>
+    <p class="fine sources__note">
+      Prices and platforms as published by each vendor, checked <time datetime={CHECKED}>{CHECKED_LABEL}</time>; they
+      may have changed since. Product names are trademarks of their owners. Dollyscope is not affiliated with them.
+    </p>
+  </div>
+</section>
+
+<style>
+  .box {
+    border-top: 1px solid var(--line);
+  }
+  .box__grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    gap: clamp(32px, 6vw, 88px);
+    align-items: start;
+    margin-top: clamp(26px, 3.5vw, 44px);
+  }
+  .box__facts {
+    display: grid;
+    gap: 12px;
+    margin-top: 28px;
+    color: var(--ink-2);
+    font-size: 0.96875rem;
+  }
+  .box__facts li {
+    padding-left: 18px;
+    position: relative;
+  }
+  .box__facts li::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0.7em;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ink-3);
+  }
+  .box__facts strong {
+    color: var(--ink);
+  }
+  .box__facts sup {
+    font-size: 0.7em;
+    margin-left: 1px;
+  }
+  .box__facts sup a {
+    text-decoration: none;
+    padding: 0 2px;
+  }
+
+  .ledger {
+    padding: clamp(18px, 2.6vw, 32px);
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--line);
+    background: var(--viz-surface);
+    box-shadow: var(--shadow-card);
+  }
+  .ledger__head {
+    display: grid;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .ledger__title {
+    font-weight: 650;
+    font-size: 1.0625rem;
+  }
+  .ledger__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    font-size: 0.875rem;
+    color: var(--ink-2);
+  }
+  .ledger__legend li {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .sw {
+    width: 14px;
+    height: 10px;
+    border-radius: 0 3px 3px 0;
+  }
+  .sw--accent {
+    background: var(--viz-accent);
+  }
+  .sw--muted {
+    background: var(--viz-muted);
+  }
+  /* Grouped horizontal bars on one shared baseline; the table keeps its semantics via ARIA roles. */
+  .ledger__table {
+    display: block;
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+  .ledger__table tbody {
+    display: grid;
+    gap: 6px;
+  }
+  .group {
+    display: grid;
+    gap: 6px;
+    padding: 12px 0 14px;
+    border-top: 1px solid var(--line);
+  }
+  .group__label {
+    display: block;
+    text-align: left;
+    font-family: var(--font-mono);
+    font-weight: 500;
+    font-size: 0.75rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+    padding-bottom: 4px;
+  }
+  .group__cell {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 26px;
+  }
+  .bar {
+    /* <= 24px thick, square at the baseline, 4px rounded data-end, 2px gap between bars */
+    flex: none;
+    width: calc((100% - 10.5em) * var(--v));
+    min-width: 4px;
+    height: 18px;
+    border-radius: 0 4px 4px 0;
+  }
+  .bar--accent {
+    background: var(--viz-accent);
+  }
+  .bar--muted {
+    background: var(--viz-muted);
+  }
+  .val {
+    font-weight: 650;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .who {
+    font-size: 0.8125rem;
+    color: var(--ink-3);
+    white-space: nowrap;
+  }
+  .group:hover .val {
+    color: var(--amber-ink);
+  }
+  .ledger__note {
+    margin-top: 16px;
+  }
+  .sources {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 22px;
+    margin: clamp(32px, 4vw, 48px) 0 0;
+    padding-left: 1.4em;
+  }
+  .sources li {
+    padding-left: 2px;
+  }
+  .sources li::marker {
+    color: var(--ink-3);
+  }
+  .sources__note {
+    margin-top: 8px;
+    max-width: 60em;
+  }
+  @media (max-width: 900px) {
+    .box__grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

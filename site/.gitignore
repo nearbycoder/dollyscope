@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.astro/
+screenshots/
+lighthouse/
+.env
+.env.*
+!.env.example

@@ -1,0 +1,71 @@
+---
+import { url, PRICE, TAGLINE, TRIAL_DAYS } from '../../lib/site';
+---
+
+<section class="wrapup" aria-labelledby="wrap-title">
+  <div class="leak leak--amber wrapup__leak" aria-hidden="true"></div>
+  <div class="wrap wrapup__inner">
+    <p class="label wrapup__kicker" aria-hidden="true">Final scene</p>
+    <h2 id="wrap-title" class="display display--xl lines wrapup__title">
+      <span class="line"><span>That’s a wrap.</span></span>
+    </h2>
+    <p class="wrapup__tagline reveal">{TAGLINE}</p>
+    <div class="wrapup__cta reveal" style="--i:1">
+      <a class="btn btn--primary btn--lg" href={url('download/')}>Download the free trial</a>
+      <a class="btn btn--lg" href={url('buy/')}>
+        Buy for ${PRICE.launchPricing ? PRICE.launch : PRICE.regular}
+        {PRICE.launchPricing && <s class="strike"><span class="visually-hidden">regular price </span>${PRICE.regular}</s>}
+      </a>
+    </div>
+    <p class="fine reveal" style="--i:2">{TRIAL_DAYS}-day full-featured trial · Windows 10+, macOS 13+, Linux x86_64</p>
+  </div>
+</section>
+
+<style>
+  .wrapup {
+    position: relative;
+    overflow: clip;
+    isolation: isolate;
+    padding-block: clamp(96px, 14vw, 200px);
+    text-align: center;
+    border-top: 1px solid var(--line);
+  }
+  .wrapup__leak {
+    width: min(1100px, 130vw);
+    aspect-ratio: 1;
+    left: 50%;
+    top: 50%;
+    margin: calc(min(1100px, 130vw) / -2) 0 0 calc(min(1100px, 130vw) / -2);
+    z-index: -1;
+  }
+  .wrapup__kicker {
+    color: var(--ink-3);
+  }
+  .wrapup__title {
+    margin-top: 18px;
+  }
+  .wrapup__title .line > span {
+    white-space: nowrap;
+  }
+  .wrapup__tagline {
+    margin-top: clamp(18px, 3vw, 32px);
+    font-weight: 650;
+    font-size: clamp(1.5rem, 1.1rem + 2vw, 2.6rem);
+    letter-spacing: -0.02em;
+  }
+  .wrapup__cta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+    margin-top: 32px;
+  }
+  .wrapup .fine {
+    margin-top: 16px;
+  }
+  @media (max-width: 520px) {
+    .wrapup__cta .btn {
+      flex: 1 1 100%;
+    }
+  }
+</style>

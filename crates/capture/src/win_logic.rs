@@ -1024,22 +1024,3 @@ mod tests {
         assert!(big_enough(80.0, 60.0) && !big_enough(79.0, 600.0));
     }
 }
-
-#[cfg(test)]
-mod tmp_bench {
-    use super::*;
-    #[test]
-    #[ignore]
-    fn tmp_scaler_bench() {
-        for (sw, sh, dw, dh) in [(3840usize, 2160usize, 1920usize, 1080usize), (3840, 2160, 2560, 1440), (2560, 1440, 1920, 1080), (5120, 2880, 1920, 1080), (1920, 1080, 1280, 720)] {
-            let src: Vec<u8> = (0..sw * sh * 4).map(|i| (i % 251) as u8).collect();
-            let mut c = Composer::default();
-            let img = Bgra { data: &src, stride: sw * 4, width: sw, height: sh };
-            c.compose(img, dw, dh);
-            let n = 30;
-            let t = std::time::Instant::now();
-            for _ in 0..n { std::hint::black_box(c.compose(img, dw, dh)); }
-            println!("{sw}x{sh} -> {dw}x{dh}: {:.2} ms/frame (threads {})", t.elapsed().as_secs_f64() * 1000.0 / n as f64, worker_threads());
-        }
-    }
-}

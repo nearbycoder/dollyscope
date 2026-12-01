@@ -1,0 +1,68 @@
+---
+import Mark from './Mark.astro';
+import { url, RELEASES_URL, SELLER, SUPPORT_EMAIL, TAGLINE } from '../lib/site';
+const year = 2026;
+const roll = [
+  ['Directed by', 'You'],
+  ['Camera work', 'Auto-zoom'],
+  ['Steadicam', 'Cursor glide'],
+  ['Built in', 'Rust, natively'],
+  ['Filmed on', 'Windows · macOS · Linux'],
+];
+---
+
+<footer class="credits">
+  <div class="wrap">
+    <Mark class="credits__mark" uid="ftr" />
+    <p class="credits__title">DOLLYSCOPE</p>
+    <p class="label" style="margin-top:12px;color:var(--ink-2)">{TAGLINE}</p>
+    <dl class="credits__roll">
+      {
+        roll.map(([role, name], i) => (
+          <div class="credits__row reveal" style={`--i:${i}`}>
+            <dt class="credits__role">{role}</dt>
+            <dd class="credits__name">{name}</dd>
+          </div>
+        ))
+      }
+    </dl>
+    <nav class="credits__nav" aria-label="Footer">
+      <div>
+        <h2>Product</h2>
+        <ul>
+          <li><a href={url('#scenes')}>Features</a></li>
+          <li><a href={url('#pricing')}>Pricing</a></li>
+          <li><a href={url('changelog/')}>Changelog</a></li>
+          <li><a href={url('#faq')}>FAQ</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>Get it</h2>
+        <ul>
+          <li><a href={url('download/')}>Download</a></li>
+          <li><a href={url('buy/')}>Buy a license</a></li>
+          <li><a href={url('recover/')}>Recover a license key</a></li>
+          <li><a href={RELEASES_URL} rel="noopener">All releases</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>Legal</h2>
+        <ul>
+          <li><a href={url('privacy/')}>Privacy</a></li>
+          <li><a href={url('terms/')}>Terms (EULA)</a></li>
+          <li><a href={url('refund/')}>Refunds</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>Contact</h2>
+        <ul>
+          <li><span class="muted">{SUPPORT_EMAIL}</span></li>
+        </ul>
+      </div>
+    </nav>
+    <div class="credits__fin">
+      <p class="label">No telemetry was collected in the making of this film.</p>
+      <p>© {year} {SELLER}. Dollyscope is a pre-release product.</p>
+    </div>
+  </div>
+</footer>

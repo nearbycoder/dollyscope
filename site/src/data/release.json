@@ -1,0 +1,32 @@
+{
+  "version": "1.0.0-beta.1",
+  "date": "2026-12-01",
+  "notes": "First public pre-release. Installers are not code-signed yet, so macOS and Windows will warn the first time you open Dollyscope.",
+  "assets": {
+    "macos": {
+      "name": "Dollyscope-1.0.0-beta.1-macos-universal.dmg",
+      "url": "https://github.com/nearbycoder/dollyscope-site/releases/download/v1.0.0-beta.1/Dollyscope-1.0.0-beta.1-macos-universal.dmg",
+      "size": 0
+    },
+    "windows": {
+      "name": "Dollyscope-1.0.0-beta.1-windows-x64-setup.exe",
+      "url": "https://github.com/nearbycoder/dollyscope-site/releases/download/v1.0.0-beta.1/Dollyscope-1.0.0-beta.1-windows-x64-setup.exe",
+      "size": 0
+    },
+    "windows_zip": {
+      "name": "Dollyscope-1.0.0-beta.1-windows-x64-portable.zip",
+      "url": "https://github.com/nearbycoder/dollyscope-site/releases/download/v1.0.0-beta.1/Dollyscope-1.0.0-beta.1-windows-x64-portable.zip",
+      "size": 0
+    },
+    "linux_appimage": {
+      "name": "Dollyscope-1.0.0-beta.1-x86_64.AppImage",
+      "url": "https://github.com/nearbycoder/dollyscope-site/releases/download/v1.0.0-beta.1/Dollyscope-1.0.0-beta.1-x86_64.AppImage",
+      "size": 0
+    },
+    "linux_deb": {
+      "name": "dollyscope_1.0.0-beta.1_amd64.deb",
+      "url": "https://github.com/nearbycoder/dollyscope-site/releases/download/v1.0.0-beta.1/dollyscope_1.0.0-beta.1_amd64.deb",
+      "size": 0
+    }
+  }
+}

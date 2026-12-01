@@ -1,0 +1,18 @@
+---
+// Scene slate: "SC. 03 — THE PUSH-IN ———— TAKE 1". Decorative; the heading that follows carries
+// the meaning, so it's hidden from assistive tech.
+interface Props {
+  sc: string;
+  title: string;
+  note?: string;
+  class?: string;
+}
+const { sc, title, note, class: className } = Astro.props;
+---
+
+<div class:list={['slate label', className]} aria-hidden="true">
+  <span class="slate__sc">Sc. {sc}</span>
+  <span class="slate__title">{title}</span>
+  <span class="slate__rule"></span>
+  {note && <span class="slate__tc">{note}</span>}
+</div>

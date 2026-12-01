@@ -1,0 +1,179 @@
+---
+import Slate from '../Slate.astro';
+import { url } from '../../lib/site';
+
+const claims = [
+  { t: 'No account', d: 'Nothing to sign up for or sign into. Your license key works offline.' },
+  { t: 'No telemetry', d: 'No analytics or usage tracking in the app.' },
+  { t: 'Nothing uploaded', d: 'Recordings, projects and exports stay on your disk.' },
+  { t: 'Works offline', d: 'Record, edit and export with the network cable pulled.' },
+];
+---
+
+<section class="section closed" id="privacy" aria-labelledby="closed-title">
+  <div class="wrap">
+    <Slate sc="11" title="Closed set" note="Quiet on set" />
+    <div class="closed__grid">
+      <div class="cq">
+        <p class="closed__lamp label" aria-hidden="true"><span class="rec-dot rec-dot--blink"></span>Rolling · closed set</p>
+        <h2 id="closed-title" class="display display--fit lines" style="--fit:17;--fit-max:7.25rem">
+          <span class="line"><span>Nothing leaves</span></span>
+          <span class="line" style="--i:1"><span class="amber">the set.</span></span>
+        </h2>
+        <p class="lede reveal" style="margin-top:24px">
+          Your screen shows your work, your mail, your passwords. So Dollyscope keeps it all on your computer. Private
+          and local-first, by design.
+        </p>
+      </div>
+      <ul class="closed__claims" role="list">
+        {
+          claims.map((c, i) => (
+            <li class="reveal" style={`--i:${i}`}>
+              <h3 class="closed__claim">{c.t}</h3>
+              <p>{c.d}</p>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+
+    <div class="callsheet reveal">
+      <div class="callsheet__head">
+        <h3 class="callsheet__title">Call sheet</h3>
+        <p class="muted">The only two times Dollyscope talks to the internet.</p>
+      </div>
+      <ol class="callsheet__list" role="list">
+        <li>
+          <span class="callsheet__no label" aria-hidden="true">01</span>
+          <div>
+            <p class="callsheet__what">Update check</p>
+            <p class="fine">Asks GitHub whether a newer version exists. Optional, and you can turn it off.</p>
+          </div>
+          <span class="chip">github.com</span>
+        </li>
+        <li>
+          <span class="callsheet__no label" aria-hidden="true">02</span>
+          <div>
+            <p class="callsheet__what">Caption model download</p>
+            <p class="fine">A one-time download of the speech-to-text model, only if you use captions. Checksum-verified.</p>
+          </div>
+          <span class="chip">huggingface.co</span>
+        </li>
+      </ol>
+      <p class="fine callsheet__foot">
+        This website has no analytics or tracking either; the checkout page loads Stripe to take your payment.
+        <a href={url('privacy/')}>Privacy policy</a>
+      </p>
+    </div>
+  </div>
+</section>
+
+<style>
+  .closed {
+    border-top: 1px solid var(--line);
+    background:
+      radial-gradient(60% 50% at 0% 0%, rgb(255 69 58 / 0.08), transparent 70%),
+      transparent;
+  }
+  .closed__grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    gap: clamp(32px, 6vw, 96px);
+    align-items: end;
+    margin-top: clamp(26px, 3.5vw, 44px);
+  }
+  .closed__lamp {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    margin-bottom: 26px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--tally) 55%, transparent);
+    color: var(--tally-ink);
+    background: color-mix(in srgb, var(--tally) 8%, transparent);
+    box-shadow: 0 0 40px -10px color-mix(in srgb, var(--tally) 60%, transparent);
+  }
+  .closed__claims {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 28px 32px;
+  }
+  .closed__claims li {
+    padding-top: 16px;
+    border-top: 2px solid var(--ink);
+  }
+  .closed__claim {
+    font-family: var(--font-display);
+    font-weight: 780;
+    text-transform: uppercase;
+    font-size: clamp(1.7rem, 2.6vw, 2.3rem);
+    line-height: 1;
+  }
+  .closed__claims p {
+    margin-top: 10px;
+    color: var(--ink-2);
+    font-size: 0.96875rem;
+  }
+  .callsheet {
+    margin-top: clamp(48px, 7vw, 88px);
+    padding: clamp(20px, 3vw, 36px);
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--line);
+    background: var(--stage-2);
+  }
+  .callsheet__head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    align-items: baseline;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--line);
+  }
+  .callsheet__title {
+    font-family: var(--font-display);
+    font-weight: 780;
+    font-size: 1.8rem;
+    text-transform: uppercase;
+    line-height: 1;
+  }
+  .callsheet__list {
+    display: grid;
+  }
+  .callsheet__list li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 18px;
+    align-items: center;
+    padding: 18px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .callsheet__no {
+    color: var(--amber-ink);
+    font-size: 0.875rem;
+  }
+  .callsheet__what {
+    font-weight: 650;
+    font-size: 1.0625rem;
+  }
+  .callsheet__foot {
+    margin-top: 18px;
+  }
+  @media (max-width: 900px) {
+    .closed__grid {
+      grid-template-columns: 1fr;
+    }
+  }
+  @media (max-width: 560px) {
+    .closed__claims {
+      grid-template-columns: 1fr;
+    }
+    .callsheet__list li {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+    .callsheet__list .chip {
+      grid-column: 2;
+      justify-self: start;
+    }
+  }
+</style>

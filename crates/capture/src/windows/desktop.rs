@@ -172,11 +172,12 @@ unsafe extern "system" fn collect_window(hwnd: HWND, data: LPARAM) -> BOOL {
 }
 
 fn capturable(hwnd: HWND, me: u32) -> Option<Window> {
-    // SAFETY (the user32 calls below): any handle value is accepted; one that closed since the
-    // enumeration just makes them fail.
+    // SAFETY (both calls): any handle value is accepted; one that closed since the enumeration
+    // just makes them fail.
     if !unsafe { IsWindowVisible(hwnd) }.as_bool() || unsafe { IsIconic(hwnd) }.as_bool() {
         return None;
     }
+    // SAFETY: as above; reads the extended style (0 if the window is gone).
     let ex = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
     let has = |flag: u32| ex & flag != 0;
     if has(WS_EX_TOOLWINDOW.0) || (has(WS_EX_NOACTIVATE.0) && !has(WS_EX_APPWINDOW.0)) || is_cloaked(hwnd) {

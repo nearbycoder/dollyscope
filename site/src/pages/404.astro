@@ -1,0 +1,104 @@
+---
+import Base from '../layouts/Base.astro';
+import { url } from '../lib/site';
+---
+
+<Base title="Scene not found | Dollyscope" description="This page isn’t in the final cut." path="404/" noindex>
+  <section class="nf" aria-labelledby="nf-title">
+    <div class="wrap nf__inner">
+      <div class="nf__leader" aria-hidden="true">
+        <span class="nf__ring"></span>
+        <span class="nf__cross"></span>
+        <span class="nf__num">404</span>
+      </div>
+      <div>
+        <p class="label nf__kicker">Sc. 404 · Missing reel</p>
+        <h1 id="nf-title" class="display display--lg">This scene<br /><span class="amber">didn’t make the cut.</span></h1>
+        <p class="lede nf__lede">The page you’re looking for was moved, renamed or never shot. Try one of these instead:</p>
+        <ul class="nf__links" role="list">
+          <li><a class="btn btn--primary" href={url()}>Back to the opening titles</a></li>
+          <li><a class="btn" href={url('download/')}>Download</a></li>
+          <li><a class="btn" href={url('buy/')}>Buy</a></li>
+          <li><a class="btn" href={url('changelog/')}>Changelog</a></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .nf {
+    padding-block: clamp(56px, 9vw, 140px);
+  }
+  .nf__inner {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: clamp(32px, 6vw, 88px);
+    align-items: center;
+  }
+  @property --nf-sweep {
+    syntax: '<angle>';
+    inherits: false;
+    initial-value: 0deg;
+  }
+  .nf__leader {
+    position: relative;
+    width: clamp(180px, 24vw, 300px);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: conic-gradient(from var(--nf-sweep), color-mix(in srgb, var(--ink) 16%, transparent) 0 25%, var(--stage-3) 0);
+    border: 1px solid var(--line-strong);
+  }
+  .nf__ring {
+    position: absolute;
+    inset: 12%;
+    border-radius: 50%;
+    border: 2px solid var(--line-strong);
+  }
+  .nf__cross {
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(var(--line-strong), var(--line-strong)) center / 1px 100% no-repeat,
+      linear-gradient(var(--line-strong), var(--line-strong)) center / 100% 1px no-repeat;
+  }
+  .nf__num {
+    position: relative;
+    font-family: var(--font-display);
+    font-weight: 900;
+    font-size: clamp(3.4rem, 6vw, 5.4rem);
+    line-height: 1;
+    padding: 0 0.12em;
+    text-shadow: 0 0 18px var(--stage), 0 0 4px var(--stage);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .nf__leader {
+      animation: nf-sweep 2.4s linear infinite;
+    }
+  }
+  @keyframes nf-sweep {
+    to {
+      --nf-sweep: 360deg;
+    }
+  }
+  .nf__kicker {
+    color: var(--ink-3);
+    margin-bottom: 18px;
+  }
+  .nf__lede {
+    margin-top: 22px;
+  }
+  .nf__links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 28px;
+  }
+  @media (max-width: 720px) {
+    .nf__inner {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

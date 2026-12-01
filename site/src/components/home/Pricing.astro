@@ -1,0 +1,46 @@
+---
+import Slate from '../Slate.astro';
+import Ticket from '../Ticket.astro';
+import { TRIAL_DAYS } from '../../lib/site';
+---
+
+<section class="section pricing" id="pricing" aria-labelledby="pricing-title">
+  <div class="wrap">
+    <Slate sc="13" title="Admission" note="Launch price" />
+    <div class="pricing__head">
+      <div class="cq">
+      <h2 id="pricing-title" class="display display--fit lines" style="--fit:15;--fit-max:7.25rem">
+        <span class="line"><span>One ticket.</span></span>
+        <span class="line" style="--i:1"><span class="amber">Every screening.</span></span>
+      </h2>
+      </div>
+      <p class="lede reveal">
+        Try everything free for {TRIAL_DAYS} days. If Dollyscope earns its place in your dock, buy it once and keep it.
+      </p>
+    </div>
+    <div class="pricing__ticket reveal">
+      <Ticket titleId="pricing-ticket" />
+    </div>
+  </div>
+</section>
+
+<style>
+  .pricing {
+    border-top: 1px solid var(--line);
+  }
+  .pricing__head {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+    gap: 24px 48px;
+    align-items: end;
+    margin-top: clamp(26px, 3.5vw, 44px);
+  }
+  .pricing__ticket {
+    margin-top: clamp(32px, 5vw, 64px);
+  }
+  @media (max-width: 860px) {
+    .pricing__head {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

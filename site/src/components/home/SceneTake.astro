@@ -1,0 +1,253 @@
+---
+import Scene from './Scene.astro';
+
+// Deterministic pseudo-random waveforms for the audio lanes.
+function wave(seed: number, n: number, amp: number, floor: number) {
+  let s = seed;
+  const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  return Array.from({ length: n }, (_, i) => {
+    const env = 0.55 + 0.45 * Math.sin(i / 5 + seed);
+    return Math.max(floor, Math.min(1, rand() * amp * env + floor));
+  });
+}
+const mic = wave(7, 64, 1, 0.08);
+const sys = wave(19, 64, 0.55, 0.05);
+const clicks = [9, 23, 31, 52, 66, 81];
+const keys = [
+  { at: 14, k: '⌘ S' },
+  { at: 44, k: '⌘ ⇧ P' },
+  { at: 74, k: '⌘ Z' },
+];
+---
+
+<Scene id="scenes" sc="02" name="The take" note="7 tracks" titleId="take-title">
+  <h2 slot="title" id="take-title" class="display display--fit lines" style="--fit:15;--fit-max:5.25rem">
+    <span class="line"><span>Record anything.</span></span>
+    <span class="line" style="--i:1"><span class="amber">Decide later.</span></span>
+  </h2>
+  <p>
+    Full screen, a single window or a region, at 30 or 60 fps and up to 4K, with your microphone and system audio. Add
+    your webcam as a circle or a rounded overlay and drag it wherever it fits.
+  </p>
+  <p>
+    Your cursor, clicks and keystrokes are recorded as <strong>separate tracks</strong>, not burned into the pixels. Every
+    effect is applied after you stop recording, and every one of them stays editable.
+  </p>
+  <ul class="chips" role="list" aria-label="Recording options">
+    <li class="chip">Screen · Window · Region</li>
+    <li class="chip">30 / 60 fps</li>
+    <li class="chip">Up to 4K</li>
+    <li class="chip">Mic + system audio</li>
+    <li class="chip">Webcam overlay</li>
+  </ul>
+
+  <div slot="art" class="tracks" data-loop aria-hidden="true">
+    <div class="tracks__head label">
+      <span class="tracks__rec"><span class="rec-dot rec-dot--blink"></span>Rec</span>
+      <span class="tc"></span>
+      <span class="tracks__fmt">60 fps · 4K</span>
+    </div>
+    <div class="tracks__body">
+      <div class="lane"><span class="lane__name label">Screen</span><span class="lane__clip clip-video"></span></div>
+      <div class="lane"><span class="lane__name label">Camera</span><span class="lane__clip clip-cam"></span></div>
+      <div class="lane">
+        <span class="lane__name label">Mic</span>
+        <span class="lane__clip clip-wave">
+          <svg viewBox="0 0 128 20" preserveAspectRatio="none">
+            {mic.map((h, i) => <rect x={i * 2} y={10 - h * 9} width="1.2" height={h * 18} rx="0.6" />)}
+          </svg>
+        </span>
+      </div>
+      <div class="lane">
+        <span class="lane__name label">System</span>
+        <span class="lane__clip clip-wave clip-wave--sys">
+          <svg viewBox="0 0 128 20" preserveAspectRatio="none">
+            {sys.map((h, i) => <rect x={i * 2} y={10 - h * 9} width="1.2" height={h * 18} rx="0.6" />)}
+          </svg>
+        </span>
+      </div>
+      <div class="lane">
+        <span class="lane__name label">Cursor</span>
+        <span class="lane__clip clip-path">
+          <svg viewBox="0 0 200 20" preserveAspectRatio="none">
+            <path d="M0 14 C 20 2, 34 18, 52 9 S 84 3, 104 12 S 140 18, 160 6 S 190 9, 200 11" fill="none" stroke="currentColor" stroke-width="1.6" vector-effect="non-scaling-stroke"></path>
+          </svg>
+        </span>
+      </div>
+      <div class="lane">
+        <span class="lane__name label">Clicks</span>
+        <span class="lane__clip clip-marks">
+          {clicks.map((x) => <i style={`left:${x}%`} />)}
+        </span>
+      </div>
+      <div class="lane">
+        <span class="lane__name label">Keys</span>
+        <span class="lane__clip clip-marks clip-keys">
+          {keys.map(({ at, k }) => <b style={`left:${at}%`}>{k}</b>)}
+        </span>
+      </div>
+      <span class="tracks__playhead"></span>
+    </div>
+    <p class="tracks__foot label">Every track stays editable after the take</p>
+  </div>
+</Scene>
+
+<style>
+  .tracks {
+    --lane-h: clamp(30px, 3.4vw, 40px);
+    --name-w: clamp(66px, 8vw, 92px);
+    position: relative;
+    overflow: hidden;
+    padding: clamp(14px, 2vw, 22px);
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--line);
+    background:
+      linear-gradient(180deg, color-mix(in srgb, var(--ink) 4%, transparent), transparent 40%),
+      var(--stage-2);
+    box-shadow: var(--shadow-card);
+  }
+  .tracks__head {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    color: var(--ink-2);
+    padding-bottom: 12px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .tracks__rec {
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
+    color: var(--tally-ink);
+  }
+  .tracks__fmt {
+    margin-left: auto;
+  }
+  .tracks__body {
+    position: relative;
+    display: grid;
+    gap: 6px;
+  }
+  .lane {
+    display: grid;
+    grid-template-columns: var(--name-w) 1fr;
+    align-items: center;
+    height: var(--lane-h);
+  }
+  .lane__name {
+    color: var(--ink-3);
+    font-size: 0.6875rem;
+  }
+  .lane__clip {
+    position: relative;
+    height: 100%;
+    border-radius: 8px;
+    overflow: hidden;
+    clip-path: inset(0 0 0 0 round 8px);
+  }
+  .clip-video {
+    background:
+      repeating-linear-gradient(90deg, rgb(0 0 0 / 0.18) 0 1px, transparent 1px 44px),
+      linear-gradient(90deg, #ffb13b, #ff8a3b 45%, #ff5a3b);
+  }
+  .clip-cam {
+    background:
+      repeating-linear-gradient(90deg, rgb(0 0 0 / 0.2) 0 1px, transparent 1px 44px),
+      linear-gradient(90deg, #6d5bd0, #8d6be0);
+  }
+  .clip-wave,
+  .clip-path,
+  .clip-marks {
+    background: var(--stage-3);
+    border: 1px solid var(--line);
+  }
+  .clip-wave svg,
+  .clip-path svg {
+    width: 100%;
+    height: 100%;
+    padding: 4px 6px;
+  }
+  .clip-wave rect {
+    fill: #4fd1a5;
+  }
+  .clip-wave--sys rect {
+    fill: #5fb3ff;
+  }
+  .clip-path {
+    color: var(--amber-ink);
+  }
+  .clip-marks i {
+    position: absolute;
+    top: 50%;
+    width: 12px;
+    height: 12px;
+    margin: -6px 0 0 -6px;
+    border-radius: 50%;
+    border: 2px solid var(--amber-ink);
+  }
+  .clip-keys b {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    padding: 2px 7px;
+    border-radius: 6px;
+    border: 1px solid var(--line-strong);
+    background: var(--stage-4);
+    font: 500 0.6875rem / 1.4 var(--font-sans);
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .tracks__playhead {
+    /* Spans the clip area; only its left edge is drawn, so translateX(100%) = one full sweep. */
+    position: absolute;
+    top: -6px;
+    bottom: -6px;
+    left: var(--name-w);
+    right: 0;
+    border-left: 2px solid var(--tally);
+    filter: drop-shadow(0 0 6px var(--tally));
+    pointer-events: none;
+  }
+  .tracks__foot {
+    margin-top: 14px;
+    color: var(--ink-3);
+    text-align: right;
+    font-size: 0.6875rem;
+  }
+
+  /* The take "writes" all lanes in sync with the playhead. */
+  @media (prefers-reduced-motion: no-preference) {
+    /* Negative delays: a paused (off-screen) loop still shows a mid-take frame. */
+    .lane__clip {
+      animation: take-write 7s linear -4.2s infinite;
+    }
+    .tracks__playhead {
+      animation: take-head 7s linear -4.2s infinite;
+    }
+  }
+  @keyframes take-write {
+    0% {
+      clip-path: inset(0 100% 0 0 round 8px);
+    }
+    86%,
+    100% {
+      clip-path: inset(0 0 0 0 round 8px);
+    }
+  }
+  @keyframes take-head {
+    0% {
+      transform: translateX(0);
+      opacity: 1;
+    }
+    86% {
+      transform: translateX(100%);
+      opacity: 1;
+    }
+    92%,
+    100% {
+      transform: translateX(100%);
+      opacity: 0;
+    }
+  }
+</style>

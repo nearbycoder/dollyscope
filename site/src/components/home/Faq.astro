@@ -1,0 +1,190 @@
+---
+import Slate from '../Slate.astro';
+import { url, TRIAL_DAYS, REFUND_DAYS, MAX_DEVICES, REQUIREMENTS } from '../../lib/site';
+---
+
+<section class="section faq" id="faq" aria-labelledby="faq-title">
+  <div class="wrap faq__grid">
+    <div class="faq__intro cq">
+      <Slate sc="14" title="Production notes" />
+      <h2 id="faq-title" class="display display--fit lines" style="margin-top:28px;--fit:17;--fit-max:5.25rem">
+        <span class="line"><span>Questions</span></span>
+        <span class="line" style="--i:1"><span class="amber">from the crew.</span></span>
+      </h2>
+      <p class="muted reveal" style="margin-top:20px">
+        Lost your license key? <a href={url('recover/')}>Recover it here</a>.
+      </p>
+    </div>
+    <div class="faq__list">
+      <details class="qa" name="faq">
+        <summary><span class="qa__no label" aria-hidden="true">01</span>How does the free trial work?</summary>
+        <div class="qa__a">
+          <p>
+            Download Dollyscope and use every feature for {TRIAL_DAYS} days. No account, no card. When the trial ends,
+            recording and editing keep working; exports carry a small watermark until you activate a license.
+          </p>
+        </div>
+      </details>
+      <details class="qa" name="faq">
+        <summary><span class="qa__no label" aria-hidden="true">02</span>What does a license cover?</summary>
+        <div class="qa__a">
+          <p>
+            One license is for one person, on up to {MAX_DEVICES} of your computers, in any mix of Windows, macOS and
+            Linux. It unlocks the app for good and includes every update in version 1.x.
+          </p>
+        </div>
+      </details>
+      <details class="qa" name="faq">
+        <summary><span class="qa__no label" aria-hidden="true">03</span>Can I get a refund?</summary>
+        <div class="qa__a">
+          <p>
+            Yes. Within {REFUND_DAYS} days of purchase, for any reason, no questions asked.
+            <a href={url('refund/')}>Read the refund policy</a>.
+          </p>
+        </div>
+      </details>
+      <details class="qa" name="faq">
+        <summary><span class="qa__no label" aria-hidden="true">04</span>Does Dollyscope collect my data?</summary>
+        <div class="qa__a">
+          <p>
+            No. There’s no account and no telemetry, nothing is uploaded and it works offline. It only goes online for an
+            optional update check (which you can turn off) and a one-time caption model download if you use captions.
+            <a href={url('privacy/')}>Privacy policy</a>.
+          </p>
+        </div>
+      </details>
+      <details class="qa" name="faq">
+        <summary><span class="qa__no label" aria-hidden="true">05</span>What do I need to run it?</summary>
+        <div class="qa__a">
+          <ul class="qa__reqs">
+            <li><strong>macOS:</strong> {REQUIREMENTS.macos}</li>
+            <li><strong>Windows:</strong> {REQUIREMENTS.windows}</li>
+            <li><strong>Linux:</strong> {REQUIREMENTS.linux}</li>
+          </ul>
+        </div>
+      </details>
+      <details class="qa" name="faq">
+        <summary><span class="qa__no label" aria-hidden="true">06</span>Why does my computer warn me when I open it?</summary>
+        <div class="qa__a">
+          <p>
+            Dollyscope is in early pre-release and the installers aren’t code-signed yet, so macOS Gatekeeper and
+            Windows SmartScreen show a warning the first time. On macOS, right-click the app and choose Open (or use
+            System Settings → Privacy &amp; Security → Open Anyway). On Windows, choose More info → Run anyway.
+            <a href={url('download/#first-launch')}>Step-by-step instructions</a>.
+          </p>
+        </div>
+      </details>
+      <details class="qa" name="faq">
+        <summary><span class="qa__no label" aria-hidden="true">07</span>How do updates work?</summary>
+        <div class="qa__a">
+          <p>
+            Every 1.x update is included with your license. Dollyscope can check GitHub for new versions; the check is
+            optional and you can switch it off. New releases are always listed in the <a href={url('changelog/')}>changelog</a>.
+          </p>
+        </div>
+      </details>
+      <details class="qa" name="faq">
+        <summary><span class="qa__no label" aria-hidden="true">08</span>Does auto-zoom work on Linux and Wayland?</summary>
+        <div class="qa__a">
+          <p>
+            Yes, on X11 and on Wayland with PipeWire. Some Wayland desktops hide clicks from apps; there, Dollyscope
+            still auto-zooms by following the pointer and what changes on screen.
+          </p>
+        </div>
+      </details>
+      <details class="qa" name="faq">
+        <summary><span class="qa__no label" aria-hidden="true">09</span>Is it an Electron app?</summary>
+        <div class="qa__a">
+          <p>No. Dollyscope is a native app built in Rust: a small download that starts fast.</p>
+        </div>
+      </details>
+    </div>
+  </div>
+</section>
+
+<style>
+  .faq {
+    border-top: 1px solid var(--line);
+  }
+  .faq__grid {
+    display: grid;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    gap: clamp(32px, 6vw, 96px);
+    align-items: start;
+  }
+  .faq__intro {
+    position: sticky;
+    top: 100px;
+  }
+  .faq__list {
+    border-top: 1px solid var(--line-strong);
+  }
+  .qa {
+    border-bottom: 1px solid var(--line-strong);
+  }
+  .qa summary {
+    position: relative;
+    display: flex;
+    gap: 18px;
+    align-items: baseline;
+    padding: 22px 48px 22px 0;
+    cursor: pointer;
+    list-style: none;
+    font-weight: 600;
+    font-size: clamp(1.05rem, 1rem + 0.3vw, 1.2rem);
+    line-height: 1.35;
+    border-radius: 6px;
+  }
+  .qa summary::-webkit-details-marker {
+    display: none;
+  }
+  .qa summary::after {
+    content: '';
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    width: 16px;
+    height: 16px;
+    margin-top: -8px;
+    background:
+      linear-gradient(var(--ink), var(--ink)) center / 16px 2px no-repeat,
+      linear-gradient(var(--ink), var(--ink)) center / 2px 16px no-repeat;
+    transition: transform 0.5s var(--spring);
+  }
+  .qa[open] summary::after {
+    transform: rotate(135deg);
+  }
+  .qa summary:hover {
+    color: var(--amber-ink);
+  }
+  .qa__no {
+    flex: none;
+    color: var(--amber-ink);
+    font-size: 0.75rem;
+  }
+  .qa__a {
+    padding: 0 48px 24px 38px;
+    color: var(--ink-2);
+  }
+  .qa__reqs {
+    display: grid;
+    gap: 6px;
+    padding-left: 1.1em;
+  }
+  .qa__reqs strong {
+    color: var(--ink);
+  }
+  @media (max-width: 900px) {
+    .faq__grid {
+      grid-template-columns: 1fr;
+    }
+    .faq__intro {
+      position: static;
+    }
+  }
+  @media (max-width: 480px) {
+    .qa__a {
+      padding: 0 8px 22px 0;
+    }
+  }
+</style>

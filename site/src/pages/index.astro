@@ -1,0 +1,59 @@
+---
+import Base from '../layouts/Base.astro';
+import Hero from '../components/home/Hero.astro';
+import BeforeAfter from '../components/home/BeforeAfter.astro';
+import SceneTake from '../components/home/SceneTake.astro';
+import ScenePushIn from '../components/home/ScenePushIn.astro';
+import SceneGlide from '../components/home/SceneGlide.astro';
+import SceneKeys from '../components/home/SceneKeys.astro';
+import ContactSheet from '../components/home/ContactSheet.astro';
+import ClosedSet from '../components/home/ClosedSet.astro';
+import BoxOffice from '../components/home/BoxOffice.astro';
+import Pricing from '../components/home/Pricing.astro';
+import Faq from '../components/home/Faq.astro';
+import Wrap from '../components/home/Wrap.astro';
+import { absoluteUrl, url, PRICE } from '../lib/site';
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'Dollyscope',
+  applicationCategory: 'MultimediaApplication',
+  operatingSystem: 'Windows 10, Windows 11, macOS 13 or later, Linux',
+  description:
+    'A desktop screen recorder that makes recordings look professionally edited automatically: auto-zoom, cursor smoothing, backgrounds and captions. One-time purchase.',
+  url: absoluteUrl(''),
+  image: absoluteUrl('og/home.png'),
+  offers: {
+    '@type': 'Offer',
+    price: String(PRICE.launchPricing ? PRICE.launch : PRICE.regular),
+    priceCurrency: PRICE.currency,
+    url: absoluteUrl('buy/'),
+  },
+};
+---
+
+<Base
+  title="Dollyscope: screen recordings that edit themselves. Windows, Mac and Linux. Pay once."
+  description="Hit record. We’ll direct. Dollyscope is a native screen recorder for Windows, macOS and Linux that adds smooth auto-zoom, a gliding cursor, backgrounds and captions automatically. No account, no subscription: $59 at launch."
+  path=""
+  og="og/home.png"
+>
+  <link slot="head" rel="preload" as="image" href={url('media/hero-poster.jpg')} fetchpriority="high" />
+  <script slot="head" type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+  <Hero />
+  <BeforeAfter />
+  <SceneTake />
+  <ScenePushIn />
+  <SceneGlide />
+  <SceneKeys />
+  <ContactSheet />
+  <ClosedSet />
+  <BoxOffice />
+  <Pricing />
+  <Faq />
+  <Wrap />
+  <script>
+    import '../scripts/media';
+  </script>
+</Base>

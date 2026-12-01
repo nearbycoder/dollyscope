@@ -1,0 +1,68 @@
+---
+import Legal from '../layouts/Legal.astro';
+import { url, SELLER, SUPPORT_EMAIL, REFUND_DAYS, TRIAL_DAYS } from '../lib/site';
+
+const toc = [
+  { id: 'promise', label: 'The promise' },
+  { id: 'how', label: 'How to ask' },
+  { id: 'after', label: 'What happens next' },
+  { id: 'late', label: 'After 14 days' },
+  { id: 'other', label: 'Duplicates and disputes' },
+];
+---
+
+<Legal
+  title="Refund policy (draft) | Dollyscope"
+  heading="Refunds"
+  description="Dollyscope’s refund policy: a full refund within 14 days of purchase, no questions asked."
+  path="refund/"
+  sc="22"
+  note="Refunds"
+  updated="2026-11-30"
+  toc={toc}
+>
+  <h2 id="promise">The promise</h2>
+  <div class="summary">
+    <p>
+      If Dollyscope isn’t right for you, ask within <strong>{REFUND_DAYS} days of purchase</strong> and you’ll get a full
+      refund. No questions asked, no forms to justify it.
+    </p>
+  </div>
+  <p>
+    You can also try every feature free for {TRIAL_DAYS} days before buying: <a href={url('download/')}>download the trial</a>.
+  </p>
+
+  <h2 id="how">How to ask</h2>
+  <p>
+    Email {SUPPORT_EMAIL} from the address you used to buy (or reply to your license email) and say you’d like a refund.
+    Including your license key or the payment ID from your Stripe receipt helps us find the purchase faster, but it isn’t
+    required.
+  </p>
+
+  <h2 id="after">What happens next</h2>
+  <ul>
+    <li>We refund the full amount to your original payment method through Stripe.</li>
+    <li>Your bank or card issuer typically takes 5–10 business days to show it on your statement.</li>
+    <li>
+      Your license ends: stop using the key and remove it from Dollyscope. Refunded keys are no longer included in key
+      recovery emails.
+    </li>
+  </ul>
+
+  <h2 id="late">After 14 days</h2>
+  <p>
+    After {REFUND_DAYS} days, refunds are at our discretion, except where the law gives you a right to one, for example if
+    the Software doesn’t work as described and we can’t fix it. If something is wrong, write to us first; we’d rather fix
+    it.
+  </p>
+
+  <h2 id="other">Duplicates and disputes</h2>
+  <ul>
+    <li>Bought twice by accident? We’ll refund the duplicate, whenever you notice.</li>
+    <li>
+      Please contact us before opening a chargeback or payment dispute. A refund is faster for you, and it’s the same
+      money back.
+    </li>
+  </ul>
+  <p>Contact: {SUPPORT_EMAIL}, {SELLER}.</p>
+</Legal>

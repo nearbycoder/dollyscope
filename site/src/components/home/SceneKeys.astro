@@ -1,0 +1,302 @@
+---
+import Scene from './Scene.astro';
+---
+
+<Scene sc="05" name="The keys" note="Keystroke overlay" titleId="keys-title" reverse>
+  <h2 slot="title" id="keys-title" class="display display--fit lines" style="--fit:17;--fit-max:5.25rem">
+    <span class="line"><span>Shortcuts on.</span></span>
+    <span class="line" style="--i:1"><span class="amber">Passwords off.</span></span>
+  </h2>
+  <p>
+    Turn on the keystroke overlay and viewers see the shortcuts you press, right where they’re looking. By default it
+    shows <strong>shortcuts only</strong>.
+  </p>
+  <p>
+    Plain typing is never shown unless you switch it on yourself, so the password you typed halfway through the take
+    stays out of the video.
+  </p>
+
+  <div slot="art" class="keys" data-loop aria-hidden="true">
+    <div class="keys__screen">
+      <div class="keys__form">
+        <span class="keys__label">Password</span>
+        <span class="keys__field">
+          {Array.from({ length: 9 }, (_, i) => <i style={`--d:${i}`} />)}
+          <span class="keys__caret"></span>
+        </span>
+      </div>
+      <div class="keys__overlay">
+        <span class="keys__combo keys__combo--a">
+          <kbd>⌘</kbd><kbd>⇧</kbd><kbd>P</kbd>
+        </span>
+        <span class="keys__combo keys__combo--b">
+          <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>T</kbd>
+        </span>
+      </div>
+    </div>
+    <div class="keys__legend label">
+      <span class="keys__state keys__state--on"><i></i>Shortcut shown</span>
+      <span class="keys__state keys__state--off"><i></i>Typing hidden</span>
+    </div>
+  </div>
+</Scene>
+
+<style>
+  .keys {
+    position: relative;
+  }
+  .keys__screen {
+    position: relative;
+    aspect-ratio: 16 / 10;
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    background:
+      radial-gradient(90% 80% at 15% 0%, rgb(95 179 255 / 0.35), transparent 60%),
+      radial-gradient(90% 90% at 100% 100%, rgb(255 177 59 / 0.35), transparent 60%),
+      #17151c;
+    box-shadow: var(--shadow-screen);
+    display: grid;
+    place-items: center;
+  }
+  .keys__form {
+    width: min(70%, 360px);
+    display: grid;
+    gap: 10px;
+    padding: 22px;
+    border-radius: 14px;
+    background: rgb(255 255 255 / 0.06);
+    border: 1px solid rgb(255 255 255 / 0.12);
+    transform: translateY(-14%);
+  }
+  .keys__label {
+    font-size: 0.8125rem;
+    color: rgb(244 241 234 / 0.75);
+    font-weight: 500;
+  }
+  .keys__field {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 44px;
+    padding: 0 14px;
+    border-radius: 10px;
+    background: rgb(0 0 0 / 0.35);
+    border: 1px solid rgb(255 255 255 / 0.16);
+  }
+  .keys__field i {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #f4f1ea;
+  }
+  .keys__caret {
+    width: 2px;
+    height: 20px;
+    background: #ffb13b;
+  }
+  .keys__overlay {
+    position: absolute;
+    left: 50%;
+    bottom: 9%;
+    transform: translateX(-50%);
+    display: grid;
+  }
+  .keys__combo {
+    grid-area: 1 / 1;
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    padding: 10px 12px;
+    border-radius: 16px;
+    background: rgb(10 10 12 / 0.78);
+    border: 1px solid rgb(255 255 255 / 0.14);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+  .keys__combo--b {
+    opacity: 0;
+  }
+  kbd {
+    display: inline-grid;
+    place-items: center;
+    min-width: 46px;
+    height: 46px;
+    padding: 0 12px;
+    border-radius: 10px;
+    background: linear-gradient(#2c2a31, #1d1c21);
+    border: 1px solid rgb(255 255 255 / 0.16);
+    box-shadow:
+      inset 0 -3px 0 rgb(0 0 0 / 0.45),
+      0 4px 10px rgb(0 0 0 / 0.35);
+    color: #f4f1ea;
+    font: 600 1.05rem / 1 var(--font-sans);
+  }
+  @media (max-width: 560px) {
+    .keys__screen {
+      aspect-ratio: 4 / 3.3;
+    }
+    .keys__form {
+      width: 78%;
+      padding: 16px;
+      transform: translateY(-22%);
+    }
+    .keys__overlay {
+      bottom: 7%;
+    }
+    kbd {
+      min-width: 38px;
+      height: 38px;
+      padding: 0 9px;
+      font-size: 0.95rem;
+    }
+  }
+  .keys__legend {
+    display: flex;
+    justify-content: center;
+    gap: 18px;
+    margin-top: 16px;
+    font-size: 0.6875rem;
+    color: var(--ink-2);
+  }
+  .keys__state {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .keys__state i {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--amber);
+  }
+  .keys__state--off i {
+    background: transparent;
+    border: 1.5px solid var(--ink-3);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .keys__combo--a {
+      animation: keys-a 9s -1.4s infinite;
+    }
+    .keys__combo--b {
+      animation: keys-b 9s -1.4s infinite;
+    }
+    .keys__combo kbd {
+      animation: keys-pop 9s -1.4s infinite backwards;
+    }
+    .keys__combo--a kbd:nth-child(2),
+    .keys__combo--b kbd:nth-child(2) {
+      animation-delay: -1.28s;
+    }
+    .keys__combo--a kbd:nth-child(3),
+    .keys__combo--b kbd:nth-child(3) {
+      animation-delay: -1.16s;
+    }
+    .keys__combo--b kbd {
+      animation-name: keys-pop-b;
+    }
+    .keys__field i {
+      animation: keys-dot 9s infinite backwards;
+      animation-delay: calc(var(--d) * 0.16s - 1.4s);
+    }
+    .keys__caret {
+      animation: blink 1s steps(2, jump-none) infinite;
+    }
+    .keys__state--on {
+      animation: keys-on 9s -1.4s infinite;
+    }
+    .keys__state--off {
+      animation: keys-off 9s -1.4s infinite;
+    }
+  }
+  /* 0-30%: ⌘⇧P shown · 34-62%: typing (overlay stays empty) · 66-94%: Ctrl Shift T shown */
+  @keyframes keys-a {
+    0%,
+    30% {
+      opacity: 1;
+    }
+    33%,
+    100% {
+      opacity: 0;
+    }
+  }
+  @keyframes keys-b {
+    0%,
+    64% {
+      opacity: 0;
+    }
+    67%,
+    94% {
+      opacity: 1;
+    }
+    97%,
+    100% {
+      opacity: 0;
+    }
+  }
+  @keyframes keys-pop {
+    0% {
+      transform: scale(0.6);
+      animation-timing-function: cubic-bezier(0.3, 1.6, 0.5, 1);
+    }
+    5%,
+    100% {
+      transform: scale(1);
+    }
+  }
+  @keyframes keys-pop-b {
+    0%,
+    65% {
+      transform: scale(0.6);
+      animation-timing-function: cubic-bezier(0.3, 1.6, 0.5, 1);
+    }
+    70%,
+    100% {
+      transform: scale(1);
+    }
+  }
+  @keyframes keys-dot {
+    0%,
+    35% {
+      opacity: 0;
+      transform: scale(0.4);
+    }
+    37%,
+    95% {
+      opacity: 1;
+      transform: scale(1);
+    }
+    98%,
+    100% {
+      opacity: 0;
+    }
+  }
+  @keyframes keys-on {
+    0%,
+    30%,
+    66%,
+    94% {
+      opacity: 1;
+    }
+    33%,
+    63%,
+    97%,
+    100% {
+      opacity: 0.35;
+    }
+  }
+  @keyframes keys-off {
+    0%,
+    32% {
+      opacity: 0.35;
+    }
+    35%,
+    62% {
+      opacity: 1;
+    }
+    65%,
+    100% {
+      opacity: 0.35;
+    }
+  }
+</style>

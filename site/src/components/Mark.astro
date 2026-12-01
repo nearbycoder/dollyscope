@@ -1,0 +1,48 @@
+---
+// The Dollyscope mark, inline (same geometry as assets/brand/mark.svg).
+// `uid` keeps gradient ids unique when the mark appears more than once on a page.
+interface Props {
+  class?: string;
+  uid: string;
+  label?: string;
+}
+const { class: className, uid, label } = Astro.props;
+const id = (n: string) => `${uid}-${n}`;
+---
+
+<svg
+  class={className}
+  viewBox="0 0 1024 1024"
+  role={label ? 'img' : undefined}
+  aria-label={label}
+  aria-hidden={label ? undefined : 'true'}
+  focusable="false"
+>
+  <defs>
+    <linearGradient id={id('tile')} x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#232127"></stop>
+      <stop offset="1" stop-color="#09090B"></stop>
+    </linearGradient>
+    <radialGradient id={id('glow')} cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFB13B" stop-opacity="0.3"></stop>
+      <stop offset="1" stop-color="#FFB13B" stop-opacity="0"></stop>
+    </radialGradient>
+    <radialGradient id={id('lens')} cx="0.36" cy="0.32" r="0.78">
+      <stop offset="0" stop-color="#FFE3A6"></stop>
+      <stop offset="0.42" stop-color="#FFB13B"></stop>
+      <stop offset="1" stop-color="#E5780A"></stop>
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="230" fill={`url(#${id('tile')})`}></rect>
+  <rect x="5" y="5" width="1014" height="1014" rx="225" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="10"></rect>
+  <circle cx="512" cy="512" r="330" fill={`url(#${id('glow')})`}></circle>
+  <g fill="none" stroke="#F4F1EA" stroke-width="72" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M224 400V320a96 96 0 0 1 96-96h80"></path>
+    <path d="M400 800h-80a96 96 0 0 1-96-96v-80"></path>
+    <path d="M562 228.4A288 288 0 0 1 562 795.6"></path>
+  </g>
+  <circle cx="512" cy="512" r="160" fill={`url(#${id('lens')})`}></circle>
+  <ellipse cx="457.6" cy="452.8" rx="46" ry="27" transform="rotate(-40 457.6 452.8)" fill="#FFFFFF" fill-opacity="0.6"></ellipse>
+  <circle cx="697.1" cy="291.4" r="54" fill="#111014"></circle>
+  <circle cx="697.1" cy="291.4" r="42" fill="#FF453A"></circle>
+</svg>

@@ -84,12 +84,21 @@ impl H {
     }
     /// Renders the window to `target/ui-snapshots/<name>.png`.
     fn snap(&mut self, name: &str) {
-        let (gpu, renderer, target) = self.gpu.get_or_insert_with(|| {
-            let gpu = rune::render::Gpu::headless();
-            let renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
-            let target = rune::render::Offscreen::new(&gpu.device, 1320, 860);
-            (gpu, renderer, target)
-        });
+        if self.gpu.is_none() {
+            match rune::render::Gpu::try_new(rune::render::Gpu::instance(), None) {
+                Ok(gpu) => {
+                    let renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
+                    let target = rune::render::Offscreen::new(&gpu.device, 1320, 860);
+                    self.gpu = Some((gpu, renderer, target));
+                }
+                Err(e) => {
+                    // CI machines without a GPU still run every assertion; only the PNG is skipped.
+                    eprintln!("no GPU, skipping snapshot {name}: {e}");
+                    return;
+                }
+            }
+        }
+        let Some((gpu, renderer, target)) = self.gpu.as_mut() else { return };
         // Glyphs rasterize over a few frames: render until two frames match.
         let mut rgba = Vec::new();
         for _ in 0..12 {
@@ -126,6 +135,12 @@ fn test_key(email: &str) -> String {
 
 fn has_encoder() -> bool {
     !media::encode::working_encoders(media::encode::Codec::H264).is_empty()
+}
+
+/// Exports composite on the GPU; CI machines without one skip that part.
+fn has_gpu() -> bool {
+    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OK.get_or_init(|| render::gpu::Gpu::new().is_ok())
 }
 
 #[test]
@@ -314,6 +329,10 @@ fn editor_keyboard_edits_undo_and_export() {
     // Export a small GIF through the dialog and the (scripted) save panel.
     h.key(Key::Command('e'), Mods { cmd: true, ..Mods::default() });
     assert!(h.has("export-dialog"));
+    if !has_gpu() {
+        eprintln!("no GPU on this machine; skipping the export half of the editor test");
+        return;
+    }
     h.rt.update(|s, _| s.export.preset = crate::state::ExportPreset::Gif);
     h.frame();
     h.snap("export-dialog");

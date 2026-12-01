@@ -1,0 +1,140 @@
+---
+import Base from './Base.astro';
+import Slate from '../components/Slate.astro';
+import { SUPPORT_EMAIL } from '../lib/site';
+
+interface Props {
+  title: string;
+  heading: string;
+  description: string;
+  path: string;
+  sc: string;
+  note: string;
+  updated: string;
+  toc: { id: string; label: string }[];
+}
+const { title, heading, description, path, sc, note, updated, toc } = Astro.props;
+---
+
+<Base title={title} description={description} path={path}>
+  <section class="page-head" aria-labelledby="legal-title">
+    <div class="wrap">
+      <Slate sc={sc} title={note} note="Draft" />
+      <h1 id="legal-title" class="display display--lg">{heading}<span class="amber">.</span></h1>
+      <p class="lede">Last updated <time datetime={updated}>{new Date(`${updated}T12:00:00Z`).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' })}</time>.</p>
+    </div>
+  </section>
+  <div class="wrap legal">
+    <div class="banner banner--tally legal__draft" role="note">
+      <strong>Draft — pending review</strong>
+      <span>This document is a draft and hasn’t been reviewed by a lawyer yet. It may change before Dollyscope’s stable release. Questions: {SUPPORT_EMAIL}.</span>
+    </div>
+    <div class="legal__grid">
+      <nav class="legal__toc" aria-label="On this page">
+        <p class="label">On this page</p>
+        <ol>
+          {toc.map((t) => <li><a href={`#${t.id}`}>{t.label}</a></li>)}
+        </ol>
+      </nav>
+      <article class="legal__body">
+        <slot />
+      </article>
+    </div>
+  </div>
+</Base>
+
+<style>
+  .legal {
+    padding-bottom: clamp(72px, 10vw, 140px);
+  }
+  .legal__draft {
+    margin-bottom: clamp(28px, 4vw, 48px);
+  }
+  .legal__draft strong {
+    white-space: normal;
+  }
+  .legal__grid {
+    display: grid;
+    grid-template-columns: minmax(200px, 0.3fr) minmax(0, 1fr);
+    gap: clamp(24px, 5vw, 72px);
+    align-items: start;
+  }
+  .legal__toc {
+    position: sticky;
+    top: 100px;
+    display: grid;
+    gap: 12px;
+    font-size: 0.9375rem;
+  }
+  .legal__toc .label {
+    color: var(--ink-3);
+  }
+  .legal__toc ol {
+    display: grid;
+    gap: 2px;
+    padding-left: 1.4em;
+    color: var(--ink-3);
+  }
+  .legal__toc a {
+    display: inline-block;
+    padding: 4px 0;
+    color: var(--ink-2);
+    text-decoration: none;
+  }
+  .legal__toc a:hover {
+    color: var(--ink);
+    text-decoration: underline;
+  }
+  .legal__body {
+    max-width: 46em;
+    color: var(--ink-2);
+  }
+  .legal__body :global(h2) {
+    font-family: var(--font-display);
+    font-weight: 780;
+    font-size: clamp(1.8rem, 2.8vw, 2.3rem);
+    line-height: 1;
+    text-transform: uppercase;
+    color: var(--ink);
+    margin: 48px 0 16px;
+    scroll-margin-top: 100px;
+  }
+  .legal__body :global(h2:first-child) {
+    margin-top: 0;
+  }
+  .legal__body :global(h3) {
+    font-size: 1.125rem;
+    font-weight: 650;
+    color: var(--ink);
+    margin: 28px 0 10px;
+  }
+  .legal__body :global(p),
+  .legal__body :global(ul),
+  .legal__body :global(ol) {
+    margin: 0 0 14px;
+  }
+  .legal__body :global(ul),
+  .legal__body :global(ol) {
+    padding-left: 1.3em;
+    display: grid;
+    gap: 6px;
+  }
+  .legal__body :global(strong) {
+    color: var(--ink);
+  }
+  .legal__body :global(.summary) {
+    padding: 20px 22px;
+    border-radius: var(--radius);
+    border: 1px solid var(--line-strong);
+    background: var(--stage-2);
+    color: var(--ink);
+  }
+  @media (max-width: 860px) {
+    .legal__grid {
+      grid-template-columns: 1fr;
+    }
+    .legal__toc {
+      position: static;
+    }
+  }
+</style>

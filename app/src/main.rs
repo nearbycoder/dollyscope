@@ -259,8 +259,41 @@ pub fn spec() -> AppSpec<Ui> {
 #[cfg(test)]
 mod tests;
 
+fn self_test(report: Option<std::path::PathBuf>) -> i32 {
+    media::init();
+    let h264 = media::encode::working_encoders(media::encode::Codec::H264);
+    let hevc = media::encode::working_encoders(media::encode::Codec::Hevc);
+    let gpu = render::gpu::Gpu::new().map(|g| format!("{} ({:?})", g.info.name, g.info.backend)).unwrap_or_else(|e| format!("none ({e})"));
+    let text = format!(
+        "Dollyscope {}\nFFmpeg {}\nH.264 encoders: {:?}\nHEVC encoders: {:?}\nGPU: {}\nlicense keys: {}\n",
+        env!("CARGO_PKG_VERSION"),
+        media::ffmpeg_version(),
+        h264,
+        hevc,
+        gpu,
+        if licensing::production_keys() { "production" } else { "test" },
+    );
+    print!("{text}");
+    if let Some(path) = report
+        && std::fs::write(&path, &text).is_err()
+    {
+        return 2;
+    }
+    0
+}
+
 fn main() {
     let _ = env_logger_init();
+    // `dollyscope --self-test <report-file>`: load the bundled libraries and report, then exit.
+    // Installers are smoke-tested with it in CI (a GUI build on Windows has no console, hence the file).
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--self-test") {
+        std::process::exit(self_test(args.get(2).map(std::path::PathBuf::from)));
+    }
+    if args.get(1).map(String::as_str) == Some("--version") {
+        println!("Dollyscope {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     rune::url_schemes(["dollyscope"]);
     if !rune::single_instance(APP_ID) {
         return;

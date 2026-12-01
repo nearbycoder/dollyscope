@@ -1,0 +1,64 @@
+---
+import Base from '../layouts/Base.astro';
+import Slate from '../components/Slate.astro';
+import { url, API_BASE, SUPPORT_EMAIL } from '../lib/site';
+---
+
+<Base
+  title="Recover your Dollyscope license key"
+  description="Lost your Dollyscope license key? Enter the email you bought with and we’ll send every license for that address."
+  path="recover/"
+>
+  <section class="page-head" aria-labelledby="rec-title">
+    <div class="wrap">
+      <Slate sc="18" title="Lost and found" note="License keys" />
+      <h1 id="rec-title" class="display display--lg">Lost your ticket<span class="amber">?</span></h1>
+      <p class="lede">Enter the email address you bought Dollyscope with. We’ll email every license key for that address.</p>
+    </div>
+  </section>
+
+  <div class="wrap rec" data-recover data-api={API_BASE}>
+    <form class="rec__form" data-recover-form novalidate>
+      <div class="field">
+        <label for="rec-email">Email</label>
+        <input class="input" id="rec-email" name="email" type="email" autocomplete="email" inputmode="email" required aria-describedby="rec-error" />
+        <p class="form-error" id="rec-error" data-rec-error hidden></p>
+      </div>
+      <button class="btn btn--primary btn--lg" type="submit" data-rec-submit>Email my key</button>
+    </form>
+    <div class="rec__done banner" data-rec-done role="status" hidden>
+      <strong>Sent</strong>
+      <span>If a purchase exists for that address, we’ve emailed it. Check your spam folder if it isn’t there in a few minutes.</span>
+    </div>
+    <p class="fine rec__fine">
+      Still stuck? Write to {SUPPORT_EMAIL} from the address you bought with. Your key was also in the email you got right
+      after buying.
+    </p>
+    <p class="fine"><a href={url('buy/')}>Buy a license</a> · <a href={url('download/')}>Download Dollyscope</a></p>
+  </div>
+
+  <script>
+    import '../scripts/recover';
+  </script>
+</Base>
+
+<style>
+  .rec {
+    max-width: 620px;
+    margin-left: max(var(--gutter), (100% - var(--maxw)) / 2);
+    padding-bottom: clamp(72px, 10vw, 140px);
+    display: grid;
+    gap: 22px;
+  }
+  .rec__form {
+    display: grid;
+    gap: 18px;
+    padding: clamp(20px, 3vw, 32px);
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--line-strong);
+    background: var(--stage-2);
+  }
+  .rec__form .btn {
+    justify-self: start;
+  }
+</style>

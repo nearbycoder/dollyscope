@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex, Once};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use ::windows::Foundation::Metadata::ApiInformation;
 use ::windows::Foundation::TypedEventHandler;
 use ::windows::Graphics::Capture::{
     Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureAccess, GraphicsCaptureAccessKind, GraphicsCaptureItem, GraphicsCaptureSession,
@@ -36,7 +37,7 @@ use ::windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGI
 use ::windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use ::windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
 use ::windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindow};
-use ::windows::core::{IInspectable, Interface};
+use ::windows::core::{HSTRING, IInspectable, Interface};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded, select};
 use model::SourceKind;
 
@@ -294,7 +295,10 @@ struct Capture {
 
 impl Capture {
     fn open(plan: Plan, frames: Sender<()>, closed: Sender<()>, content: Arc<AtomicU64>) -> Result<(Capture, Ready)> {
-        if !GraphicsCaptureSession::IsSupported().unwrap_or(false) {
+        // Free-threaded frame pools and HWND/HMONITOR capture items came with Windows 10 1903
+        // (UniversalApiContract 8); IsSupported alone already says yes on 1803.
+        let contract = ApiInformation::IsApiContractPresentByMajor(&HSTRING::from("Windows.Foundation.UniversalApiContract"), 8).unwrap_or(false);
+        if !contract || !GraphicsCaptureSession::IsSupported().unwrap_or(false) {
             return Err(CaptureError::Unavailable("Screen recording needs Windows 10 version 1903 or later.".into()));
         }
         let (device, context) = create_device()?;
