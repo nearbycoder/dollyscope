@@ -1444,7 +1444,7 @@ dependencies = [
 
 [[package]]
 name = "dollyscope-app"
-version = "1.0.0-beta.1"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "bzip2",
@@ -1452,11 +1452,11 @@ dependencies = [
  "dollyscope-captions",
  "dollyscope-capture",
  "dollyscope-effects",
- "dollyscope-licensing",
  "dollyscope-media",
  "dollyscope-model",
  "dollyscope-pipeline",
  "dollyscope-render",
+ "dollyscope-updates",
  "ed25519-dalek",
  "log",
  "parking_lot",
@@ -1475,7 +1475,7 @@ dependencies = [
 
 [[package]]
 name = "dollyscope-captions"
-version = "1.0.0-beta.1"
+version = "1.0.0"
 dependencies = [
  "dollyscope-media",
  "dollyscope-model",
@@ -1489,7 +1489,7 @@ dependencies = [
 
 [[package]]
 name = "dollyscope-capture"
-version = "1.0.0-beta.1"
+version = "1.0.0"
 dependencies = [
  "ashpd",
  "block2 0.6.2",
@@ -1518,27 +1518,14 @@ dependencies = [
 
 [[package]]
 name = "dollyscope-effects"
-version = "1.0.0-beta.1"
+version = "1.0.0"
 dependencies = [
  "dollyscope-model",
 ]
 
 [[package]]
-name = "dollyscope-licensing"
-version = "1.0.0-beta.1"
-dependencies = [
- "base64 0.22.1",
- "ed25519-dalek",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "dollyscope-media"
-version = "1.0.0-beta.1"
+version = "1.0.0"
 dependencies = [
  "bzip2",
  "ffmpeg-next",
@@ -1556,7 +1543,7 @@ dependencies = [
 
 [[package]]
 name = "dollyscope-model"
-version = "1.0.0-beta.1"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1568,7 +1555,7 @@ dependencies = [
 
 [[package]]
 name = "dollyscope-pipeline"
-version = "1.0.0-beta.1"
+version = "1.0.0"
 dependencies = [
  "cpal",
  "dollyscope-capture",
@@ -1584,7 +1571,7 @@ dependencies = [
 
 [[package]]
 name = "dollyscope-render"
-version = "1.0.0-beta.1"
+version = "1.0.0"
 dependencies = [
  "bytemuck",
  "dollyscope-effects",
@@ -1597,6 +1584,18 @@ dependencies = [
  "resvg",
  "thiserror 2.0.21",
  "wgpu",
+]
+
+[[package]]
+name = "dollyscope-updates"
+version = "1.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

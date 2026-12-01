@@ -1,12 +1,12 @@
-//! The update check: reads releases of the public site repo from GitHub, downloads that release's
-//! `latest.json` and `latest.json.sig`, verifies the signature against the key compiled in, and
-//! offers the newer version. It runs at most once a day and can be turned off.
+//! The update check: reads releases of the public `nearbycoder/dollyscope` repo from GitHub,
+//! downloads that release's `latest.json` and `latest.json.sig`, verifies the signature against
+//! the key compiled in, and offers the newer version. It runs at most once a day and can be turned off.
 
-use licensing::UpdateManifest;
+use updates::UpdateManifest;
 
 use crate::state::{Ui, UpdateInfo, UpdateState};
 
-const RELEASES: &str = "https://api.github.com/repos/nearbycoder/dollyscope-site/releases?per_page=10";
+const RELEASES: &str = "https://api.github.com/repos/nearbycoder/dollyscope/releases?per_page=10";
 
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(15))).build().into()
@@ -30,10 +30,10 @@ pub fn fetch_latest() -> Result<Option<UpdateManifest>, String> {
 
 /// The newest release with a valid signed manifest, as seen by version `current`.
 pub fn fetch_newest(current: &str) -> Result<Option<UpdateManifest>, String> {
-    let key = licensing::update_public_key().ok_or("this build has no update key")?;
+    let key = updates::update_public_key().ok_or("this build has no update key")?;
     let body = get(RELEASES)?;
     let releases: serde_json::Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
-    let include_pre = licensing::Version::parse(current).is_some_and(|v| v.is_prerelease());
+    let include_pre = updates::Version::parse(current).is_some_and(|v| v.is_prerelease());
     let mut best: Option<UpdateManifest> = None;
     for r in releases.as_array().into_iter().flatten() {
         if r["draft"].as_bool() == Some(true) || (r["prerelease"].as_bool() == Some(true) && !include_pre) {
@@ -44,7 +44,7 @@ pub fn fetch_newest(current: &str) -> Result<Option<UpdateManifest>, String> {
         let (Some(json_url), Some(sig_url)) = (url_of("latest.json"), url_of("latest.json.sig")) else { continue };
         let json = get(&json_url)?;
         let sig = String::from_utf8(get(&sig_url)?).map_err(|e| e.to_string())?;
-        let m = licensing::verify_manifest(&json, &sig, &key).map_err(|e| e.to_string())?;
+        let m = updates::verify_manifest(&json, &sig, &key).map_err(|e| e.to_string())?;
         if best.as_ref().is_none_or(|b| m.is_newer_than(&b.version)) {
             best = Some(m);
         }
@@ -129,7 +129,7 @@ pub fn check(s: &mut Ui, manual: bool) {
             s.update_info =
                 Some(UpdateInfo { version: m.version, notes: m.notes, url: format!("{}download/", crate::ui::SITE_URL), asset, ..Default::default() });
             if manual || !s.headless {
-                s.toast(crate::state::ToastKind::Info, "An update is available", "See Settings → Updates.");
+                s.toast(crate::state::ToastKind::Info, "An update is available", "See Settings → About.");
             }
         }
         Ok(None) => s.update = UpdateState::UpToDate,

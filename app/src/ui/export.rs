@@ -78,11 +78,31 @@ pub fn dialog(s: &Ui, k: &Kit, b: &Brand) -> El {
 
     if let Some(progress) = running {
         let f = progress.fraction() as f32;
+        let done = progress.done.load(Ordering::Relaxed);
+        let total = progress.total.load(Ordering::Relaxed);
         body = body
-            .child(txt(format!("Rendering… {:.0}%", f * 100.0), 13.0, 600.0, b.ink).key("export-percent"))
-            .child(el().key("export-bar").w_full().h(8.0).radius(4.0).fill(b.raised).child(el().h_full().w_frac(f.clamp(0.0, 1.0)).radius(4.0).fill(b.amber)))
-            .child(txt(format!("{} of {} frames", progress.done.load(Ordering::Relaxed), progress.total.load(Ordering::Relaxed)), 11.5, 400.0, b.muted))
-            .child(row().justify_end().child(button(b, "export-cancel", "Cancel", None, false, |s, _| {
+            .child(
+                row()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .child(txt("Rendering video…", 13.5, 600.0, b.ink))
+                    .child(txt(format!("{:.0}%", f * 100.0), 13.5, 700.0, b.amber_text).key("export-percent")),
+            )
+            .child(
+                el().key("export-bar")
+                    .role("progressbar")
+                    .label("Export progress")
+                    .range_value(f as f64, 0.0, 1.0)
+                    .w_full()
+                    .h(8.0)
+                    .radius(4.0)
+                    .fill(b.raised)
+                    .border(1.0, b.line)
+                    .child(el().h_full().w_frac(f.clamp(0.0, 1.0)).radius(4.0).fill(b.amber)),
+            )
+            .child(txt(format!("{done} of {total} frames rendered"), 12.0, 400.0, b.muted))
+            .child(row().w_full().justify_end().child(button(b, "export-cancel", "Cancel", None, false, |s, _| {
                 if let Some(p) = &s.export.progress {
                     p.cancel.store(true, Ordering::Relaxed);
                 }
@@ -181,27 +201,26 @@ pub fn dialog(s: &Ui, k: &Kit, b: &Brand) -> El {
                 );
             }
         }
-        if let Some((w, h, fps, _, _)) = plan(s).filter(|_| !blocked) {
-            body = body.child(
-                txt(format!("{w} × {h} · {fps:.0} fps · about {:.0} MB", estimate_mb(s).unwrap_or(0.0).max(1.0)), 12.0, 500.0, b.muted).key("export-summary"),
-            );
-        }
-        if s.watermark() {
+        if let Some((w, h, fps, fmt, _)) = plan(s).filter(|_| !blocked) {
+            let fmt_label = match fmt {
+                ExportFormat::Mp4(Codec::Hevc) => "MP4 · HEVC",
+                ExportFormat::Mp4(_) => "MP4 · H.264",
+                ExportFormat::Gif => "Animated GIF",
+            };
             body = body.child(
                 row()
-                    .key("export-watermark-note")
-                    .gap(8.0)
-                    .padding(10.0)
+                    .w_full()
+                    .padding(11.0)
                     .radius(9.0)
-                    .fill(b.amber.alpha(0.1))
+                    .fill(b.raised)
+                    .border(1.0, b.line)
                     .items_center()
-                    .child(icon(&icons::LOCK, 16.0).color(b.amber))
+                    .justify_between()
                     .child(
-                        txt("Your trial has ended, so this export carries a small watermark. Buy a license to remove it.", 12.0, 400.0, b.ink)
-                            .wrap()
-                            .grow(1.0)
-                            .shrink(),
-                    ),
+                        txt(format!("{w} × {h} · {fps:.0} fps · about {:.0} MB", estimate_mb(s).unwrap_or(0.0).max(1.0)), 12.0, 500.0, b.ink)
+                            .key("export-summary"),
+                    )
+                    .child(chip(fmt_label, b.muted, b.ink.alpha(0.07))),
             );
         }
         let go = if blocked {
@@ -336,7 +355,7 @@ pub fn start(s: &mut Ui, path: std::path::PathBuf) {
         op.project.layout.aspect = a;
     }
     let comp = op.composition();
-    let job = ExportJob { format, path: path.clone(), width: w, height: h, fps, quality: s.export.quality, watermark: s.watermark() };
+    let job = ExportJob { format, path: path.clone(), width: w, height: h, fps, quality: s.export.quality };
     let progress = Arc::new(ExportProgress::default());
     s.export.progress = Some(progress.clone());
     s.export.result = None;

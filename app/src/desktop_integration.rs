@@ -1,9 +1,7 @@
 //! Linux AppImage desktop integration. An AppImage is a single file the person runs from anywhere,
-//! so nothing registers it with the desktop: no app-menu entry, and `dollyscope://activate` links
-//! from the purchase page would go nowhere. On launch from an AppImage, Dollyscope writes its own
-//! desktop entry and icon into the person's data folder (`~/.local/share`) pointing at the AppImage,
-//! and makes itself the handler for `dollyscope://` links. The .deb registers both system-wide, and
-//! other platforms register through the installer (Windows) or the app bundle (macOS).
+//! so nothing registers it with the desktop by default. On launch from an AppImage, Dollyscope
+//! writes its own desktop entry and icon into the person's data folder (`~/.local/share`) pointing
+//! at the AppImage so it appears in the application launcher. The .deb registers system-wide.
 
 #[cfg(target_os = "linux")]
 pub fn integrate() {
@@ -30,9 +28,7 @@ fn write_entry(data: &std::path::Path, appimage: &std::path::Path) -> std::io::R
     std::fs::create_dir_all(&icon_dir)?;
     std::fs::write(icon_dir.join("com.dollyscope.app.png"), include_bytes!("../../packaging/icons/linux/hicolor/256x256/apps/com.dollyscope.app.png"))?;
     model::write_atomic(&entry, text.as_bytes()).map_err(std::io::Error::other)?;
-    // Both are best effort: desktops without them pick the entry up on their own.
     let _ = std::process::Command::new("update-desktop-database").arg(&apps).status();
-    let _ = std::process::Command::new("xdg-mime").args(["default", "com.dollyscope.app.desktop", "x-scheme-handler/dollyscope"]).status();
     Ok(())
 }
 
@@ -41,7 +37,7 @@ fn write_entry(data: &std::path::Path, appimage: &std::path::Path) -> std::io::R
 pub fn desktop_entry(appimage: &std::path::Path) -> String {
     let path = appimage.display().to_string().replace('\\', "\\\\").replace('"', "\\\"").replace('`', "\\`").replace('$', "\\$");
     format!(
-        "[Desktop Entry]\nType=Application\nName=Dollyscope\nGenericName=Screen Recorder\nComment=Record your screen and get a polished demo\nExec=\"{path}\" %u\nIcon=com.dollyscope.app\nTerminal=false\nCategories=AudioVideo;Video;Recorder;\nMimeType=x-scheme-handler/dollyscope;\nStartupWMClass=dollyscope\nX-AppImage-Integrate=true\n"
+        "[Desktop Entry]\nType=Application\nName=Dollyscope\nGenericName=Screen Recorder\nComment=Record your screen and get a polished demo\nExec=\"{path}\" %F\nIcon=com.dollyscope.app\nTerminal=false\nCategories=AudioVideo;Video;Recorder;\nStartupWMClass=dollyscope\nX-AppImage-Integrate=true\n"
     )
 }
 
@@ -50,7 +46,6 @@ mod tests {
     #[test]
     fn exec_line_quotes_the_path() {
         let e = super::desktop_entry(std::path::Path::new("/home/ada/Apps/Dolly $cope \"v1\".AppImage"));
-        assert!(e.contains("Exec=\"/home/ada/Apps/Dolly \\$cope \\\"v1\\\".AppImage\" %u"), "{e}");
-        assert!(e.contains("MimeType=x-scheme-handler/dollyscope;"));
+        assert!(e.contains("Exec=\"/home/ada/Apps/Dolly \\$cope \\\"v1\\\".AppImage\" %F"), "{e}");
     }
 }

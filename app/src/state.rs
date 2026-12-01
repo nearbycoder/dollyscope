@@ -8,13 +8,11 @@ use std::time::Instant;
 
 use capture::{Display, Permissions, Window};
 use effects::Composition;
-use licensing::Entitlement;
 use model::{AppSettings, LibraryEntry, Project, ProjectDir};
 use parking_lot::Mutex;
 use pipeline::{ExportProgress, ExportResult, OpenProject, Playback, PreviewRenderer};
 use rune::{AppHandle, Pixels, TextEdit, Tx};
 
-use crate::license_store::LicenseStore;
 use crate::paths::Paths;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,8 +27,6 @@ pub enum Screen {
 pub enum SettingsTab {
     General,
     Recording,
-    License,
-    Updates,
     About,
 }
 
@@ -175,7 +171,7 @@ pub struct UpdateInfo {
     /// The download page (used when the release has no installer for this computer).
     pub url: String,
     /// This computer's installer from the signed manifest (name, URL, SHA-256, size).
-    pub asset: Option<licensing::UpdateAsset>,
+    pub asset: Option<updates::UpdateAsset>,
     /// Download progress (0–1) while downloading.
     pub progress: Option<f32>,
     /// The verified installer once downloaded.
@@ -198,10 +194,6 @@ pub struct Ui {
     pub screen: Screen,
     pub onboarding_step: usize,
     pub settings_tab: SettingsTab,
-    pub ent: Entitlement,
-    pub license_field: TextEdit,
-    pub license_error: Option<String>,
-    pub license_dialog: bool,
     pub library: Vec<LibraryEntry>,
     pub thumbs: HashMap<PathBuf, rune::Image>,
     pub images: Option<rune::ImageCache>,
@@ -231,6 +223,8 @@ pub struct Ui {
     pub codecs: crate::codecs::Codecs,
     /// Caption model download progress (0–1) while downloading.
     pub model_download: Option<f32>,
+    /// Headless scene preview of the floating recording HUD pill.
+    pub hud_preview: Option<crate::ui::hud::HudMode>,
     /// Finished background jobs waiting to be applied (headless runs and tests, whose runtime
     /// doesn't drain the app handle); `poll` applies them.
     pub jobs: Arc<parking_lot::Mutex<Vec<Job>>>,
@@ -241,10 +235,9 @@ pub type Job = Box<dyn FnOnce(&mut Ui, &mut Tx) + Send>;
 
 impl Ui {
     pub fn new(paths: Paths) -> Self {
+        paths.cleanup_legacy_beta_state();
         let settings = AppSettings::load(&paths.settings_file());
-        let store = LicenseStore::new(paths.clone());
-        let ent = store.entitlement();
-        let headless = rune::tooling::headless_run().is_some() || paths.sandbox;
+        let headless = rune::tooling::headless_run().is_some() || paths.headless;
         let screen = if settings.onboarding_done { Screen::Home } else { Screen::Onboarding };
         let mut s = Self {
             paths,
@@ -252,10 +245,6 @@ impl Ui {
             screen,
             onboarding_step: 0,
             settings_tab: SettingsTab::General,
-            ent,
-            license_field: TextEdit::new(""),
-            license_error: None,
-            license_dialog: false,
             library: Vec::new(),
             thumbs: HashMap::new(),
             images: None,
@@ -288,6 +277,7 @@ impl Ui {
             hevc_available: false,
             codecs: Default::default(),
             model_download: None,
+            hud_preview: None,
             jobs: Arc::default(),
         };
         s.refresh_library();
@@ -304,14 +294,6 @@ impl Ui {
 
     pub fn refresh_library(&mut self) {
         self.library = model::Library::new(self.library_dir()).list();
-    }
-
-    pub fn refresh_entitlement(&mut self) {
-        self.ent = LicenseStore::new(self.paths.clone()).entitlement();
-    }
-
-    pub fn watermark(&self) -> bool {
-        self.ent.watermark()
     }
 
     pub fn toast(&mut self, kind: ToastKind, title: impl Into<String>, body: impl Into<String>) {
@@ -517,7 +499,7 @@ impl Editor {
     }
 
     /// Asks the preview thread for the current frame if anything changed.
-    pub fn request_preview(&mut self, watermark: bool) {
+    pub fn request_preview(&mut self) {
         let key = (self.version, (self.playhead * 1000.0) as u64, self.preview_px);
         if self.requested == Some(key) {
             return;
@@ -525,20 +507,20 @@ impl Editor {
         self.requested = Some(key);
         if let Some(p) = &self.preview {
             let (cw, ch) = fit_size(self.comp.canvas.width, self.preview_px);
-            p.request(self.comp.clone(), self.playhead, (cw, ch), watermark);
+            p.request(self.comp.clone(), self.playhead, (cw, ch));
         }
     }
 
     /// Renders the current frame synchronously into the preview image (headless runs, where no
     /// preview thread runs).
-    pub fn render_now(&mut self, watermark: bool) {
+    pub fn render_now(&mut self) {
         let Ok(mut r) = render::Renderer::new() else { return };
         let Ok(mut src) = pipeline::Sources::open(&self.op) else { return };
         r.prepare_cursors(&self.comp, Some(self.op.dir.path()));
         let st = self.comp.frame(self.playhead);
         let _ = src.seek(st.t_src, st.webcam.as_ref().map(|w| w.t));
         let (w, h) = fit_size(self.comp.canvas.width, self.preview_px);
-        r.render(&self.comp, &st, src.render_sources(st.webcam.is_some()), (w, h), render::RenderOptions { watermark });
+        r.render(&self.comp, &st, src.render_sources(st.webcam.is_some()), (w, h));
         self.pixels.set(w, h, r.read_rgba());
     }
 

@@ -7,15 +7,15 @@ use rune_kit::Kit;
 use crate::state::{Editor, Sel, Ui, format_time};
 use crate::theme::{Brand, icons};
 use crate::ui::widgets::*;
-use crate::ui::{entitlement_badge, inspector, timeline};
+use crate::ui::{inspector, timeline};
 
-pub fn view(s: &Ui, k: &Kit, b: &Brand, layer: &mut Vec<El>) -> El {
+pub fn view(s: &Ui, k: &Kit, b: &Brand, chrome: rune::ChromeInsets, layer: &mut Vec<El>) -> El {
     let Some(ed) = &s.editor else { return el() };
     col()
         .key("editor")
         .w_full()
         .h_full()
-        .child(header(s, ed, b))
+        .child(header(s, ed, b, chrome))
         .child(
             row()
                 .w_full()
@@ -27,7 +27,7 @@ pub fn view(s: &Ui, k: &Kit, b: &Brand, layer: &mut Vec<El>) -> El {
         .child(timeline::view(s, ed, b))
 }
 
-fn header(s: &Ui, ed: &Editor, b: &Brand) -> El {
+fn header(s: &Ui, ed: &Editor, b: &Brand, chrome: rune::ChromeInsets) -> El {
     let title = rune::text_input(&ed.title, style(14.0, 650.0))
         .key("title-input")
         .label("Recording title")
@@ -45,11 +45,22 @@ fn header(s: &Ui, ed: &Editor, b: &Brand) -> El {
         .grow(1.0)
         .min_w(0.0)
         .child(icon_button(b, "editor-back", &icons::BACK, "Back to recordings", false, |s, _| s.close_editor()))
-        .child(el().w(320.0).h(30.0).px(8.0).center_y().radius(7.0).hover_fill(b.ink.alpha(0.05)).child(title.truncate()));
+        .child(
+            el().w(300.0)
+                .h(32.0)
+                .px(10.0)
+                .center_y()
+                .radius(8.0)
+                .border(1.0, rune::Color::TRANSPARENT)
+                .hover_fill(b.ink.alpha(0.05))
+                .focus_within_ring(2.0, 1.0, b.amber)
+                .child(title.truncate()),
+        )
+        .child(txt(if ed.dirty_since.is_some() { "Saving…" } else { "Saved" }, 11.5, 500.0, b.faint));
+    let _ = s;
     let right = row()
         .gap(6.0)
         .items_center()
-        .child(entitlement_badge(s, b))
         .child(icon_button(b, "undo", &icons::UNDO, "Undo (⌘Z)", false, |s, _| {
             if let Some(ed) = s.editor.as_mut() {
                 ed.undo();
@@ -60,20 +71,33 @@ fn header(s: &Ui, ed: &Editor, b: &Brand) -> El {
                 ed.redo();
             }
         }))
+        .child(el().w(1.0).h(20.0).mx(4.0).fill(b.line))
         .child(button(b, "export", "Export", Some(&icons::EXPORT), true, |s, _| s.export.open = true));
-    row().key("editor-header").w_full().h(52.0).px(12.0).gap(12.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], b.line).child(left).child(right)
+    row()
+        .key("editor-header")
+        .w_full()
+        .h(52.0)
+        .pl(14.0 + chrome.leading)
+        .pr(14.0 + chrome.trailing)
+        .gap(12.0)
+        .items_center()
+        .window_drag()
+        .fill(b.panel)
+        .border_sides([0.0, 0.0, 1.0, 0.0], b.line)
+        .child(left)
+        .child(right)
 }
 
 fn preview(ed: &Editor, b: &Brand) -> El {
     let aspect = ed.comp.canvas.width as f32;
     el().key("preview-area")
         .w_full()
-        .padding(18.0)
+        .padding(20.0)
         .center()
         .on_layout_tx(|s: &mut Ui, r: [f32; 4], tx: &mut Tx| {
             let scale = tx.scale();
             if let Some(ed) = s.editor.as_mut() {
-                let px = (((r[2] - 36.0).max(64.0) * scale) as u32, ((r[3] - 36.0).max(64.0) * scale) as u32);
+                let px = (((r[2] - 40.0).max(64.0) * scale) as u32, ((r[3] - 40.0).max(64.0) * scale) as u32);
                 if px != ed.preview_px {
                     ed.preview_px = px;
                 }
@@ -84,9 +108,10 @@ fn preview(ed: &Editor, b: &Brand) -> El {
                 .role("img")
                 .label("Preview")
                 .aspect_fit(aspect)
-                .radius(6.0)
+                .radius(8.0)
                 .fill(b.raised)
-                .shadow(10.0, 40.0, rune::Color::BLACK.alpha(0.35))
+                .border(1.0, b.line)
+                .shadow(12.0, 42.0, rune::Color::BLACK.alpha(if b.dark { 0.48 } else { 0.16 }))
                 .pixels_fit(&ed.pixels, SurfaceFit::Fit)
                 .on_drag(|s: &mut Ui, d: &mut rune::Drag, _tx: &mut Tx| drag_camera(s, d)),
         )
@@ -134,15 +159,16 @@ fn drag_camera(s: &mut Ui, d: &mut rune::Drag) {
 
 fn transport(ed: &Editor, b: &Brand) -> El {
     let playing = ed.playback.is_some();
-    row()
+    let zoom_now = ed.comp.frame(ed.playhead).view.zoom;
+    let mut r = row()
         .key("transport")
         .w_full()
-        .h(48.0)
+        .h(52.0)
         .px(16.0)
-        .gap(10.0)
+        .gap(12.0)
         .items_center()
         .justify_center()
-        .child(icon_button(b, "skip-start", &icons::BACK, "Go to start", false, |s, _| {
+        .child(icon_button(b, "skip-start", &icons::SKIP_START, "Go to start (Home)", false, |s, _| {
             if let Some(ed) = s.editor.as_mut() {
                 ed.seek(0.0);
             }
@@ -152,20 +178,34 @@ fn transport(ed: &Editor, b: &Brand) -> El {
                 .role("button")
                 .label(if playing { "Pause" } else { "Play" })
                 .focusable(true)
-                .size(40.0, 40.0)
+                .focus_ring(2.0, 2.0, b.amber)
+                .size(38.0, 38.0)
                 .center()
-                .radius(20.0)
+                .radius(19.0)
                 .fill(b.ink)
                 .hover_fill(b.ink.alpha(0.88))
                 .cursor(rune::Cursor::Pointer)
+                .press_on_return()
                 .on_press(|s: &mut Ui| {
                     if let Some(ed) = s.editor.as_mut() {
                         ed.toggle_play();
                     }
                 })
-                .child(icon(if playing { &icons::PAUSE } else { &icons::PLAY }, 18.0).color(b.stage)),
+                .child(icon(if playing { &icons::PAUSE } else { &icons::PLAY }, 16.0).color(b.stage)),
         )
-        .child(txt(format!("{} / {}", format_time(ed.playhead), format_time(ed.duration())), 12.5, 600.0, b.muted).key("time-readout"))
+        .child(
+            row()
+                .key("time-readout")
+                .gap(4.0)
+                .items_center()
+                .child(txt(format_time(ed.playhead), 12.5, 650.0, b.ink))
+                .child(txt("/", 12.0, 400.0, b.faint))
+                .child(txt(format_time(ed.duration()), 12.5, 500.0, b.muted)),
+        );
+    if zoom_now > 1.03 {
+        r = r.child(chip(&format!("{zoom_now:.1}× zoom"), b.amber_text, b.amber.alpha(0.14)));
+    }
+    r
 }
 
 // ---- edit actions shared by the timeline, inspector and keyboard ----

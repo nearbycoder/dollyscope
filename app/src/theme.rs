@@ -2,7 +2,7 @@
 //! light theme), built on rune-kit's semantic tokens, plus the app's own icons.
 
 use rune::{Color, Icon};
-use rune_kit::{Kit, PaletteSeed};
+use rune_kit::{Kit, PaletteFocus, PaletteSeed, SegmentedMetrics, StandardSwitchMetrics, SwitchLook};
 
 /// `#rrggbb(aa)` (sRGB) to Rune's linear colour, or None if malformed.
 pub fn hex(s: &str) -> Option<Color> {
@@ -19,14 +19,17 @@ pub fn c(hex: &str) -> Color {
 /// Brand colours that aren't part of rune-kit's palette.
 #[derive(Debug, Clone, Copy)]
 pub struct Brand {
+    pub dark: bool,
     pub stage: Color,
     pub panel: Color,
     pub raised: Color,
     pub line: Color,
+    pub line_strong: Color,
     pub ink: Color,
     pub muted: Color,
     pub faint: Color,
     pub amber: Color,
+    pub amber_text: Color,
     pub amber_ink: Color,
     pub tally: Color,
     pub zoom: Color,
@@ -38,15 +41,18 @@ pub struct Brand {
 pub fn brand(dark: bool) -> Brand {
     if dark {
         Brand {
-            stage: c("#09090b"),
-            panel: c("#121216"),
-            raised: c("#1b1b21"),
-            line: Color::WHITE.alpha(0.08),
-            ink: c("#f4f1ea"),
-            muted: c("#a8a39a"),
-            faint: c("#6e6a64"),
+            dark: true,
+            stage: c("#09090c"),
+            panel: c("#111116"),
+            raised: c("#191920"),
+            line: Color::WHITE.alpha(0.085),
+            line_strong: Color::WHITE.alpha(0.15),
+            ink: c("#f5f3ee"),
+            muted: c("#aba7a0"),
+            faint: c("#7e7a74"),
             amber: c("#ffb13b"),
-            amber_ink: c("#1a1206"),
+            amber_text: c("#ffb84d"),
+            amber_ink: c("#161004"),
             tally: c("#ff453a"),
             zoom: c("#ffb13b"),
             cut: c("#ff5d55"),
@@ -55,34 +61,50 @@ pub fn brand(dark: bool) -> Brand {
         }
     } else {
         Brand {
-            stage: c("#f3f1ec"),
+            dark: false,
+            stage: c("#f2f0eb"),
             panel: c("#ffffff"),
-            raised: c("#f7f5f0"),
-            line: Color::BLACK.alpha(0.09),
-            ink: c("#17161a"),
-            muted: c("#5f5b55"),
-            faint: c("#8f8a83"),
-            amber: c("#c97a06"),
+            raised: c("#f6f4ef"),
+            line: Color::BLACK.alpha(0.095),
+            line_strong: Color::BLACK.alpha(0.16),
+            ink: c("#161519"),
+            muted: c("#55514b"),
+            faint: c("#6f6a62"),
+            amber: c("#c47400"),
+            amber_text: c("#935200"),
             amber_ink: c("#ffffff"),
-            tally: c("#e0362b"),
-            zoom: c("#c97a06"),
-            cut: c("#d93a32"),
-            speed: c("#2f6fd6"),
-            good: c("#1d9a5a"),
+            tally: c("#d92d20"),
+            zoom: c("#b86b00"),
+            cut: c("#cf322a"),
+            speed: c("#2563c7"),
+            good: c("#137a45"),
         }
     }
 }
 
 /// The rune-kit theme derived from the brand palette.
+///
+/// Seeds `PaletteSeed` with achromatic foreground ink so dark/light control tracks stay pure
+/// obsidian or studio stone instead of inheriting warm ivory chroma.
 pub fn kit(dark: bool) -> Kit {
     let b = brand(dark);
-    let mut k = Kit::from_palette(PaletteSeed { bg: b.panel, fg: b.ink, accent: b.amber });
+    let neutral_fg = if dark { c("#ededf0") } else { c("#17171a") };
+    let mut k = Kit::from_palette_focus(PaletteSeed { bg: b.panel, fg: neutral_fg, accent: b.amber }, PaletteFocus::Accent);
     k.c.page = b.stage;
-    k.c.text_accent = b.amber;
+    k.c.text_accent = b.amber_text;
     k.c.icon_accent = b.amber;
     k.c.border_focus = b.amber;
+    k.c.knob = Color::WHITE;
+    k.c.knob_on = Color::WHITE;
+    if !dark {
+        k.c.layer_04 = c("#b5b1a8");
+    }
+    k.radius.sm = 6.0;
     k.radius.md = 8.0;
     k.radius.lg = 12.0;
+    k.metrics.segmented = Some(SegmentedMetrics { height: 30.0, padding_x: 10.0, ..SegmentedMetrics::kit(&k) });
+    k.metrics.standard_switch = Some(StandardSwitchMetrics { track_width: 36.0, track_height: 20.0, ..StandardSwitchMetrics::kit(&k) });
+    k.metrics.switch_look = Some(SwitchLook { track_border: 1.0, ..SwitchLook::flat(&k) });
     k
 }
 
@@ -103,9 +125,14 @@ pub mod icons {
     icon!(PLAY, "ds-play", r#"<path d="M6 4.2v11.6a.8.8 0 0 0 1.2.7l9.4-5.8a.8.8 0 0 0 0-1.4L7.2 3.5A.8.8 0 0 0 6 4.2Z" fill="currentColor"/>"#);
     icon!(BACK, "ds-back", r#"<path d="M12 4 6 10l6 6" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#);
     icon!(
+        SKIP_START,
+        "ds-skip-start",
+        r#"<path d="M5 4.5v11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M15 4.8v10.4a.6.6 0 0 1-.9.5L6.8 10.5a.6.6 0 0 1 0-1l7.3-5.2a.6.6 0 0 1 .9.5Z" fill="currentColor"/>"#
+    );
+    icon!(
         GEAR,
         "ds-gear",
-        r#"<circle cx="10" cy="10" r="2.6" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M10 2.5v2M10 15.5v2M17.5 10h-2M4.5 10h-2M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4M15.3 15.3l-1.4-1.4M6.1 6.1 4.7 4.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>"#
+        r#"<circle cx="10" cy="10" r="2.7" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M8.7 2.5h2.6l.4 2.1a5.8 5.8 0 0 1 1.5.8l2-.8 1.3 2.3-1.6 1.4a5.8 5.8 0 0 1 0 1.6l1.6 1.4-1.3 2.3-2-.8a5.8 5.8 0 0 1-1.5.8l-.4 2.1H8.7l-.4-2.1a5.8 5.8 0 0 1-1.5-.8l-2 .8-1.3-2.3 1.6-1.4a5.8 5.8 0 0 1 0-1.6L3.5 6.9l1.3-2.3 2 .8a5.8 5.8 0 0 1 1.5-.8Z" stroke="currentColor" stroke-width="1.35" fill="none" stroke-linejoin="round"/>"#
     );
     icon!(
         DISPLAY,
@@ -190,11 +217,6 @@ pub mod icons {
         r#"<rect x="2.5" y="3.5" width="15" height="13" rx="2" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="m3 14 4.5-4.5 3 3 2-2 4.5 4.5" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linejoin="round"/><circle cx="13" cy="7.5" r="1.3" fill="currentColor"/>"#
     );
     icon!(
-        LOCK,
-        "ds-lock",
-        r#"<rect x="4.5" y="8.5" width="11" height="8" rx="1.5" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M7 8.5V6.5a3 3 0 0 1 6 0v2" stroke="currentColor" stroke-width="1.4" fill="none"/>"#
-    );
-    icon!(
         SHIELD,
         "ds-shield",
         r#"<path d="M10 2.5 4 4.8v4.4c0 3.8 2.6 6.8 6 8.3 3.4-1.5 6-4.5 6-8.3V4.8z" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/><path d="m7.5 10 1.8 1.8L12.8 8" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#
@@ -209,16 +231,16 @@ pub mod icons {
         "ds-check",
         r#"<path d="m4.5 10.5 3.5 3.5 7.5-8" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#
     );
-    icon!(
-        KEY,
-        "ds-key",
-        r#"<circle cx="6.5" cy="13.5" r="3.5" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="m9 11 7.5-7.5M14 6l2 2M12 8l1.5 1.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>"#
-    );
     icon!(CLOSE, "ds-close", r#"<path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>"#);
     icon!(
         RESTART,
         "ds-restart",
         r#"<path d="M4.5 10a5.5 5.5 0 1 0 1.6-3.9M4.5 3.5v3h3" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#
+    );
+    icon!(
+        EXTERNAL,
+        "ds-external",
+        r#"<path d="M11 4h5v5M16 4l-6.5 6.5M14 11.5V15a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3.5" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#
     );
     icon!(
         MARK,

@@ -89,7 +89,7 @@ mkdir -p "$app/Contents/Resources/licenses"
 cp "$ffmpeg/COPYING.LGPLv2.1" "$app/Contents/Resources/licenses/FFmpeg-COPYING.LGPLv2.1"
 cp "$ffmpeg/BUILDINFO.txt" "$app/Contents/Resources/licenses/FFmpeg-BUILDINFO.txt"
 [ -f THIRD_PARTY_NOTICES.md ] && cp THIRD_PARTY_NOTICES.md "$app/Contents/Resources/licenses/"
-[ -f EULA.md ] && cp EULA.md "$app/Contents/Resources/licenses/"
+[ -f LICENSE ] && cp LICENSE "$app/Contents/Resources/licenses/"
 
 # Sign inside-out. Without an identity, ad-hoc sign (required on Apple silicon after install_name_tool).
 identity="${MACOS_SIGN_IDENTITY:--}"
@@ -105,7 +105,7 @@ if otool -L "$app/Contents/MacOS/Dollyscope" | grep -E '/(opt|usr/local)/|third_
   echo "error: the binary links something outside the bundle" >&2; exit 1
 fi
 
-dmg="$dist/Dollyscope-$version-macos-$arch_label.dmg"
+dmg="$dist/Dollyscope-macos-$arch_label.dmg"
 stage="$(mktemp -d)"
 cp -R "$app" "$stage/"
 ln -s /Applications "$stage/Applications"

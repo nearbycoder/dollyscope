@@ -51,7 +51,6 @@ case "$(uname -s)" in
       cmd //c "$(cygpath -w "$setup") /S /D=$(cygpath -w "$dir")"
       for _ in $(seq 1 60); do [ -f "$dir/Uninstall.exe" ] && break; sleep 1; done
       check "$dir/dollyscope.exe"
-      reg query 'HKCU\Software\Classes\dollyscope\shell\open\command' >/dev/null
       cmd //c "$(cygpath -w "$dir/Uninstall.exe") /S _?=$(cygpath -w "$dir")"
       [ ! -f "$dir/dollyscope.exe" ] || { echo "uninstall left the app behind" >&2; exit 1; }
     done

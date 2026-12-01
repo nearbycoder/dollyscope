@@ -12,7 +12,7 @@ use effects::Composition;
 use media::audio::{MIX_CHANNELS, MIX_RATE};
 use media::encode::{AudioConfig, Codec, Frame, Mp4Writer, VideoConfig, WriterOptions};
 use media::gif::GifWriter;
-use render::{RenderOptions, Renderer};
+use render::Renderer;
 
 use crate::sources::Sources;
 use crate::{Mixer, OpenProject, PipelineError, Result};
@@ -32,7 +32,6 @@ pub struct ExportJob {
     pub fps: f64,
     /// 0–1.
     pub quality: f32,
-    pub watermark: bool,
 }
 
 /// Shared progress for the UI: `done / total` frames, and a cancel switch.
@@ -96,7 +95,6 @@ fn run(op: &OpenProject, comp: &Arc<Composition>, job: &ExportJob, progress: &Ex
     renderer.prepare_cursors(comp, Some(op.dir.path()));
     let mut sources = Sources::open(op)?;
     let (w, h) = (job.width & !1, job.height & !1);
-    let opts = RenderOptions { watermark: job.watermark };
 
     match job.format {
         ExportFormat::Mp4(codec) => {
@@ -122,7 +120,7 @@ fn run(op: &OpenProject, comp: &Arc<Composition>, job: &ExportJob, progress: &Ex
                 let t = i as f64 / fps;
                 let state = comp.frame(t);
                 sources.seek(state.t_src, state.webcam.as_ref().map(|c| c.t))?;
-                renderer.render(comp, &state, sources.render_sources(state.webcam.is_some()), (w, h), opts);
+                renderer.render(comp, &state, sources.render_sources(state.webcam.is_some()), (w, h));
                 let (y, uv) = renderer.read_nv12();
                 writer.write_video(t, Frame::Nv12 { y: &y, y_stride: w as usize, uv: &uv, uv_stride: w as usize })?;
                 if audio.is_some() {
@@ -150,7 +148,7 @@ fn run(op: &OpenProject, comp: &Arc<Composition>, job: &ExportJob, progress: &Ex
                 let t = i as f64 / fps;
                 let state = comp.frame(t);
                 sources.seek(state.t_src, state.webcam.as_ref().map(|c| c.t))?;
-                renderer.render(comp, &state, sources.render_sources(state.webcam.is_some()), (w, h), opts);
+                renderer.render(comp, &state, sources.render_sources(state.webcam.is_some()), (w, h));
                 let rgba = renderer.read_rgba();
                 gif.push(&rgba)?;
                 progress.done.store(i + 1, Ordering::Relaxed);

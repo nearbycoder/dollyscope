@@ -10,13 +10,13 @@ use crate::theme::{Brand, icons};
 use crate::ui::editor::{add_cut, add_speed, add_zoom, delete_selected};
 use crate::ui::widgets::*;
 
-const RULER_H: f32 = 22.0;
-const CLIP_H: f32 = 46.0;
+const RULER_H: f32 = 24.0;
+const CLIP_H: f32 = 44.0;
 const ZOOM_H: f32 = 30.0;
 
 fn tick_step(duration: f64, width: f32) -> f64 {
     for step in [0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0] {
-        if (width as f64) / (duration / step) >= 64.0 {
+        if (width as f64) / (duration / step) >= 72.0 {
             return step;
         }
     }
@@ -37,9 +37,9 @@ pub fn view(s: &Ui, ed: &Editor, b: &Brand) -> El {
     let toolbar = row()
         .key("timeline-tools")
         .w_full()
-        .h(40.0)
-        .px(12.0)
-        .gap(4.0)
+        .h(44.0)
+        .px(14.0)
+        .gap(6.0)
         .items_center()
         .child(button(b, "tool-zoom", "Zoom", Some(&icons::ZOOM), false, |s, _| add_zoom(s)))
         .child(button(b, "tool-cut", "Cut", Some(&icons::SCISSORS), false, |s, _| add_cut(s)))
@@ -48,7 +48,7 @@ pub fn view(s: &Ui, ed: &Editor, b: &Brand) -> El {
         .child(el().grow(1.0))
         .child(txt(selection_label(ed), 12.0, 500.0, b.muted).key("selection-label"));
 
-    // Ruler.
+    // Ruler — keep tick labels cleanly inside [0, w] so the final timestamp never clips.
     let step = tick_step(d, w);
     let mut ruler = el()
         .key("ruler")
@@ -60,8 +60,11 @@ pub fn view(s: &Ui, ed: &Editor, b: &Brand) -> El {
         .on_drag(move |s: &mut Ui, drag, _tx| scrub(s, drag.x, w, d));
     let mut t = 0.0;
     while t <= d + 1e-6 {
-        let x = x_of(t);
-        ruler = ruler.child(el().absolute(x, RULER_H - 6.0).w(1.0).h(6.0).fill(b.faint)).child(txt(label(t), 10.0, 500.0, b.faint).absolute(x + 3.0, 2.0));
+        let x = x_of(t).min(w - 1.0);
+        ruler = ruler.child(el().absolute(x, RULER_H - 6.0).w(1.0).h(6.0).fill(b.faint.alpha(0.7)));
+        if x + 40.0 <= w {
+            ruler = ruler.child(txt(label(t), 10.5, 500.0, b.faint).absolute(x + 4.0, 2.0));
+        }
         t += step;
     }
 
@@ -82,17 +85,16 @@ pub fn view(s: &Ui, ed: &Editor, b: &Brand) -> El {
             el().absolute(x_of(trim_s), 0.0)
                 .w((x_of(trim_e) - x_of(trim_s)).max(0.0))
                 .h(CLIP_H)
-                .linear_gradient(std::f32::consts::PI, [(0.0, b.ink.alpha(0.10)), (1.0, b.ink.alpha(0.04))]),
+                .linear_gradient(std::f32::consts::PI, [(0.0, b.ink.alpha(0.09)), (1.0, b.ink.alpha(0.03))]),
         );
     if trim_s > 0.0 {
-        clip = clip.child(el().absolute(0.0, 0.0).w(x_of(trim_s)).h(CLIP_H).fill(Color::BLACK.alpha(0.35)));
+        clip = clip.child(el().absolute(0.0, 0.0).w(x_of(trim_s)).h(CLIP_H).fill(Color::BLACK.alpha(0.38)));
     }
     if trim_e < d {
-        clip = clip.child(el().absolute(x_of(trim_e), 0.0).w(w - x_of(trim_e)).h(CLIP_H).fill(Color::BLACK.alpha(0.35)));
+        clip = clip.child(el().absolute(x_of(trim_e), 0.0).w((w - x_of(trim_e)).max(0.0)).h(CLIP_H).fill(Color::BLACK.alpha(0.38)));
     }
-    for (i, c) in ed.op.input.clicks.iter().take(400).enumerate() {
-        let _ = i;
-        clip = clip.child(el().absolute(x_of(c.t), CLIP_H - 9.0).w(2.0).h(6.0).radius(1.0).fill(b.amber.alpha(0.7)));
+    for c in ed.op.input.clicks.iter().take(400) {
+        clip = clip.child(el().absolute(x_of(c.t), CLIP_H - 10.0).w(2.0).h(7.0).radius(1.0).fill(b.amber.alpha(0.8)));
     }
     for (i, c) in p.timeline.cuts.iter().enumerate() {
         let sel = ed.selected == Some(Sel::Cut(i));
@@ -103,25 +105,28 @@ pub fn view(s: &Ui, ed: &Editor, b: &Brand) -> El {
         let text = format!("{}×", if sp.factor.fract() == 0.0 { format!("{}", sp.factor as u32) } else { format!("{:.1}", sp.factor) });
         clip = clip.child(span_block(b, &format!("speed-{i}"), x_of(sp.start), x_of(sp.end), CLIP_H, b.speed, &text, sel, i, SpanKind::Speed, w, d));
     }
-    clip = clip.child(trim_handle(b, "trim-start", x_of(trim_s), true, w, d)).child(trim_handle(b, "trim-end", x_of(trim_e) - 8.0, false, w, d));
+    clip = clip.child(trim_handle(b, "trim-start", x_of(trim_s), true, w, d)).child(trim_handle(b, "trim-end", (x_of(trim_e) - 8.0).max(0.0), false, w, d));
 
     // Zoom track.
-    let mut zoom = el().key("zoom-track").w_full().h(ZOOM_H).radius(8.0).fill(b.raised.alpha(0.6)).border(1.0, b.line);
+    let mut zoom = el().key("zoom-track").w_full().h(ZOOM_H).radius(8.0).fill(b.raised.alpha(0.65)).border(1.0, b.line);
     for z in &p.zoom.segments {
         let active = z.enabled && (p.zoom.auto || z.origin == ZoomOrigin::Manual);
         let sel = ed.selected == Some(Sel::Zoom(z.id));
         let (x0, x1) = (x_of(z.start), x_of(z.end));
         let id = z.id;
         let color = if active { b.zoom } else { b.faint };
+        let bw = (x1 - x0).max(12.0);
         let block = el()
             .key(format!("zoom-{id}"))
             .role("button")
             .label(format!("Zoom {:.1}× at {}", z.level, label(z.start)))
+            .focusable(true)
+            .focus_ring(2.0, 1.0, b.amber)
             .absolute(x0, 3.0)
-            .w((x1 - x0).max(10.0))
+            .w(bw)
             .h(ZOOM_H - 6.0)
             .radius(6.0)
-            .fill(color.alpha(if z.origin == ZoomOrigin::Auto { 0.32 } else { 0.55 }))
+            .fill(color.alpha(if z.origin == ZoomOrigin::Auto { 0.28 } else { 0.45 }))
             .border(if sel { 2.0 } else { 1.0 }, if sel { b.ink } else { color })
             .cursor(rune::Cursor::Grab)
             .on_press(move |s: &mut Ui| {
@@ -131,29 +136,30 @@ pub fn view(s: &Ui, ed: &Editor, b: &Brand) -> El {
                 }
             })
             .on_drag(move |s: &mut Ui, drag, _tx| drag_zoom(s, id, drag.phase, drag.dx as f64 / w as f64 * d, ZoomEdge::Body))
-            .child(txt(format!("{:.1}×", z.level), 11.0, 650.0, b.ink).absolute(6.0, 4.0))
+            .child(txt(format!("{:.1}×", z.level), 11.0, 650.0, b.ink).absolute(7.0, 4.0))
             .child(
                 edge_handle(&format!("zoom-{id}-l"), 0.0, ZOOM_H - 6.0)
                     .on_drag(move |s: &mut Ui, drag, _tx| drag_zoom(s, id, drag.phase, drag.dx as f64 / w as f64 * d, ZoomEdge::Start)),
             )
             .child(
-                edge_handle(&format!("zoom-{id}-r"), ((x1 - x0).max(10.0) - 7.0).max(0.0), ZOOM_H - 6.0)
+                edge_handle(&format!("zoom-{id}-r"), (bw - 7.0).max(0.0), ZOOM_H - 6.0)
                     .on_drag(move |s: &mut Ui, drag, _tx| drag_zoom(s, id, drag.phase, drag.dx as f64 / w as f64 * d, ZoomEdge::End)),
             );
         zoom = zoom.child(block);
     }
 
-    // Playhead across the tracks.
+    // Playhead: sits below the ruler numbers so its head never obscures timestamps.
     let ph_src = ed.comp.edit.out_to_src(ed.playhead);
-    let px = x_of(ph_src);
+    let px = x_of(ph_src).clamp(1.0, (w - 1.0).max(1.0));
     let tracks_h = RULER_H + 6.0 + CLIP_H + 6.0 + ZOOM_H;
+    let needle_top = RULER_H - 6.0;
     let playhead = el()
         .key("playhead")
-        .absolute(px - 1.0, 0.0)
+        .absolute(px - 1.0, needle_top)
         .w(2.0)
-        .h(tracks_h)
+        .h(tracks_h - needle_top + 2.0)
         .fill(b.tally)
-        .child(el().absolute(-5.0, 0.0).size(12.0, 12.0).radius(6.0).fill(b.tally));
+        .child(el().absolute(-4.5, -2.0).size(11.0, 11.0).radius(5.5).fill(b.tally));
 
     let tracks = col()
         .key("tracks")
@@ -173,11 +179,11 @@ pub fn view(s: &Ui, ed: &Editor, b: &Brand) -> El {
     col()
         .key("timeline")
         .w_full()
-        .h(40.0 + tracks_h + 26.0)
+        .h(44.0 + tracks_h + 22.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], b.line)
         .fill(b.panel)
         .child(toolbar)
-        .child(el().w_full().px(16.0).pb(12.0).child(tracks))
+        .child(el().w_full().px(16.0).pb(14.0).child(tracks))
 }
 
 fn selection_label(ed: &Editor) -> String {
@@ -251,6 +257,8 @@ fn span_block(b: &Brand, key: &str, x0: f32, x1: f32, h: f32, color: Color, text
     el().key(key)
         .role("button")
         .label(text_s)
+        .focusable(true)
+        .focus_ring(2.0, 1.0, b.amber)
         .absolute(x0, 0.0)
         .w(width)
         .h(h)
@@ -261,7 +269,7 @@ fn span_block(b: &Brand, key: &str, x0: f32, x1: f32, h: f32, color: Color, text
                 ed.selected = Some(if kind == SpanKind::Cut { Sel::Cut(idx) } else { Sel::Speed(idx) });
             }
         })
-        .child(txt(text_s, 11.0, 650.0, b.ink).absolute(5.0, 4.0))
+        .child(txt(text_s, 11.0, 650.0, b.ink).absolute(6.0, 5.0))
         .child(
             edge_handle(&format!("{key}-l"), 0.0, h)
                 .on_drag(move |s: &mut Ui, drag, _| drag_span(s, kind, idx, drag.phase, drag.dx as f64 / w as f64 * d, true)),

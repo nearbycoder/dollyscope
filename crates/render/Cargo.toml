@@ -1,6 +1,6 @@
 [package]
 name = "dollyscope-render"
-description = "GPU compositor (wgpu): background, zoomed card, cursor, ripples, webcam, captions, watermark."
+description = "GPU compositor (wgpu): background, zoomed card, cursor, ripples, webcam, captions."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -1,0 +1,16 @@
+# Lychee link-checker configuration for Markdown documentation in CI.
+include_fragments = true
+max_retries = 3
+retry_wait_time = 2
+timeout = 20
+accept = ["200..=299", "429"]
+exclude = [
+  "^http://127\\.0\\.0\\.1",
+  "^http://localhost",
+]
+exclude_path = [
+  "target",
+  "site/node_modules",
+  "third_party",
+  "THIRD_PARTY_NOTICES.md",
+]

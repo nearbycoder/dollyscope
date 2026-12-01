@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 // Writes and signs the update manifest for a release, and the site's download data.
 //
-//   node scripts/release/manifest.mjs --version 1.0.0-beta.1 --dir <folder with installers>
-//        [--repo nearbycoder/dollyscope-site] [--notes "text" | --notes-file CHANGELOG-excerpt.md]
+//   node scripts/release/manifest.mjs --version 1.0.0 --dir <folder with installers>
+//        [--repo nearbycoder/dollyscope] [--notes "text" | --notes-file CHANGELOG-excerpt.md]
 //        [--key <base64 PKCS#8 Ed25519 private key file>] [--site-data site/src/data/release.json]
 //
 // Outputs in --dir:
-//   latest.json      the manifest the app reads (see crates/licensing/src/update.rs)
+//   latest.json      the manifest the app reads (see crates/updates/src/update.rs)
 //   latest.json.sig  base64 Ed25519 signature over latest.json's exact bytes
+//   SHA256SUMS.txt   combined checksum file for every installer
 // and, with --site-data, the same JSON for the site's download page.
 //
-// The signing key: --key, else $UPDATE_SIGNING_KEY (the base64 text itself), else the development
-// key in .dev-keys/update-test.private.b64. The script refuses to sign with a key whose public half
-// isn't one of the keys in keys/ (so a release can't be signed with a key no app trusts).
+// The signing key: --key, else $UPDATE_SIGNING_KEY (the base64 text itself), else the local key in
+// .dev-keys/update-test.private.b64 or .dev-keys/update-private.b64. The script refuses to sign
+// with a key whose public half isn't in keys/update*.pub.
 
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -22,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 function args() {
-  const out = { repo: 'nearbycoder/dollyscope-site', notes: '' };
+  const out = { repo: 'nearbycoder/dollyscope', notes: '' };
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
@@ -49,6 +50,7 @@ function privateKey(opts) {
   let b64;
   if (opts.key) b64 = readFileSync(opts.key, 'utf8');
   else if (process.env.UPDATE_SIGNING_KEY) b64 = process.env.UPDATE_SIGNING_KEY;
+  else if (existsSync(join(root, '.dev-keys/update-private.b64'))) b64 = readFileSync(join(root, '.dev-keys/update-private.b64'), 'utf8');
   else b64 = readFileSync(join(root, '.dev-keys/update-test.private.b64'), 'utf8');
   return createPrivateKey({ key: Buffer.from(b64.trim(), 'base64'), format: 'der', type: 'pkcs8' });
 }
@@ -57,37 +59,36 @@ function rawPublic(key) {
   return Buffer.from(createPublicKey(key).export({ format: 'jwk' }).x, 'base64url').toString('base64');
 }
 
-// Platform key -> file name pattern (see UpdateManifest::asset_for_this_platform).
+// Platform key -> stable file name pattern (see UpdateManifest::asset_for_this_platform).
 const PATTERNS = {
-  macos: (v) => new RegExp(`^Dollyscope-${esc(v)}-macos-(universal|arm64|x86_64)\\.dmg$`),
-  windows: (v) => new RegExp(`^Dollyscope-${esc(v)}-windows-x64-setup\\.exe$`),
-  windows_zip: (v) => new RegExp(`^Dollyscope-${esc(v)}-windows-x64-portable\\.zip$`),
-  linux_appimage: (v) => new RegExp(`^Dollyscope-${esc(v)}-x86_64\\.AppImage$`),
-  linux_deb: (v) => new RegExp(`^dollyscope_${esc(v)}_amd64\\.deb$`),
+  macos: /^Dollyscope-macos-(universal|arm64|x86_64)\.dmg$/,
+  windows: /^Dollyscope-windows-x64-setup\.exe$/,
+  windows_zip: /^Dollyscope-windows-x64-portable\.zip$/,
+  linux_appimage: /^Dollyscope-linux-x86_64\.AppImage$/,
+  linux_deb: /^dollyscope-linux-amd64\.deb$/,
 };
-function esc(s) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 function main() {
   const opts = args();
   const files = readdirSync(opts.dir);
   const tag = `v${opts.version}`;
   const assets = {};
-  for (const [platform, pattern] of Object.entries(PATTERNS)) {
-    const re = pattern(opts.version);
+  const sums = [];
+  for (const [platform, re] of Object.entries(PATTERNS)) {
     const name = files.filter((f) => re.test(f)).sort((a, b) => (a.includes('universal') ? -1 : b.includes('universal') ? 1 : 0))[0];
     if (!name) {
       console.warn(`warning: no ${platform} package in ${opts.dir}`);
       continue;
     }
     const bytes = readFileSync(join(opts.dir, name));
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
     assets[platform] = {
       name,
       url: `https://github.com/${opts.repo}/releases/download/${tag}/${name}`,
-      sha256: createHash('sha256').update(bytes).digest('hex'),
+      sha256,
       size: statSync(join(opts.dir, name)).size,
     };
+    sums.push(`${sha256}  ${name}`);
   }
   if (Object.keys(assets).length === 0) throw new Error('no packages found');
 
@@ -111,6 +112,7 @@ function main() {
   if (!verify(null, json, createPublicKey(key), signature)) throw new Error('signature self-check failed');
   writeFileSync(join(opts.dir, 'latest.json'), json);
   writeFileSync(join(opts.dir, 'latest.json.sig'), signature.toString('base64') + '\n');
+  writeFileSync(join(opts.dir, 'SHA256SUMS.txt'), sums.join('\n') + '\n');
   console.log(`latest.json for ${opts.version}: ${Object.keys(assets).join(', ')} (signed by ${pub})`);
 
   if (opts.siteData) {

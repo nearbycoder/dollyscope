@@ -62,9 +62,9 @@ cp -R packaging/icons/linux/hicolor "$stage/usr/share/icons/" 2>/dev/null || { m
 cp "$ffmpeg/COPYING.LGPLv2.1" "$stage/usr/share/doc/dollyscope/FFmpeg-COPYING.LGPLv2.1"
 cp "$ffmpeg/BUILDINFO.txt" "$stage/usr/share/doc/dollyscope/FFmpeg-BUILDINFO.txt"
 [ -f THIRD_PARTY_NOTICES.md ] && cp THIRD_PARTY_NOTICES.md "$stage/usr/share/doc/dollyscope/"
-[ -f EULA.md ] && cp EULA.md "$stage/usr/share/doc/dollyscope/"
+[ -f LICENSE ] && cp LICENSE "$stage/usr/share/doc/dollyscope/"
 cat > "$stage/usr/share/doc/dollyscope/copyright" <<EOF
-Dollyscope $version — proprietary software, see EULA.md.
+Dollyscope $version — MIT License, see LICENSE.
 Bundled FFmpeg libraries: LGPL-2.1-or-later, see FFmpeg-COPYING.LGPLv2.1 and FFmpeg-BUILDINFO.txt.
 Other components: see THIRD_PARTY_NOTICES.md.
 EOF
@@ -78,7 +78,7 @@ cat > "$deb_root/DEBIAN/control" <<EOF
 Package: dollyscope
 Version: $version
 Architecture: amd64
-Maintainer: Dollyscope <support@dollyscope.app>
+Maintainer: Dollyscope Contributors <https://github.com/nearbycoder/dollyscope>
 Installed-Size: $installed_kb
 Depends: libc6 (>= 2.35), libgcc-s1, libasound2 | libasound2t64, libpipewire-0.3-0 | libpipewire-0.3-0t64, libfontconfig1, libva2, libva-drm2, libdrm2, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libxcursor1, libxrandr2, libxi6, libwayland-client0 | libwayland-client0t64, libwayland-cursor0 | libwayland-cursor0t64
 Recommends: libvulkan1, mesa-vulkan-drivers, xdg-desktop-portal, pipewire
@@ -89,10 +89,10 @@ Homepage: https://nearbycoder.github.io/dollyscope-site/
 Description: Screen recordings that look professionally edited
  Dollyscope records your screen and turns it into a polished demo: smooth
  zooms that follow your clicks and typing, a gliding cursor with click
- ripples, and cinematic backdrops. Every effect stays editable. Pay once;
- everything runs on your computer.
+ ripples, and cinematic backdrops. Every effect stays editable. Free,
+ open source, and everything runs on your computer.
 EOF
-deb="$dist/dollyscope_${version}_amd64.deb"
+deb="$dist/dollyscope-linux-amd64.deb"
 dpkg-deb --root-owner-group -Zxz --build "$deb_root" "$deb"
 
 # ---------------------------------------------------------------- AppImage
@@ -128,7 +128,7 @@ if [ ! -x "$tool" ]; then
   curl -fsSL -o "$tool" "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
   chmod +x "$tool"
 fi
-appimage="$dist/Dollyscope-$version-x86_64.AppImage"
+appimage="$dist/Dollyscope-linux-x86_64.AppImage"
 rm -f "$appimage"
 ARCH=x86_64 "$tool" --appimage-extract-and-run --no-appstream "$appdir" "$appimage"
 

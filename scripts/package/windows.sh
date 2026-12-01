@@ -51,7 +51,7 @@ cp "$ffmpeg/COPYING.LGPLv2.1" "$stage/licenses/FFmpeg-COPYING.LGPLv2.1.txt"
 cp "$ffmpeg/BUILDINFO.txt" "$stage/licenses/FFmpeg-BUILDINFO.txt"
 [ -f THIRD_PARTY_NOTICES.md ] && cp THIRD_PARTY_NOTICES.md "$stage/licenses/THIRD_PARTY_NOTICES.txt"
 # NSIS shows the license page as ANSI unless the text starts with a UTF-8 byte-order mark.
-{ printf '\xEF\xBB\xBF'; cat EULA.md; } > "$stage/licenses/EULA.txt"
+{ printf '\xEF\xBB\xBF'; cat LICENSE; } > "$stage/licenses/LICENSE.txt"
 
 sign() {
   [ -n "${WINDOWS_SIGN_PFX:-}" ] || return 0
@@ -76,12 +76,12 @@ nsh="$root/packaging/windows/uninstall-files.nsh"
 } > "$nsh"
 
 if ! command -v makensis >/dev/null; then export PATH="/c/Program Files (x86)/NSIS:$PATH"; fi
-installer="$dist/Dollyscope-$version-windows-x64-setup.exe"
+installer="$dist/Dollyscope-windows-x64-setup.exe"
 makensis -V2 -DVERSION="$version" -DNUMVERSION="${version%%-*}" -DSRCDIR="$(cygpath -w "$stage")" -DOUTFILE="$(cygpath -w "$installer")" "$(cygpath -w "$root/packaging/windows/dollyscope.nsi")"
 sign "$installer"
 rm -f "$nsh"
 
-portable="$dist/Dollyscope-$version-windows-x64-portable.zip"
+portable="$dist/Dollyscope-windows-x64-portable.zip"
 rm -f "$portable"
 (cd "$work" && 7z a -tzip -mx=9 "$(cygpath -w "$portable")" Dollyscope >/dev/null)
 

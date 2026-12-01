@@ -4,14 +4,16 @@
   <name>Dollyscope</name>
   <summary>Screen recordings that look professionally edited</summary>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>LicenseRef-proprietary</project_license>
+  <project_license>MIT</project_license>
   <description>
     <p>Dollyscope records your screen and turns it into a polished demo on its own: smooth zooms that
     follow your clicks and typing, a gliding cursor with click ripples, and cinematic backdrops. Every
-    effect stays editable after recording. Pay once; everything runs on your computer.</p>
+    effect stays editable after recording. Free, open source, and everything runs on your computer.</p>
   </description>
   <launchable type="desktop-id">com.dollyscope.app.desktop</launchable>
   <url type="homepage">https://nearbycoder.github.io/dollyscope-site/</url>
+  <url type="vcs-browser">https://github.com/nearbycoder/dollyscope</url>
+  <url type="bugtracker">https://github.com/nearbycoder/dollyscope/issues</url>
   <content_rating type="oars-1.1"/>
   <provides><binary>dollyscope</binary></provides>
 </component>

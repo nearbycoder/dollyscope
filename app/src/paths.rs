@@ -2,45 +2,42 @@
 
 use std::path::PathBuf;
 
+/// Legacy credential-store service name used by the 1.0.0-beta.1 pre-release.
+const LEGACY_BETA_CREDENTIAL: &str = "com.dollyscope.app.trial";
+
 #[derive(Debug, Clone)]
 pub struct Paths {
-    /// Settings, license and trial state.
+    /// Settings (`settings.json`).
     pub config: PathBuf,
-    /// Downloaded models and caches.
+    /// Downloaded models and optional codecs.
     pub data: PathBuf,
     /// Default library location.
     pub default_library: PathBuf,
-    /// Tests and headless runs: never touch the OS credential store or start GPU threads.
+    /// Isolated directory (tests, headless CLI, or DOLLYSCOPE_HOME): never touch the OS credential store.
     pub sandbox: bool,
+    /// Unit test harness only: skip background GPU preview and live capture device enumeration.
+    pub headless: bool,
 }
 
 impl Paths {
     pub fn system() -> Self {
-        // Tests and headless runs can redirect everything with DOLLYSCOPE_HOME.
+        // Isolated profiles, tests, and headless runs can redirect everything with DOLLYSCOPE_HOME.
         if let Some(home) = std::env::var_os("DOLLYSCOPE_HOME") {
             let home = PathBuf::from(home);
-            return Self { config: home.join("config"), data: home.join("data"), default_library: home.join("Library"), sandbox: true };
+            return Self { config: home.join("config"), data: home.join("data"), default_library: home.join("Library"), sandbox: true, headless: false };
         }
         let config = dirs::config_dir().unwrap_or_else(std::env::temp_dir).join("Dollyscope");
         let data = dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("Dollyscope");
         let videos = dirs::video_dir().or_else(dirs::home_dir).unwrap_or_else(std::env::temp_dir);
-        Self { config, data, default_library: videos.join("Dollyscope"), sandbox: false }
+        Self { config, data, default_library: videos.join("Dollyscope"), sandbox: false, headless: false }
     }
 
     pub fn under(root: &std::path::Path) -> Self {
-        Self { config: root.join("config"), data: root.join("data"), default_library: root.join("Library"), sandbox: true }
+        Self { config: root.join("config"), data: root.join("data"), default_library: root.join("Library"), sandbox: true, headless: true }
     }
 
     pub fn settings_file(&self) -> PathBuf {
         self.config.join("settings.json")
-    }
-
-    pub fn license_file(&self) -> PathBuf {
-        self.config.join("license.json")
-    }
-
-    pub fn trial_file(&self) -> PathBuf {
-        self.config.join("trial.json")
     }
 
     pub fn models(&self) -> PathBuf {
@@ -54,5 +51,15 @@ impl Paths {
 
     pub fn library(&self, settings: &model::AppSettings) -> PathBuf {
         if settings.library.is_empty() { self.default_library.clone() } else { PathBuf::from(&settings.library) }
+    }
+
+    /// Quietly removes leftover beta state from earlier pre-release installs so upgrades open
+    /// straight into the full free app.
+    pub fn cleanup_legacy_beta_state(&self) {
+        let _ = std::fs::remove_file(self.config.join("trial.json"));
+        let _ = std::fs::remove_file(self.config.join("license.json"));
+        if !self.sandbox && rune::tooling::headless_run().is_none() {
+            let _ = rune::credentials::Credentials::system().delete(LEGACY_BETA_CREDENTIAL);
+        }
     }
 }

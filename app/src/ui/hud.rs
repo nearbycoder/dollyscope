@@ -50,27 +50,86 @@ fn hud_button(key: &'static str, i: &'static rune::Icon, label: &'static str, ti
         .role("button")
         .label(label)
         .help(label)
+        .focusable(true)
+        .focus_ring(2.0, 2.0, brand(true).amber)
         .size(30.0, 30.0)
         .center()
         .radius(15.0)
-        .hover_fill(Color::WHITE.alpha(0.12))
-        .press_fill(Color::WHITE.alpha(0.2))
+        .hover_fill(Color::WHITE.alpha(0.14))
+        .press_fill(Color::WHITE.alpha(0.22))
+        .cursor(rune::Cursor::Pointer)
+        .press_on_return()
         .on_press_tx(on)
-        .child(icon(i, 16.0).color(tint))
+        .child(icon(i, 15.0).color(tint))
+}
+
+/// Static visual render of the HUD pill (used by headless scene inspection and docs alongside the
+/// live overlay window).
+pub fn preview_pill(mode: HudMode, shortcut: &str) -> El {
+    let b = brand(true);
+    let pill = row()
+        .key("hud-pill")
+        .h(46.0)
+        .px(12.0)
+        .gap(8.0)
+        .items_center()
+        .radius(23.0)
+        .fill(Color::from_oklab([0.16, 0.0, 0.0, 0.95]))
+        .border(1.0, Color::WHITE.alpha(0.14))
+        .shadow(10.0, 32.0, Color::BLACK.alpha(0.45));
+    let btn = |i: &'static rune::Icon, tint: Color, fill: Color| el().size(30.0, 30.0).center().radius(15.0).fill(fill).child(icon(i, 15.0).color(tint));
+    match mode {
+        HudMode::Hidden => el(),
+        HudMode::Countdown(n) => pill
+            .child(el().size(10.0, 10.0).radius(5.0).fill(b.amber))
+            .child(txt(format!("Recording in {n}"), 14.0, 650.0, Color::WHITE))
+            .child(btn(&icons::CLOSE, Color::WHITE.alpha(0.85), Color::TRANSPARENT)),
+        HudMode::Recording { elapsed, paused, level } => {
+            let m = (elapsed / 60.0).floor() as u64;
+            let sec = elapsed as u64 % 60;
+            let dot = el()
+                .size(14.0, 14.0)
+                .radius(7.0)
+                .center()
+                .fill(if paused { b.muted.alpha(0.2) } else { b.tally.alpha(0.26) })
+                .child(el().size(8.0, 8.0).radius(4.0).fill(if paused { b.muted } else { b.tally }));
+            let meter = el()
+                .w(32.0)
+                .h(4.0)
+                .radius(2.0)
+                .fill(Color::WHITE.alpha(0.16))
+                .child(el().h_full().w((32.0 * level.clamp(0.0, 1.0)).max(2.0)).radius(2.0).fill(b.good));
+            pill.child(dot)
+                .child(txt(format!("{m}:{sec:02}"), 14.0, 650.0, Color::WHITE))
+                .child(meter)
+                .child(el().w(1.0).h(20.0).fill(Color::WHITE.alpha(0.14)))
+                .child(btn(if paused { &icons::PLAY } else { &icons::PAUSE }, Color::WHITE, Color::TRANSPARENT))
+                .child(btn(&icons::STOP, Color::WHITE, b.tally))
+                .child(btn(&icons::RESTART, Color::WHITE.alpha(0.8), Color::TRANSPARENT))
+                .child(btn(&icons::TRASH, Color::WHITE.alpha(0.8), Color::TRANSPARENT))
+                .child(row().h(20.0).px(6.0).items_center().radius(5.0).fill(Color::WHITE.alpha(0.08)).child(txt(
+                    shortcut,
+                    11.0,
+                    600.0,
+                    Color::WHITE.alpha(0.65),
+                )))
+        }
+        HudMode::Saving => pill.child(txt("Saving…", 14.0, 600.0, Color::WHITE)),
+    }
 }
 
 pub fn view(h: &Hud, _cx: &mut Cx<Hud>) -> El {
     let b = brand(true);
     let pill = row()
         .key("hud-pill")
-        .h(44.0)
-        .px(10.0)
-        .gap(6.0)
+        .h(46.0)
+        .px(12.0)
+        .gap(8.0)
         .items_center()
-        .radius(22.0)
-        .fill(Color::from_oklab([0.17, 0.0, 0.0, 0.94]))
-        .border(1.0, Color::WHITE.alpha(0.12))
-        .shadow(8.0, 26.0, Color::BLACK.alpha(0.4));
+        .radius(23.0)
+        .fill(Color::from_oklab([0.16, 0.0, 0.0, 0.95]))
+        .border(1.0, Color::WHITE.alpha(0.14))
+        .shadow(10.0, 32.0, Color::BLACK.alpha(0.45));
     let content = match h.mode {
         HudMode::Hidden => return el(),
         HudMode::Countdown(n) => pill
@@ -80,17 +139,25 @@ pub fn view(h: &Hud, _cx: &mut Cx<Hud>) -> El {
         HudMode::Recording { elapsed, paused, level } => {
             let m = (elapsed / 60.0).floor() as u64;
             let sec = elapsed as u64 % 60;
-            let dot = el().size(10.0, 10.0).radius(5.0).fill(if paused { b.muted } else { b.tally });
+            let dot = el()
+                .size(14.0, 14.0)
+                .radius(7.0)
+                .center()
+                .fill(if paused { b.muted.alpha(0.2) } else { b.tally.alpha(0.26) })
+                .child(el().size(8.0, 8.0).radius(4.0).fill(if paused { b.muted } else { b.tally }));
             let meter = el()
-                .w(28.0)
+                .w(32.0)
                 .h(4.0)
                 .radius(2.0)
-                .fill(Color::WHITE.alpha(0.15))
-                .child(el().h_full().w((28.0 * level.clamp(0.0, 1.0)).max(2.0)).radius(2.0).fill(b.good));
+                .fill(Color::WHITE.alpha(0.16))
+                .child(el().h_full().w((32.0 * level.clamp(0.0, 1.0)).max(2.0)).radius(2.0).fill(b.good));
+            let stop_btn = hud_button("hud-stop", &icons::STOP, "Stop and edit", Color::WHITE, |h, _| app_do(h, recording::stop))
+                .fill(b.tally)
+                .hover_fill(b.tally.alpha(0.88));
             pill.child(dot)
                 .child(txt(format!("{m}:{sec:02}"), 14.0, 650.0, Color::WHITE).key("hud-elapsed"))
                 .child(meter)
-                .child(el().w(1.0).h(20.0).fill(Color::WHITE.alpha(0.15)))
+                .child(el().w(1.0).h(20.0).fill(Color::WHITE.alpha(0.14)))
                 .child(hud_button(
                     "hud-pause",
                     if paused { &icons::PLAY } else { &icons::PAUSE },
@@ -98,12 +165,17 @@ pub fn view(h: &Hud, _cx: &mut Cx<Hud>) -> El {
                     Color::WHITE,
                     |h, _| app_do(h, |s, _| recording::pause_resume(s)),
                 ))
-                .child(hud_button("hud-stop", &icons::STOP, "Stop and edit", b.tally, |h, _| app_do(h, recording::stop)))
+                .child(stop_btn)
                 .child(hud_button("hud-restart", &icons::RESTART, "Restart", Color::WHITE.alpha(0.8), |h, _| {
                     app_do(h, |s, tx| recording::discard(s, true, tx))
                 }))
                 .child(hud_button("hud-discard", &icons::TRASH, "Discard", Color::WHITE.alpha(0.8), |h, _| app_do(h, |s, tx| recording::discard(s, false, tx))))
-                .child(txt(h.shortcut.clone(), 11.0, 500.0, Color::WHITE.alpha(0.45)))
+                .child(row().h(20.0).px(6.0).items_center().radius(5.0).fill(Color::WHITE.alpha(0.08)).child(txt(
+                    h.shortcut.clone(),
+                    11.0,
+                    600.0,
+                    Color::WHITE.alpha(0.65),
+                )))
         }
         HudMode::Saving => {
             pill.child(rune_kit::Spinner::new().size(14.0).color(Color::WHITE).build(&crate::theme::kit(true))).child(txt("Saving…", 14.0, 600.0, Color::WHITE))

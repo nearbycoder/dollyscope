@@ -27,27 +27,57 @@ fn wait_for(h: &AppHandle<Ui>, what: &str, secs: u64, check: fn(&Ui) -> bool) ->
 pub fn start(h: AppHandle<Ui>, spec: String) {
     let mut secs = 5u64;
     let mut export: Option<std::path::PathBuf> = None;
+    let mut window: Option<String> = None;
     for part in spec.split(',') {
         match part.split_once('=') {
             Some(("record", v)) => secs = v.parse().unwrap_or(5),
             Some(("export", v)) => export = Some(v.into()),
+            Some(("window", v)) => window = Some(v.to_string()),
             _ => {}
         }
     }
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(2));
-        eprintln!("autopilot: recording the screen for {secs}s");
-        h.update(|s, tx| {
-            s.settings.onboarding_done = true;
-            s.screen = crate::state::Screen::Home;
-            let r = &mut s.settings.recording;
-            r.target = model::CaptureTarget::Display;
-            r.countdown = 0;
-            r.record_mic = false;
-            r.record_camera = false;
-            r.record_system_audio = true;
-            crate::recording::begin(s, tx);
-        });
+        if let Some(ref needle) = window {
+            let needle_l = needle.to_lowercase();
+            let _ = wait_for(&h, "target window to appear", 15, |s| !s.windows.is_empty());
+            eprintln!("autopilot: recording window matching {needle:?} for {secs}s");
+            h.update(move |s, tx| {
+                s.settings.onboarding_done = true;
+                s.screen = crate::state::Screen::Home;
+                if let Some(idx) = s.windows.iter().position(|w| w.title.to_lowercase().contains(&needle_l) || w.app.to_lowercase().contains(&needle_l)) {
+                    let w = s.windows.remove(idx);
+                    eprintln!("autopilot: matched window {} — {} ({}×{})", w.app, w.title, w.width, w.height);
+                    s.windows.insert(0, w);
+                } else {
+                    eprintln!(
+                        "autopilot: warning: no window matched {needle_l:?}; available: {:?}",
+                        s.windows.iter().map(|w| (&w.app, &w.title)).collect::<Vec<_>>()
+                    );
+                }
+                let r = &mut s.settings.recording;
+                r.target = model::CaptureTarget::Window;
+                r.countdown = 0;
+                r.record_mic = false;
+                r.record_camera = false;
+                r.record_system_audio = false;
+                r.record_all_keys = true;
+                crate::recording::begin(s, tx);
+            });
+        } else {
+            eprintln!("autopilot: recording the screen for {secs}s");
+            h.update(|s, tx| {
+                s.settings.onboarding_done = true;
+                s.screen = crate::state::Screen::Home;
+                let r = &mut s.settings.recording;
+                r.target = model::CaptureTarget::Display;
+                r.countdown = 0;
+                r.record_mic = false;
+                r.record_camera = false;
+                r.record_system_audio = true;
+                crate::recording::begin(s, tx);
+            });
+        }
         if !wait_for(&h, "the recorder to start", 20, |s| s.recording.as_ref().is_some_and(|r| r.recorder.lock().is_some())) {
             h.quit();
             return;
@@ -64,7 +94,7 @@ pub fn start(h: AppHandle<Ui>, spec: String) {
             return;
         }
         h.update(|s, _| {
-            if let Some(ed) = &s.editor {
+            if let Some(ed) = &mut s.editor {
                 eprintln!(
                     "autopilot: editor opened {} ({}×{}, {:.2}s, {} zoom segments, {} clicks, {} cursor samples, system audio: {})",
                     ed.op.dir.path().display(),
@@ -78,9 +108,20 @@ pub fn start(h: AppHandle<Ui>, spec: String) {
                 );
             }
         });
-        std::thread::sleep(Duration::from_secs(2));
+        std::thread::sleep(Duration::from_secs(1));
         if let Some(path) = export {
+            let is_gif = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("gif"));
             h.update(move |s, _| {
+                if is_gif {
+                    s.export.preset = crate::state::ExportPreset::Gif;
+                    if let Some(ed) = s.editor.as_mut() {
+                        ed.op.project.export.gif_width = 860;
+                        ed.op.project.export.gif_fps = 12;
+                        ed.op.project.keystrokes.show = true;
+                        ed.op.project.background = model::Background::Preset { id: "tungsten".into() };
+                        ed.comp = ed.op.composition();
+                    }
+                }
                 s.export.open = true;
                 crate::ui::export::start(s, path);
             });

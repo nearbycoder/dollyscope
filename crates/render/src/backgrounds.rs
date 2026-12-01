@@ -100,6 +100,20 @@ pub const PRESETS: &[Preset] = &[
         swatch: ("#9ad16b", "#1f3a14"),
         blobs: &[b(0.2, 0.8, 0.8, 0.85, "#3f7a2a"), b(0.85, 0.15, 0.6, 0.7, "#9ad16b"), b(0.6, 0.6, 0.4, 0.3, "#2a5a1d")],
     },
+    Preset {
+        id: "cobalt",
+        name: "Cobalt",
+        base: "#080f24",
+        swatch: ("#4f8cff", "#0b1942"),
+        blobs: &[b(0.18, 0.2, 0.75, 0.85, "#2352c9"), b(0.82, 0.8, 0.75, 0.8, "#4f8cff"), b(0.55, 0.45, 0.45, 0.35, "#172d6e")],
+    },
+    Preset {
+        id: "noir",
+        name: "Noir",
+        base: "#08080a",
+        swatch: ("#343640", "#08080a"),
+        blobs: &[b(0.5, 0.05, 0.85, 0.55, "#2f313b"), b(0.85, 0.9, 0.65, 0.35, "#3a2b1c")],
+    },
 ];
 
 pub fn preset(id: &str) -> &'static Preset {

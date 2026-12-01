@@ -85,7 +85,7 @@ fn exports_mp4_and_gif_with_edits() {
     let (w, h) = comp.canvas.output_size(720);
     let out = tmp.path().join("out.mp4");
     let progress = ExportProgress::default();
-    let job = ExportJob { format: ExportFormat::Mp4(Codec::H264), path: out.clone(), width: w, height: h, fps: 30.0, quality: 0.7, watermark: true };
+    let job = ExportJob { format: ExportFormat::Mp4(Codec::H264), path: out.clone(), width: w, height: h, fps: 30.0, quality: 0.7 };
     let r = match export(&op, &comp, &job, &progress) {
         Ok(r) => r,
         Err(pipeline::PipelineError::Gpu(e)) => {
@@ -120,7 +120,7 @@ fn exports_mp4_and_gif_with_edits() {
 
     let gif = tmp.path().join("out.gif");
     let (gw, gh) = comp.canvas.output_size_for_width(480);
-    let job = ExportJob { format: ExportFormat::Gif, path: gif.clone(), width: gw, height: gh, fps: 12.0, quality: 0.7, watermark: false };
+    let job = ExportJob { format: ExportFormat::Gif, path: gif.clone(), width: gw, height: gh, fps: 12.0, quality: 0.7 };
     let r = export(&op, &comp, &job, &ExportProgress::default()).unwrap();
     assert_eq!(r.frames, 36);
     assert!(std::fs::metadata(&gif).unwrap().len() > 1000);
@@ -128,15 +128,7 @@ fn exports_mp4_and_gif_with_edits() {
     // Cancelling removes the partial file.
     let progress = Arc::new(ExportProgress::default());
     progress.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-    let job = ExportJob {
-        format: ExportFormat::Mp4(Codec::H264),
-        path: tmp.path().join("cancel.mp4"),
-        width: w,
-        height: h,
-        fps: 30.0,
-        quality: 0.5,
-        watermark: false,
-    };
+    let job = ExportJob { format: ExportFormat::Mp4(Codec::H264), path: tmp.path().join("cancel.mp4"), width: w, height: h, fps: 30.0, quality: 0.5 };
     assert!(matches!(export(&op, &comp, &job, &progress), Err(pipeline::PipelineError::Cancelled)));
     assert!(!tmp.path().join("cancel.mp4").exists());
     assert!(std::fs::read_dir(tmp.path()).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().ends_with(".partial")));
@@ -153,7 +145,7 @@ fn exports_a_motion_jpeg_recording() {
     let comp = op.composition();
     let gif = tmp.path().join("out.gif");
     let (gw, gh) = comp.canvas.output_size_for_width(320);
-    let job = ExportJob { format: ExportFormat::Gif, path: gif.clone(), width: gw, height: gh, fps: 10.0, quality: 0.7, watermark: false };
+    let job = ExportJob { format: ExportFormat::Gif, path: gif.clone(), width: gw, height: gh, fps: 10.0, quality: 0.7 };
     match export(&op, &comp, &job, &ExportProgress::default()) {
         Ok(r) => assert_eq!(r.frames, 30),
         Err(pipeline::PipelineError::Gpu(e)) => {
@@ -168,7 +160,7 @@ fn exports_a_motion_jpeg_recording() {
     }
     let (w, h) = comp.canvas.output_size(720);
     let out = tmp.path().join("out.mp4");
-    let job = ExportJob { format: ExportFormat::Mp4(Codec::H264), path: out.clone(), width: w, height: h, fps: 30.0, quality: 0.7, watermark: false };
+    let job = ExportJob { format: ExportFormat::Mp4(Codec::H264), path: out.clone(), width: w, height: h, fps: 30.0, quality: 0.7 };
     let r = export(&op, &comp, &job, &ExportProgress::default()).unwrap();
     assert_eq!(r.frames, 90);
     let mut dec = VideoDecoder::open(&out).unwrap();

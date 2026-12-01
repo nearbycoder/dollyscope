@@ -1,0 +1,25 @@
+[package]
+name = "dollyscope-updates"
+description = "Signed update manifests (Ed25519) and semantic version ordering."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "updates"
+
+[dependencies]
+ed25519-dalek.workspace = true
+base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+base64.workspace = true
+
+[lints]
+workspace = true

@@ -6,7 +6,7 @@ use model::{
     Aspect, Background, CameraShape, CaptionSegment, Click, CursorSample, InputLog, KeyPress, Mods, Project, RecordingMeta, Rgba, SourceKind, VideoTrackMeta,
     ZoomFocus, ZoomOrigin, ZoomSegment,
 };
-use render::{Nv12, RenderOptions, Renderer, Sources};
+use render::{Nv12, Renderer, Sources};
 
 const SW: u32 = 1920;
 const SH: u32 = 1080;
@@ -124,7 +124,7 @@ fn renders_the_core_looks() {
     let screen = Nv12 { width: SW, height: SH, y: &sy, uv: &suv };
     let cam = Nv12 { width: 640, height: 480, y: &cy, uv: &cuv };
 
-    // 1. Default look at zoom 1, with cursor, chip, caption, webcam and watermark.
+    // 1. Default look at zoom 1, with cursor, chip, caption and webcam.
     let mut p = Project::default();
     p.zoom.auto = false;
     p.keystrokes.show = true;
@@ -135,7 +135,7 @@ fn renders_the_core_looks() {
     r.prepare_cursors(&comp, None);
     let f = comp.frame(4.25);
     let (w, h) = comp.canvas.output_size(1080);
-    r.render(&comp, &f, Sources { screen: Some(screen), webcam: Some(cam) }, (w, h), RenderOptions { watermark: true });
+    r.render(&comp, &f, Sources { screen: Some(screen), webcam: Some(cam) }, (w, h));
     let img = r.read_rgba();
     save("default", w, h, &img);
     let corner = px(&img, w, 4, 4);
@@ -158,7 +158,7 @@ fn renders_the_core_looks() {
     let comp = Composition::new(&pz, &meta(false), input());
     let f = comp.frame(5.0);
     assert!(f.view.zoom > 1.9);
-    r.render(&comp, &f, Sources { screen: Some(screen), webcam: None }, (w, h), RenderOptions::default());
+    r.render(&comp, &f, Sources { screen: Some(screen), webcam: None }, (w, h));
     let img = r.read_rgba();
     save("zoomed", w, h, &img);
     let edge = px(&img, w, 2, h / 2);
@@ -171,7 +171,7 @@ fn renders_the_core_looks() {
     let comp = Composition::new(&pv, &meta(false), input());
     let (vw, vh) = comp.canvas.output_size(1080);
     assert_eq!((vw, vh), (1080, 1920));
-    r.render(&comp, &comp.frame(2.0), Sources { screen: Some(screen), webcam: None }, (vw, vh), RenderOptions::default());
+    r.render(&comp, &comp.frame(2.0), Sources { screen: Some(screen), webcam: None }, (vw, vh));
     let img = r.read_rgba();
     save("vertical-gradient", vw, vh, &img);
     let top = px(&img, vw, 10, 10);
@@ -182,13 +182,13 @@ fn renders_the_core_looks() {
     let mut pb = p.clone();
     pb.background = Background::Blur { amount: 0.7 };
     let comp = Composition::new(&pb, &meta(false), input());
-    r.render(&comp, &comp.frame(2.0), Sources { screen: Some(screen), webcam: None }, (w, h), RenderOptions::default());
+    r.render(&comp, &comp.frame(2.0), Sources { screen: Some(screen), webcam: None }, (w, h));
     let img = r.read_rgba();
     save("blur", w, h, &img);
 
     // 5. NV12 export path round-trips colours.
     let comp = Composition::new(&p, &meta(false), input());
-    r.render(&comp, &comp.frame(2.0), Sources { screen: Some(screen), webcam: None }, (w, h), RenderOptions::default());
+    r.render(&comp, &comp.frame(2.0), Sources { screen: Some(screen), webcam: None }, (w, h));
     let rgba = r.read_rgba();
     let (y, uv) = r.read_nv12();
     assert_eq!(y.len(), (w * h) as usize);

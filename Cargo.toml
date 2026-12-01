@@ -7,16 +7,16 @@ members = [
     "crates/render",
     "crates/media",
     "crates/capture",
-    "crates/licensing",
+    "crates/updates",
     "crates/captions",
     "crates/pipeline",
 ]
 default-members = ["app"]
 
 [workspace.package]
-version = "1.0.0-beta.1"
+version = "1.0.0"
 edition = "2024"
-license = "LicenseRef-Proprietary"
+license = "MIT"
 publish = false
 rust-version = "1.99"
 
@@ -38,7 +38,7 @@ effects = { path = "crates/effects", package = "dollyscope-effects" }
 render = { path = "crates/render", package = "dollyscope-render" }
 media = { path = "crates/media", package = "dollyscope-media" }
 capture = { path = "crates/capture", package = "dollyscope-capture" }
-licensing = { path = "crates/licensing", package = "dollyscope-licensing" }
+updates = { path = "crates/updates", package = "dollyscope-updates" }
 captions = { path = "crates/captions", package = "dollyscope-captions" }
 pipeline = { path = "crates/pipeline", package = "dollyscope-pipeline" }
 

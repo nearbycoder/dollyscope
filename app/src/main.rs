@@ -7,7 +7,6 @@ mod captioning;
 mod codecs;
 mod desktop_integration;
 mod fixtures;
-mod license_store;
 mod paths;
 mod recording;
 mod state;
@@ -57,7 +56,6 @@ fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     if let Some(min) = s.toasts.iter().map(|t| t.until).reduce(f64::min) {
         tx.wake_after(std::time::Duration::from_secs_f64((min - clock).max(0.05)));
     }
-    let watermark = s.watermark();
     if let Some(ed) = s.editor.as_mut() {
         if let Some(pb) = &ed.playback {
             ed.playhead = pb.now();
@@ -67,7 +65,7 @@ fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
             tx.wake_after(std::time::Duration::from_millis(16));
             changed = true;
         }
-        ed.request_preview(watermark);
+        ed.request_preview();
         if ed.dirty_since.is_some() {
             ed.save_if_idle();
             tx.wake_after(std::time::Duration::from_millis(400));
@@ -102,36 +100,11 @@ fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.screen == Screen::Editor && ui::editor::on_key(s, ev, tx) {
         return true;
     }
-    if matches!(ev.key, rune::Key::Escape) {
-        if s.license_dialog {
-            s.license_dialog = false;
-            return true;
-        }
-        if s.screen == Screen::Settings {
-            s.screen = if s.editor.is_some() { Screen::Editor } else { Screen::Home };
-            return true;
-        }
+    if matches!(ev.key, rune::Key::Escape) && s.screen == Screen::Settings {
+        s.screen = if s.editor.is_some() { Screen::Editor } else { Screen::Home };
+        return true;
     }
     false
-}
-
-/// `dollyscope://activate?key=…` from the purchase success page (or an email).
-pub fn on_open_url(s: &mut Ui, url: &str, tx: &mut Tx) {
-    let Some(rest) = url.strip_prefix("dollyscope://") else { return };
-    if rest.starts_with("activate") {
-        let key = rest.split_once("key=").map(|(_, k)| k.split('&').next().unwrap_or(k)).unwrap_or("");
-        let key = licensing::key::normalize(&format!("dollyscope://activate?key={key}"));
-        s.screen = Screen::Settings;
-        s.settings_tab = SettingsTab::License;
-        ui::activate_key(s, &key, tx);
-        if s.license_error.is_some() {
-            s.license_field = rune::TextEdit::new(&key);
-            s.license_dialog = true;
-        }
-        if let Some(h) = &s.handle {
-            h.open();
-        }
-    }
 }
 
 /// A `.dollyscope` project opened from the file manager (or dropped on the Dock icon) opens in the
@@ -193,12 +166,12 @@ fn menu_items() -> Vec<MenuItem<Ui>> {
         })
         .id("about"),
         MenuItem::new("Settings…", |s: &mut Ui, _| s.screen = Screen::Settings).id("settings").key_equivalent("cmd+,".parse().expect("chord")),
-        MenuItem::new("Check for Updates…", |s: &mut Ui, _| crate::updater::check(s, true)).id("check-updates"),
-        MenuItem::new("Enter License Key…", |s: &mut Ui, _| {
-            s.license_dialog = true;
-            s.license_error = None;
+        MenuItem::new("Check for Updates…", |s: &mut Ui, _| {
+            s.screen = Screen::Settings;
+            s.settings_tab = SettingsTab::About;
+            crate::updater::check(s, true);
         })
-        .id("enter-license"),
+        .id("check-updates"),
         MenuItem::new("New Recording", |s: &mut Ui, tx| recording::begin(s, tx))
             .id("new-recording")
             .menu("File")
@@ -223,28 +196,62 @@ pub const SCENES: &[(&str, fn(&mut Ui))] = &[
         s.screen = Screen::Onboarding;
         s.onboarding_step = 1;
     }),
-    ("onboarding-trial", |s| {
+    ("onboarding-ready", |s| {
         s.screen = Screen::Onboarding;
         s.onboarding_step = 2;
     }),
     ("home", |s| s.screen = Screen::Home),
-    ("trial-expired", |s| {
+    ("home-library", |s| {
+        s.refresh_library();
+        if s.library.is_empty() {
+            let _ = fixtures::sample_project(&s.library_dir());
+            s.refresh_library();
+        }
         s.screen = Screen::Home;
-        s.ent = licensing::Entitlement::TrialExpired;
     }),
-    ("settings-license", |s| {
+    ("settings-general", |s| {
         s.screen = Screen::Settings;
-        s.settings_tab = SettingsTab::License;
+        s.settings_tab = SettingsTab::General;
     }),
-    ("license-dialog", |s| {
+    ("settings-recording", |s| {
         s.screen = Screen::Settings;
-        s.settings_tab = SettingsTab::License;
-        s.license_dialog = true;
-        s.license_field = rune::TextEdit::new("DS1.not-a-real-key");
-        s.license_error = Some("This license key isn't valid (its signature doesn't match).".into());
+        s.settings_tab = SettingsTab::Recording;
     }),
-    ("toast", |s| s.toast(ToastKind::Success, "Export finished", "Demo.mp4 is ready.")),
-    ("editor", |s| open_sample(s, 2.4, crate::state::Tab::Background)),
+    ("settings-about", |s| {
+        s.screen = Screen::Settings;
+        s.settings_tab = SettingsTab::About;
+    }),
+    ("settings-update", |s| {
+        s.screen = Screen::Settings;
+        s.settings_tab = SettingsTab::About;
+        s.update = crate::state::UpdateState::Available("1.1.0".into());
+        s.update_info = Some(crate::state::UpdateInfo {
+            version: "1.1.0".into(),
+            notes: "Smoother auto-zoom tracking and faster GPU export.".into(),
+            url: format!("{}download/", crate::ui::SITE_URL),
+            asset: Some(updates::UpdateAsset {
+                name: "Dollyscope-macos-universal.dmg".into(),
+                url: "https://github.com/nearbycoder/dollyscope/releases/latest/download/Dollyscope-macos-universal.dmg".into(),
+                sha256: "00".repeat(32),
+                size: 40 << 20,
+            }),
+            ..Default::default()
+        });
+    }),
+    ("toast", |s| {
+        s.screen = Screen::Home;
+        s.toast(ToastKind::Success, "Export finished", "Demo.mp4 is ready.");
+    }),
+    ("hud-recording", |s| {
+        s.refresh_library();
+        if s.library.is_empty() {
+            let _ = fixtures::sample_project(&s.library_dir());
+            s.refresh_library();
+        }
+        s.screen = Screen::Home;
+        s.hud_preview = Some(ui::hud::HudMode::Recording { elapsed: 42.0, paused: false, level: 0.68 });
+    }),
+    ("editor", |s| open_sample(s, 0.8, crate::state::Tab::Background)),
     ("editor-frame", |s| open_sample(s, 0.5, crate::state::Tab::Frame)),
     ("editor-cursor", |s| open_sample(s, 2.05, crate::state::Tab::Cursor)),
     ("editor-zoom", |s| {
@@ -253,10 +260,31 @@ pub const SCENES: &[(&str, fn(&mut Ui))] = &[
             ed.selected = ed.op.project.zoom.segments.first().map(|z| crate::state::Sel::Zoom(z.id));
         }
     }),
+    ("editor-camera", |s| {
+        open_sample(s, 0.8, crate::state::Tab::Camera);
+        if let Some(ed) = s.editor.as_mut()
+            && let Some(cam) = fixtures::ensure_camera_track(&ed.op.dir)
+        {
+            ed.op.meta.camera = Some(cam);
+            ed.op.project.camera.show = true;
+            ed.op.project.camera.size = 0.24;
+            ed.op.project.camera.position = [0.85, 0.78];
+            ed.comp = ed.op.composition();
+            ed.render_now();
+        }
+    }),
     ("editor-captions", |s| open_sample(s, 3.0, crate::state::Tab::Overlays)),
     ("export", |s| {
-        open_sample(s, 2.4, crate::state::Tab::Background);
+        open_sample(s, 0.8, crate::state::Tab::Background);
         s.export.open = true;
+    }),
+    ("export-progress", |s| {
+        open_sample(s, 0.8, crate::state::Tab::Background);
+        let p = std::sync::Arc::new(pipeline::ExportProgress::default());
+        p.total.store(360, std::sync::atomic::Ordering::Relaxed);
+        p.done.store(224, std::sync::atomic::Ordering::Relaxed);
+        s.export.open = true;
+        s.export.progress = Some(p);
     }),
 ];
 
@@ -264,14 +292,14 @@ pub const SCENES: &[(&str, fn(&mut Ui))] = &[
 fn open_sample(s: &mut Ui, t: f64, tab: crate::state::Tab) {
     let dir = std::env::var_os("DOLLYSCOPE_SCENE_PROJECT").map(|p| model::ProjectDir(p.into())).or_else(|| fixtures::sample_project(&s.library_dir()));
     let Some(dir) = dir else { return };
+    let t = std::env::var("DOLLYSCOPE_SCENE_TIME").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(t);
     s.refresh_library();
     s.open_editor(dir);
-    let wm = s.watermark();
     if let Some(ed) = s.editor.as_mut() {
         ed.playhead = t.min(ed.duration());
         ed.tab = tab;
         ed.preview_px = (1880, 1060);
-        ed.render_now(wm);
+        ed.render_now();
     }
 }
 
@@ -295,13 +323,13 @@ fn self_test(report: Option<std::path::PathBuf>) -> i32 {
     let hevc = media::encode::working_encoders(media::encode::Codec::Hevc);
     let gpu = render::gpu::Gpu::new().map(|g| format!("{} ({:?})", g.info.name, g.info.backend)).unwrap_or_else(|e| format!("none ({e})"));
     let text = format!(
-        "Dollyscope {}\nFFmpeg {}\nH.264 encoders: {:?}\nHEVC encoders: {:?}\nGPU: {}\nlicense keys: {}\n",
+        "Dollyscope {}\nFFmpeg {}\nH.264 encoders: {:?}\nHEVC encoders: {:?}\nGPU: {}\nupdate key: {}\n",
         env!("CARGO_PKG_VERSION"),
         media::ffmpeg_version(),
         h264,
         hevc,
         gpu,
-        if licensing::production_keys() { "production" } else { "test" },
+        if updates::update_public_key().is_some() { "present" } else { "missing" },
     );
     print!("{text}");
     if let Some(path) = report
@@ -312,21 +340,6 @@ fn self_test(report: Option<std::path::PathBuf>) -> i32 {
     0
 }
 
-fn cli_activate(input: &str) -> i32 {
-    let key = licensing::key::normalize(input);
-    let store = license_store::LicenseStore::new(paths::Paths::system());
-    match store.activate(&key) {
-        Ok(lic) => {
-            println!("Activated Dollyscope for {} (license {}).", lic.email, lic.id);
-            0
-        }
-        Err(e) => {
-            eprintln!("Couldn't activate: {e}");
-            1
-        }
-    }
-}
-
 fn main() {
     let _ = env_logger_init();
     // `dollyscope --self-test <report-file>`: load the bundled libraries and report, then exit.
@@ -334,11 +347,6 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("--self-test") {
         std::process::exit(self_test(args.get(2).map(std::path::PathBuf::from)));
-    }
-    // `dollyscope --activate <key or dollyscope://activate link>`: the deep link's code path without
-    // the UI, for scripted installs and the end-to-end purchase test.
-    if args.get(1).map(String::as_str) == Some("--activate") {
-        std::process::exit(cli_activate(args.get(2).map(String::as_str).unwrap_or("")));
     }
     // `dollyscope --check-update [as-version]`: the update check without the UI. Verifies the newest
     // release's signed manifest and says whether it's newer than this (or the given) version.
@@ -366,7 +374,6 @@ fn main() {
         println!("Dollyscope {}", env!("CARGO_PKG_VERSION"));
         return;
     }
-    rune::url_schemes(["dollyscope"]);
     if !rune::single_instance(APP_ID) {
         return;
     }
@@ -379,8 +386,8 @@ fn main() {
     rune::run_windows(|displays| {
         let mut app = App::new(spec())
             .app_id(APP_ID)
+            .titlebar(rune::Titlebar::new(52.0))
             .keep_running()
-            .on_open_url(on_open_url)
             .on_open_files(on_open_files)
             .global_shortcut("mod+shift+2", |s: &mut Ui, tx: &mut Tx| recording::toggle(s, tx));
         for item in menu_items() {

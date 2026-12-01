@@ -61,8 +61,10 @@ pub fn view(s: &Ui, ed: &Editor, k: &Kit, b: &Brand, layer: &mut Vec<El>) -> El 
             .grow(1.0)
             .min_w(0.0)
             .h_full()
-            .child(row().h(44.0).px(16.0).items_center().child(txt(ed.tab.label(), 14.0, 700.0, b.ink)))
-            .child(el().w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec::default()).child(panel.w_full().px(16.0).pb(20.0).gap(16.0))),
+            .child(row().h(46.0).px(16.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], b.line).child(txt(ed.tab.label(), 14.0, 700.0, b.ink)))
+            .child(
+                k.scroll_bar(el().w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec::default()).child(panel.w_full().px(16.0).pt(14.0).pb(20.0).gap(16.0))),
+            ),
     )
 }
 
@@ -83,6 +85,8 @@ fn swatch_preset(b: &Brand, p: &'static render::backgrounds::Preset, selected: b
         .help(p.name)
         .checked(selected)
         .focusable(true)
+        .focus_ring(2.0, 2.0, b.amber)
+        .press_on_return()
         .w_full()
         .aspect_ratio(16.0 / 10.0)
         .radius(8.0)
@@ -118,6 +122,8 @@ fn background(ed: &Editor, k: &Kit, b: &Brand) -> El {
                 .help(*name)
                 .checked(sel)
                 .focusable(true)
+                .focus_ring(2.0, 2.0, b.amber)
+                .press_on_return()
                 .w_full()
                 .aspect_ratio(16.0 / 10.0)
                 .radius(8.0)
@@ -138,6 +144,8 @@ fn background(ed: &Editor, k: &Kit, b: &Brand) -> El {
                 .label(format!("Solid {hex}"))
                 .checked(sel)
                 .focusable(true)
+                .focus_ring(2.0, 2.0, b.amber)
+                .press_on_return()
                 .size(26.0, 26.0)
                 .radius(13.0)
                 .fill(crate::theme::hex(hex).unwrap())
@@ -269,19 +277,18 @@ fn zoom(ed: &Editor, k: &Kit, b: &Brand) -> El {
         .child(segmented_row(k, b, "zoom-speed", "Camera speed", &["Slow", "Medium", "Fast"], speed_idx, |s, i| {
             edit(s, "zoom-speed", |p| p.zoom.speed = [ZoomSpeed::Slow, ZoomSpeed::Medium, ZoomSpeed::Fast][i])
         }))
-        .child(row().gap(8.0).child(button(b, "zoom-add", "Add zoom", Some(&icons::PLUS), false, |s, _| crate::ui::editor::add_zoom(s))).child(button(
-            b,
-            "zoom-reset",
-            "Re-detect",
-            Some(&icons::SPARKLE),
-            false,
-            |s, _| {
-                if let Some(ed) = s.editor.as_mut() {
-                    let (input, w, h, d) = (ed.op.input.clone(), ed.op.meta.screen.width, ed.op.meta.screen.height, ed.op.meta.duration);
-                    ed.edit("zoom-reset", |p| effects::regenerate_auto(&mut p.zoom, &input, w, h, d));
-                }
-            },
-        )));
+        .child(
+            el().w_full()
+                .equal_columns(2)
+                .gap(8.0)
+                .child(button(b, "zoom-add", "Add zoom", Some(&icons::PLUS), false, |s, _| crate::ui::editor::add_zoom(s)))
+                .child(button(b, "zoom-reset", "Re-detect", Some(&icons::SPARKLE), false, |s, _| {
+                    if let Some(ed) = s.editor.as_mut() {
+                        let (input, w, h, d) = (ed.op.input.clone(), ed.op.meta.screen.width, ed.op.meta.screen.height, ed.op.meta.duration);
+                        ed.edit("zoom-reset", |p| effects::regenerate_auto(&mut p.zoom, &input, w, h, d));
+                    }
+                })),
+        );
     if let Some(Sel::Zoom(id)) = ed.selected
         && let Some(seg) = z.segments.iter().find(|s| s.id == id)
     {
@@ -320,9 +327,9 @@ fn camera(ed: &Editor, k: &Kit, b: &Brand) -> El {
             .child(txt("This recording has no camera track. Turn on the camera before recording to add a webcam bubble.", 12.5, 400.0, b.muted).wrap());
     }
     let corners: [(&str, [f32; 2]); 4] = [("Top left", [0.14, 0.2]), ("Top right", [0.86, 0.2]), ("Bottom left", [0.14, 0.8]), ("Bottom right", [0.86, 0.8])];
-    let mut corner_row = row().w_full().gap(6.0);
+    let mut corner_grid = el().w_full().equal_columns(2).gap(6.0);
     for (name, pos) in corners {
-        corner_row = corner_row.child(button(b, &format!("cam-{}", name.to_lowercase().replace(' ', "-")), name, None, false, move |s, _| {
+        corner_grid = corner_grid.child(button(b, &format!("cam-{}", name.to_lowercase().replace(' ', "-")), name, None, false, move |s, _| {
             edit(s, "cam-pos", |p| p.camera.position = pos)
         }));
     }
@@ -337,7 +344,7 @@ fn camera(ed: &Editor, k: &Kit, b: &Brand) -> El {
         }))
         .child(section(b, "Position"))
         .child(txt("Drag the bubble in the preview, or snap it to a corner.", 12.0, 400.0, b.muted).wrap())
-        .child(corner_row.flex_wrap())
+        .child(corner_grid)
         .child(switch_row(k, b, "cam-mirror", "Mirror", None, cam.mirror, |s| edit(s, "cam-mirror", |p| p.camera.mirror = !p.camera.mirror)))
 }
 

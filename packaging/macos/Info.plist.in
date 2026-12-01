@@ -18,17 +18,10 @@
   <key>NSHighResolutionCapable</key><true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
-  <key>NSHumanReadableCopyright</key><string>© Dollyscope. All rights reserved.</string>
+  <key>NSHumanReadableCopyright</key><string>© 2026 nearbycoder and contributors (MIT License)</string>
   <key>NSMicrophoneUsageDescription</key><string>Dollyscope records your microphone when you turn on voice-over for a recording.</string>
   <key>NSCameraUsageDescription</key><string>Dollyscope records your camera when you turn on the webcam bubble for a recording.</string>
   <key>NSScreenCaptureUsageDescription</key><string>Dollyscope records the display, window or area you choose.</string>
-  <key>CFBundleURLTypes</key>
-  <array>
-    <dict>
-      <key>CFBundleURLName</key><string>com.dollyscope.app.activate</string>
-      <key>CFBundleURLSchemes</key><array><string>dollyscope</string></array>
-    </dict>
-  </array>
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>

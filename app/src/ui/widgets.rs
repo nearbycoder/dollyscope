@@ -1,5 +1,7 @@
 //! Small building blocks shared by the screens.
 
+use std::path::Path;
+
 use rune::tok::TextStyle;
 use rune::{Color, El, Icon, Tx, col, el, icon, row, text};
 use rune_kit::{Kit, SegmentedControl, Slider, Switch};
@@ -15,6 +17,16 @@ pub fn txt(s: impl Into<String>, size: f32, weight: f32, color: Color) -> El {
     text(s).font(style(size, weight)).color(color)
 }
 
+/// Replaces the user's home directory prefix with `~` for cleaner display in headers and settings.
+pub fn short_path(path: &Path) -> String {
+    if let Some(home) = dirs::home_dir()
+        && let Ok(rest) = path.strip_prefix(&home)
+    {
+        return if rest.as_os_str().is_empty() { "~".into() } else { format!("~/{}", rest.display()) };
+    }
+    path.display().to_string()
+}
+
 /// A muted uppercase section label.
 pub fn section(b: &Brand, label: &str) -> El {
     txt(label.to_uppercase(), 10.5, 650.0, b.faint)
@@ -22,17 +34,18 @@ pub fn section(b: &Brand, label: &str) -> El {
 
 /// A panel with the brand's surface colour and hairline border.
 pub fn card(b: &Brand) -> El {
-    col().fill(b.panel).border(1.0, b.line).radius(12.0)
+    col().fill(b.panel).border(1.0, b.line).radius(14.0)
 }
 
-/// An icon-only button with an accessible label and a tooltip.
+/// An icon-only button with an accessible label, tooltip and visible focus ring.
 pub fn icon_button(b: &Brand, key: &str, i: &'static Icon, label: &str, active: bool, on: impl Fn(&mut Ui, &mut Tx) + 'static) -> El {
     el().key(key)
         .role("button")
         .label(label)
         .help(label)
         .focusable(true)
-        .size(32.0, 32.0)
+        .focus_ring(2.0, 2.0, b.amber)
+        .size(34.0, 34.0)
         .center()
         .radius(8.0)
         .fill(if active { b.amber.alpha(0.16) } else { Color::TRANSPARENT })
@@ -41,17 +54,18 @@ pub fn icon_button(b: &Brand, key: &str, i: &'static Icon, label: &str, active: 
         .cursor(rune::Cursor::Pointer)
         .press_on_return()
         .on_press_tx(on)
-        .child(icon(i, 18.0).color(if active { b.amber } else { b.muted }))
+        .child(icon(i, 18.0).color(if active { b.amber_text } else { b.muted }))
 }
 
 /// A text button: `primary` uses the amber accent, else a quiet outlined button.
 pub fn button(b: &Brand, key: &str, label: &str, i: Option<&'static Icon>, primary: bool, on: impl Fn(&mut Ui, &mut Tx) + 'static) -> El {
-    let (bg, fg, border) = if primary { (b.amber, b.amber_ink, b.amber) } else { (b.raised, b.ink, b.line) };
+    let (bg, fg, border) = if primary { (b.amber, b.amber_ink, b.amber) } else { (b.raised, b.ink, b.line_strong) };
     let mut r = row()
         .key(key)
         .role("button")
         .label(label)
         .focusable(true)
+        .focus_ring(2.0, 2.0, b.amber)
         .h(34.0)
         .px(14.0)
         .gap(8.0)
@@ -66,7 +80,7 @@ pub fn button(b: &Brand, key: &str, label: &str, i: Option<&'static Icon>, prima
         .press_on_return()
         .on_press_tx(on);
     if let Some(i) = i {
-        r = r.child(icon(i, 16.0).color(fg));
+        r = r.child(icon(i, 15.0).color(fg));
     }
     r.child(txt(label, 13.0, 600.0, fg))
 }
@@ -87,16 +101,21 @@ pub fn button_disabled(b: &Brand, key: &str, label: &str, i: Option<&'static Ico
         .radius(9.0)
         .fill(bg)
         .border(1.0, border)
-        .opacity(0.45);
+        .opacity(0.42);
     if let Some(i) = i {
-        r = r.child(icon(i, 16.0).color(fg));
+        r = r.child(icon(i, 15.0).color(fg));
     }
     r.child(txt(label, 13.0, 600.0, fg))
 }
 
 /// A text link that opens `url` in the browser.
 pub fn link(b: &Brand, key: &str, label: &str, url: &str) -> El {
-    el().key(key).href(url).label(label).focusable(true).cursor(rune::Cursor::Pointer).press_on_return().child(txt(label, 12.0, 600.0, b.amber))
+    el().key(key).href(url).label(label).focusable(true).focus_ring(2.0, 2.0, b.amber).radius(4.0).cursor(rune::Cursor::Pointer).press_on_return().child(txt(
+        label,
+        12.0,
+        600.0,
+        b.amber_text,
+    ))
 }
 
 /// The big red record button.
@@ -106,22 +125,23 @@ pub fn record_button(b: &Brand, key: &str, label: &str, shortcut: &str, on: impl
         .role("button")
         .label(label)
         .focusable(true)
-        .h(48.0)
+        .focus_ring(2.0, 2.0, b.amber)
+        .h(46.0)
         .w_full()
         .gap(10.0)
         .items_center()
         .justify_center()
-        .radius(12.0)
+        .radius(11.0)
         .fill(b.tally)
         .hover_fill(b.tally.alpha(0.9))
         .press_fill(b.tally.alpha(0.8))
-        .shadow(6.0, 24.0, b.tally.alpha(0.35))
+        .shadow(6.0, 22.0, b.tally.alpha(if b.dark { 0.32 } else { 0.24 }))
         .cursor(rune::Cursor::Pointer)
         .press_on_return()
         .on_press_tx(on)
-        .child(el().size(14.0, 14.0).radius(7.0).fill(Color::WHITE))
+        .child(el().size(11.0, 11.0).radius(5.5).fill(Color::WHITE))
         .child(txt(label, 15.0, 700.0, Color::WHITE))
-        .child(txt(shortcut, 12.0, 500.0, Color::WHITE.alpha(0.7)))
+        .child(row().h(20.0).px(6.0).items_center().radius(5.0).fill(Color::BLACK.alpha(0.18)).child(txt(shortcut, 11.0, 600.0, Color::WHITE.alpha(0.9))))
 }
 
 /// A labelled switch row.
@@ -169,7 +189,7 @@ pub fn slider_row_w(
         .key(key)
         .w_full()
         .gap(6.0)
-        .child(row().w_full().justify_between().child(txt(label, 12.5, 500.0, b.ink)).child(txt(value_text.clone(), 12.0, 500.0, b.muted)))
+        .child(row().w_full().justify_between().child(txt(label, 12.5, 500.0, b.ink)).child(txt(value_text.clone(), 12.0, 600.0, b.muted)))
         .child(
             Slider::new(format!("{key}-slider"), value)
                 .range(range)
@@ -200,13 +220,5 @@ pub fn chip(text_s: &str, fg: Color, bg: Color) -> El {
 
 /// A keycap for shortcut hints.
 pub fn keycap(b: &Brand, s: &str) -> El {
-    row().h(20.0).px(6.0).items_center().radius(5.0).fill(b.raised).border(1.0, b.line).child(txt(s, 11.0, 600.0, b.muted))
-}
-
-/// A price (or any short text) with a strike through it.
-pub fn struck(b: &Brand, s: &str) -> El {
-    el().key("regular-price")
-        .label(format!("Regular price {s}"))
-        .child(txt(s, 16.0, 500.0, b.faint))
-        .child(el().pin(Some(-2.0), Some(10.5), Some(-2.0), None).h(1.5).fill(b.faint))
+    row().h(22.0).px(7.0).items_center().radius(6.0).fill(b.raised).border(1.0, b.line_strong).child(txt(s, 11.0, 600.0, b.ink))
 }

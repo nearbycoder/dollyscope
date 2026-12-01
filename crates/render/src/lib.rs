@@ -33,12 +33,6 @@ pub struct Sources<'a> {
     pub webcam: Option<Nv12<'a>>,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
-pub struct RenderOptions {
-    /// Draw the trial watermark.
-    pub watermark: bool,
-}
-
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Inst {
@@ -498,7 +492,7 @@ impl Renderer {
 
     /// Renders one frame at `size` (pixels). Read it back with [`Renderer::read_rgba`] or
     /// [`Renderer::read_nv12`].
-    pub fn render(&mut self, comp: &Composition, frame: &FrameState, src: Sources<'_>, size: (u32, u32), opts: RenderOptions) {
+    pub fn render(&mut self, comp: &Composition, frame: &FrameState, src: Sources<'_>, size: (u32, u32)) {
         let (w, h) = (size.0.max(2), size.1.max(2));
         self.ensure_target(w, h);
         if let Some(s) = src.screen {
@@ -730,22 +724,6 @@ impl Renderer {
             bg.p = [0.3 * px, 0.0, 0.0, 0.0];
             inst.push(bg);
             push_text(&mut inst, &l, bx + pad_x, by + pad_y, [1.0, 1.0, 1.0, 1.0]);
-        }
-
-        // Trial watermark.
-        if opts.watermark {
-            let px = (22.0 * ref_scale).round().max(11.0);
-            let l = self.text.layout(&mut self.atlas, "Made with Dollyscope · Trial", px, 0.0);
-            let (pad_x, pad_y) = (0.7 * px, 0.4 * px);
-            let bw = l.width + 2.0 * pad_x;
-            let bh = l.height + 2.0 * pad_y;
-            let m = 0.022 * h as f32;
-            let (bx, by) = (w as f32 - bw - m, h as f32 - bh - m);
-            let mut bg = Inst::new(KIND_RECT, [bx, by, bw, bh]);
-            bg.color = premul([0.0, 0.0, 0.0, 0.55]);
-            bg.p = [bh * 0.5, 0.0, 0.0, 0.0];
-            inst.push(bg);
-            push_text(&mut inst, &l, bx + pad_x, by + pad_y, [1.0, 1.0, 1.0, 0.92]);
         }
 
         self.flush_atlas();

@@ -36,7 +36,7 @@ VIAddVersionKey "ProductName" "${APP}"
 VIAddVersionKey "FileDescription" "${APP} installer"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
-VIAddVersionKey "LegalCopyright" "© ${APP}"
+VIAddVersionKey "LegalCopyright" "© 2026 nearbycoder and contributors (MIT)"
 
 !define MUI_ICON "..\icons\windows\dollyscope.ico"
 !define MUI_UNICON "..\icons\windows\dollyscope.ico"
@@ -45,7 +45,7 @@ VIAddVersionKey "LegalCopyright" "© ${APP}"
 !define MUI_FINISHPAGE_RUN_TEXT "Open ${APP}"
 
 !insertmacro MUI_PAGE_WELCOME
-!insertmacro MUI_PAGE_LICENSE "${SRCDIR}\licenses\EULA.txt"
+!insertmacro MUI_PAGE_LICENSE "${SRCDIR}\licenses\LICENSE.txt"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -59,16 +59,13 @@ Section "Install"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\dollyscope.exe"
 
-  ; dollyscope:// links (license activation from the purchase page).
-  WriteRegStr HKCU "Software\Classes\dollyscope" "" "URL:${APP}"
-  WriteRegStr HKCU "Software\Classes\dollyscope" "URL Protocol" ""
-  WriteRegStr HKCU "Software\Classes\dollyscope\DefaultIcon" "" "$INSTDIR\dollyscope.exe,0"
-  WriteRegStr HKCU "Software\Classes\dollyscope\shell\open\command" "" '"$INSTDIR\dollyscope.exe" "%1"'
+  ; Clean up any legacy dollyscope:// protocol entry left by an earlier beta install.
+  DeleteRegKey HKCU "Software\Classes\dollyscope"
 
   ; Apps & features entry.
   WriteRegStr HKCU "${UNINST}" "DisplayName" "${APP}"
   WriteRegStr HKCU "${UNINST}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${UNINST}" "Publisher" "${APP}"
+  WriteRegStr HKCU "${UNINST}" "Publisher" "nearbycoder and contributors"
   WriteRegStr HKCU "${UNINST}" "DisplayIcon" "$INSTDIR\dollyscope.exe"
   WriteRegStr HKCU "${UNINST}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINST}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
@@ -87,7 +84,7 @@ Section "Uninstall"
   !include "uninstall-files.nsh"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
-  ; Recordings, settings and the license stay: they live in the user's folders, not here.
+  ; Recordings and settings stay: they live in the user's folders, not here.
   DeleteRegKey HKCU "Software\Classes\dollyscope"
   DeleteRegKey HKCU "${UNINST}"
   DeleteRegKey HKCU "Software\${APP}"

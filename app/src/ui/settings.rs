@@ -1,27 +1,20 @@
-//! Settings: general, recording, license, updates, about.
+//! Settings: general, recording, about & updates.
 
 use capture::Permission;
-use licensing::Entitlement;
 use model::settings::ThemePreference;
 use rune::{El, col, el, icon, row};
 use rune_kit::Kit;
 
 use crate::codecs::{self, OpenH264State};
-use crate::state::{SettingsTab, ToastKind, Ui, UpdateState};
+use crate::state::{SettingsTab, Ui, UpdateState};
 use crate::theme::{Brand, icons};
 use crate::ui::widgets::*;
-use crate::ui::{BUY_URL, SITE_URL};
+use crate::ui::{REPO_URL, SITE_URL};
 
-const TABS: [(SettingsTab, &str); 5] = [
-    (SettingsTab::General, "General"),
-    (SettingsTab::Recording, "Recording"),
-    (SettingsTab::License, "License"),
-    (SettingsTab::Updates, "Updates"),
-    (SettingsTab::About, "About"),
-];
+const TABS: [(SettingsTab, &str); 3] = [(SettingsTab::General, "General"), (SettingsTab::Recording, "Recording"), (SettingsTab::About, "About")];
 
 pub fn view(s: &Ui, k: &Kit, b: &Brand, _layer: &mut Vec<El>) -> El {
-    let mut nav = col().key("settings-nav").w(190.0).gap(4.0).padding(14.0).role("tablist").label("Settings sections");
+    let mut nav = col().key("settings-nav").w(196.0).gap(4.0).padding(14.0).role("tablist").label("Settings sections");
     for (tab, label) in TABS {
         let active = s.settings_tab == tab;
         nav = nav.child(
@@ -31,30 +24,27 @@ pub fn view(s: &Ui, k: &Kit, b: &Brand, _layer: &mut Vec<El>) -> El {
                 .label(label)
                 .checked(active)
                 .focusable(true)
-                .h(34.0)
+                .focus_ring(2.0, 2.0, b.amber)
+                .h(36.0)
                 .px(12.0)
                 .items_center()
                 .radius(8.0)
                 .fill(if active { b.amber.alpha(0.14) } else { rune::Color::TRANSPARENT })
                 .hover_fill(b.ink.alpha(0.05))
                 .cursor(rune::Cursor::Pointer)
+                .press_on_return()
                 .on_press(move |s: &mut Ui| s.settings_tab = tab)
-                .child(txt(label, 13.0, if active { 650.0 } else { 500.0 }, if active { b.amber } else { b.ink })),
+                .child(txt(label, 13.0, if active { 650.0 } else { 500.0 }, if active { b.amber_text } else { b.ink })),
         );
     }
     let content = match s.settings_tab {
         SettingsTab::General => general(s, k, b),
         SettingsTab::Recording => recording(s, k, b),
-        SettingsTab::License => license(s, b),
-        SettingsTab::Updates => updates(s, k, b),
-        SettingsTab::About => about(s, b),
+        SettingsTab::About => about(s, k, b),
     };
-    row()
-        .key("settings")
-        .w_full()
-        .h_full()
-        .child(nav.border_sides([0.0, 1.0, 0.0, 0.0], b.line).h_full())
-        .child(el().grow(1.0).h_full().min_w(0.0).scroll(rune::ScrollSpec::default()).child(content.max_w(640.0).w_full().padding(28.0).gap(18.0)))
+    row().key("settings").w_full().h_full().child(nav.fill(b.panel).border_sides([0.0, 1.0, 0.0, 0.0], b.line).h_full()).child(
+        k.scroll_bar(el().grow(1.0).h_full().min_w(0.0).scroll(rune::ScrollSpec::default()).child(content.max_w(660.0).w_full().padding(28.0).gap(18.0))),
+    )
 }
 
 fn heading(b: &Brand, title: &str, sub: &str) -> El {
@@ -74,24 +64,27 @@ fn general(s: &Ui, k: &Kit, b: &Brand) -> El {
             s.settings.theme = [ThemePreference::System, ThemePreference::Light, ThemePreference::Dark][i];
             s.save_settings();
         }))
-        .child(col().gap(6.0).child(txt("Library folder", 12.5, 500.0, b.ink)).child(
-            row().gap(8.0).items_center().child(txt(s.library_dir().display().to_string(), 12.0, 400.0, b.muted).truncate().grow(1.0).shrink()).child(button(
-                b,
-                "library-change",
-                "Change…",
-                Some(&icons::FOLDER),
-                false,
-                |_s, tx| {
-                    tx.open_folder(rune::FileDialogOptions { title: "Choose the library folder".into(), ..Default::default() }, |s: &mut Ui, r, _| {
-                        if let Ok(Some(p)) = r {
-                            s.settings.library = p.display().to_string();
-                            s.save_settings();
-                            s.refresh_library();
-                        }
-                    });
-                },
-            )),
-        ))
+        .child(
+            col().gap(6.0).child(txt("Library folder", 12.5, 500.0, b.ink)).child(
+                row()
+                    .gap(10.0)
+                    .items_center()
+                    .padding(10.0)
+                    .radius(10.0)
+                    .fill(b.raised)
+                    .border(1.0, b.line)
+                    .child(txt(short_path(&s.library_dir()), 12.0, 500.0, b.muted).truncate_middle().grow(1.0).min_w(0.0).shrink())
+                    .child(button(b, "library-change", "Change…", Some(&icons::FOLDER), false, |_s, tx| {
+                        tx.open_folder(rune::FileDialogOptions { title: "Choose the library folder".into(), ..Default::default() }, |s: &mut Ui, r, _| {
+                            if let Ok(Some(p)) = r {
+                                s.settings.library = p.display().to_string();
+                                s.save_settings();
+                                s.refresh_library();
+                            }
+                        });
+                    })),
+            ),
+        )
         .child(switch_row(k, b, "reduce-motion", "Reduce motion in the app", Some("Your exports are unaffected."), s.settings.reduce_motion, |s| {
             s.settings.reduce_motion = !s.settings.reduce_motion;
             s.save_settings();
@@ -117,6 +110,7 @@ fn perm_row(b: &Brand, key: &str, title: &str, detail: &str, p: Permission, whic
         .padding(12.0)
         .radius(10.0)
         .fill(b.raised)
+        .border(1.0, b.line)
         .items_center()
         .child(col().gap(2.0).grow(1.0).shrink().child(txt(title, 13.0, 600.0, b.ink)).child(txt(detail, 11.5, 400.0, b.muted).wrap()))
         .child(chip(label, fg, fg.alpha(0.14)));
@@ -211,6 +205,7 @@ fn encoder_settings(s: &Ui, b: &Brand) -> El {
             .padding(12.0)
             .radius(10.0)
             .fill(b.raised)
+            .border(1.0, b.line)
             .items_center()
             .child(col().gap(2.0).grow(1.0).shrink().child(txt(title, 13.0, 600.0, b.ink)).child(txt(detail, 11.5, 400.0, b.muted).wrap()))
             .child(chip(status, fg, fg.alpha(0.14))),
@@ -248,11 +243,12 @@ fn openh264_row(s: &Ui, b: &Brand) -> Option<El> {
         .child(txt(media::openh264::ATTRIBUTION, 11.5, 500.0, b.muted).key("openh264-attribution"))
         .child(txt(note, 11.5, 400.0, b.muted).wrap().key("openh264-note"))
         .child(link(b, "openh264-license", "Cisco's license", media::openh264::LICENSE_URL));
-    let mut r = row().key("openh264-status").w_full().gap(12.0).padding(12.0).radius(10.0).fill(b.raised).items_center().child(text).child(chip(
-        &status,
-        fg,
-        fg.alpha(0.14),
-    ));
+    let mut r =
+        row().key("openh264-status").w_full().gap(12.0).padding(12.0).radius(10.0).fill(b.raised).border(1.0, b.line).items_center().child(text).child(chip(
+            &status,
+            fg,
+            fg.alpha(0.14),
+        ));
     r = match state {
         OpenH264State::Installed => {
             r.child(button(b, "openh264-remove", "Remove", Some(&icons::TRASH), false, |s, _| codecs::remove(s)).label("Remove OpenH264"))
@@ -268,101 +264,12 @@ fn openh264_row(s: &Ui, b: &Brand) -> Option<El> {
     Some(r)
 }
 
-fn license(s: &Ui, b: &Brand) -> El {
-    let mut c = col().key("settings-license");
-    match &s.ent {
-        Entitlement::Licensed(l) => {
-            c = c
-                .child(heading(b, "Licensed", "Thank you for supporting independent software."))
-                .child(
-                    col()
-                        .key("license-card")
-                        .gap(6.0)
-                        .padding(16.0)
-                        .radius(12.0)
-                        .fill(b.raised)
-                        .border(1.0, b.good.alpha(0.4))
-                        .child(row().gap(8.0).items_center().child(icon(&icons::CHECK, 18.0).color(b.good)).child(txt(
-                            format!("Dollyscope {}.x · {}", l.major, if l.kind == "test" { "test license" } else { "personal license" }),
-                            14.0,
-                            650.0,
-                            b.ink,
-                        )))
-                        .child(txt(format!("Registered to {}", l.masked_email()), 12.5, 400.0, b.muted).key("license-email"))
-                        .child(
-                            txt(
-                                "Use it on up to 3 of your own computers, any mix of Windows, macOS and Linux. Every 1.x update is included.",
-                                12.0,
-                                400.0,
-                                b.muted,
-                            )
-                            .wrap(),
-                        ),
-                )
-                .child(row().gap(8.0).child(button(b, "license-deactivate", "Deactivate on this computer", None, false, |s, _| {
-                    crate::license_store::LicenseStore::new(s.paths.clone()).deactivate();
-                    s.refresh_entitlement();
-                    s.toast(ToastKind::Info, "License removed from this computer", "Activate it on your other computer with the same key.");
-                })))
-                .child(txt("Moving to a new computer? Deactivate here, then enter the same key there.", 11.5, 400.0, b.faint).wrap());
-        }
-        Entitlement::Trial { days_left } => {
-            c = c
-                .child(heading(
-                    b,
-                    &format!("Free trial · {days_left} day{} left", if *days_left == 1 { "" } else { "s" }),
-                    "Everything is unlocked during the trial. After it, recording and editing keep working; exports get a small watermark until you activate.",
-                ))
-                .child(buy_card(s, b));
-        }
-        Entitlement::TrialExpired => {
-            c = c
-                .child(heading(b, "Your trial has ended", "Recording and editing still work. Exports carry a small watermark until you activate a license."))
-                .child(buy_card(s, b));
-        }
-    }
-    if !licensing::production_keys() {
-        c = c.child(row().key("test-keys-note").gap(8.0).items_center().child(icon(&icons::LOCK, 14.0).color(b.faint)).child(txt(
-            "Pre-release build: accepts test licenses from the test-mode store.",
-            11.5,
-            400.0,
-            b.faint,
-        )));
-    }
-    c
-}
-
-fn buy_card(_s: &Ui, b: &Brand) -> El {
-    col()
-        .key("buy-card")
-        .gap(12.0)
-        .padding(18.0)
-        .radius(12.0)
-        .fill(b.raised)
-        .border(1.0, b.line)
-        .child(row().gap(10.0).items_center().child(txt("$59", 30.0, 800.0, b.ink)).child(struck(b, "$89")).child(chip(
-            "Launch price",
-            b.amber,
-            b.amber.alpha(0.14),
-        )))
-        .child(txt("One-time purchase. Yours forever, with every 1.x update. 14-day refunds, no questions.", 12.5, 400.0, b.muted).wrap())
-        .child(
-            row()
-                .gap(8.0)
-                .child(button(b, "license-buy", "Buy Dollyscope", None, true, |_, tx| {
-                    let _ = tx.open_url(BUY_URL);
-                }))
-                .child(button(b, "license-enter", "Enter license key…", Some(&icons::KEY), false, |s, _| {
-                    s.license_dialog = true;
-                    s.license_error = None;
-                })),
-        )
-        .child(row().child(button(b, "license-recover", "Lost your key?", None, false, |_, tx| {
-            let _ = tx.open_url(&format!("{SITE_URL}recover/"));
-        })))
-}
-
-fn updates(s: &Ui, k: &Kit, b: &Brand) -> El {
+fn about(s: &Ui, k: &Kit, b: &Brand) -> El {
+    let openh264 = if s.codecs.openh264 == OpenH264State::Installed {
+        "Installed at your request."
+    } else {
+        "Downloaded from Cisco only if you ask, on computers without a hardware H.264 encoder."
+    };
     let status = match &s.update {
         UpdateState::Idle => format!("You're on version {}.", env!("CARGO_PKG_VERSION")),
         UpdateState::Checking => "Checking…".into(),
@@ -371,38 +278,73 @@ fn updates(s: &Ui, k: &Kit, b: &Brand) -> El {
         UpdateState::Failed(e) => format!("Couldn't check: {e}"),
     };
     let mut c = col()
-        .key("settings-updates")
-        .child(heading(
-            b,
-            "Updates",
-            "Dollyscope checks GitHub Releases for new versions. That's the only request it makes on its own, and every update is signed.",
-        ))
+        .key("settings-about")
+        .child(
+            row().gap(14.0).items_center().child(icon(&icons::MARK, 42.0).color(b.amber)).child(
+                col()
+                    .gap(4.0)
+                    .child(
+                        row()
+                            .gap(10.0)
+                            .items_center()
+                            .child(txt("Dollyscope", 22.0, 750.0, b.ink))
+                            .child(chip("Free and open source (MIT)", b.good, b.good.alpha(0.14)).key("about-foss-badge")),
+                    )
+                    .child(txt(format!("Version {}", env!("CARGO_PKG_VERSION")), 12.5, 500.0, b.muted).key("about-version")),
+            ),
+        )
+        .child(txt("Screen recordings that look professionally edited. Free and open source (MIT) for Windows, macOS and Linux.", 13.0, 400.0, b.ink).wrap())
+        .child(
+            row()
+                .gap(8.0)
+                .child(button(b, "about-source", "View source on GitHub", Some(&icons::EXTERNAL), false, |_, tx| {
+                    let _ = tx.open_url(REPO_URL);
+                }))
+                .child(button(b, "about-site", "Website", Some(&icons::EXTERNAL), false, |_, tx| {
+                    let _ = tx.open_url(SITE_URL);
+                })),
+        )
+        .child(el().h(1.0).w_full().fill(b.line))
+        .child(section(b, "Updates"))
         .child(switch_row(
             k,
             b,
             "updates-auto",
             "Check for updates automatically",
-            Some("Once a day. Nothing about you is sent."),
+            Some("Once a day from GitHub Releases. Every release manifest is Ed25519-signed; nothing about you is sent."),
             s.settings.check_updates,
             |s| {
                 s.settings.check_updates = !s.settings.check_updates;
                 s.save_settings();
             },
         ))
-        .child(txt(status, 12.5, 500.0, b.muted).key("update-status"))
-        .child(row().gap(8.0).child(button(b, "updates-check", "Check now", None, false, |s, _| crate::updater::check(s, true))));
+        .child(row().w_full().gap(12.0).items_center().justify_between().child(txt(status, 12.5, 500.0, b.muted).key("update-status")).child(button(
+            b,
+            "updates-check",
+            "Check for updates",
+            None,
+            false,
+            |s, _| crate::updater::check(s, true),
+        )));
+
     if let Some(info) = &s.update_info {
         let url = info.url.clone();
         let mut card = col()
             .key("update-card")
-            .gap(8.0)
+            .gap(10.0)
             .padding(14.0)
             .radius(10.0)
             .fill(b.raised)
-            .child(txt(format!("Dollyscope {}", info.version), 14.0, 650.0, b.ink))
+            .border(1.0, b.amber.alpha(0.35))
+            .child(row().gap(8.0).items_center().child(txt(format!("Dollyscope {}", info.version), 14.0, 650.0, b.ink)).child(chip(
+                "Update available",
+                b.amber_text,
+                b.amber.alpha(0.14),
+            )))
             .child(txt(summary(&info.notes), 12.0, 400.0, b.muted).wrap());
         if let Some(p) = info.progress {
-            card = card.child(
+            let p = p.clamp(0.0, 1.0);
+            card = card.child(el().w_full().h(6.0).radius(3.0).fill(b.line).child(el().h_full().w_frac(p).radius(3.0).fill(b.amber))).child(
                 txt(format!("Downloading… {:.0}%", p * 100.0), 12.0, 500.0, b.muted).key("update-progress").role("progressbar").range_value(p as f64, 0.0, 1.0),
             );
         } else if let Some(file) = &info.file {
@@ -412,50 +354,54 @@ fn updates(s: &Ui, k: &Kit, b: &Brand) -> El {
                     txt(format!("Downloaded and verified: {}", file.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()), 12.0, 500.0, b.good)
                         .key("update-verified"),
                 )
-                .child(button(b, "update-open", if cfg!(target_os = "linux") { "Show in folder" } else { "Open installer" }, None, true, move |_, tx| {
-                    crate::updater::open_installer(&file, tx)
-                }));
+                .child(row().child(button(
+                    b,
+                    "update-open",
+                    if cfg!(target_os = "linux") { "Show in folder" } else { "Open installer" },
+                    None,
+                    true,
+                    move |_, tx| crate::updater::open_installer(&file, tx),
+                )));
         } else if let Some(asset) = &info.asset {
-            card = card.child(button(b, "update-download", &format!("Download ({:.0} MB)", asset.size as f64 / 1_048_576.0), None, true, |s, _| {
-                crate::updater::download(s)
-            }));
+            card = card.child(
+                row()
+                    .w_full()
+                    .gap(12.0)
+                    .items_center()
+                    .child(button(
+                        b,
+                        "update-download",
+                        &format!("Download ({:.0} MB)", asset.size as f64 / 1_048_576.0),
+                        Some(&icons::DOWNLOAD),
+                        true,
+                        |s, _| crate::updater::download(s),
+                    ))
+                    .child(txt("Ed25519 signature & SHA-256 verified", 11.5, 400.0, b.faint)),
+            );
         } else {
-            card = card.child(button(b, "update-download", "Open the download page", None, true, move |_, tx| {
+            card = card.child(row().child(button(b, "update-download", "Open the download page", None, true, move |_, tx| {
                 let _ = tx.open_url(&url);
-            }));
+            })));
         }
         if let Some(e) = &info.error {
             card = card.child(txt(e, 12.0, 500.0, b.tally).wrap().key("update-error"));
         }
         c = c.child(card);
     }
-    c
-}
 
-fn about(s: &Ui, b: &Brand) -> El {
-    let openh264 = if s.codecs.openh264 == OpenH264State::Installed {
-        "Installed at your request."
-    } else {
-        "Downloaded from Cisco only if you ask, on computers without a hardware H.264 encoder."
-    };
-    col()
-        .key("settings-about")
-        .child(row().gap(12.0).items_center().child(icon(&icons::MARK, 40.0).color(b.amber)).child(col().gap(2.0).child(txt("Dollyscope", 20.0, 750.0, b.ink)).child(txt(format!("Version {}", env!("CARGO_PKG_VERSION")), 12.5, 400.0, b.muted))))
-        .child(txt("Screen recordings that look professionally edited. Made for Windows, macOS and Linux.", 13.0, 400.0, b.ink).wrap())
+    c.child(el().h(1.0).w_full().fill(b.line))
         .child(
             col()
                 .gap(6.0)
                 .padding(14.0)
                 .radius(10.0)
                 .fill(b.raised)
+                .border(1.0, b.line)
                 .child(row().gap(8.0).items_center().child(icon(&icons::SHIELD, 16.0).color(b.good)).child(txt("Private by design", 13.0, 650.0, b.ink)))
                 .child(txt("No account. No telemetry. Recordings never leave your computer. Captions are transcribed on this computer.", 12.0, 400.0, b.muted).wrap()),
         )
-        .child(txt(format!("Built with Rune, wgpu and FFmpeg ({}, LGPL-2.1+, dynamically linked). Third-party licenses are listed in THIRD_PARTY_NOTICES.md inside the app.", media::ffmpeg_version()), 11.5, 400.0, b.faint).wrap())
+        .child(txt(format!("Built with Rune, wgpu and FFmpeg ({}, LGPL-2.1+, dynamically linked). Third-party notices are listed in THIRD_PARTY_NOTICES.md inside the app.", media::ffmpeg_version()), 11.5, 400.0, b.faint).wrap())
         .child(txt(format!("{} {openh264}", media::openh264::ATTRIBUTION), 11.5, 400.0, b.faint).wrap().key("about-openh264"))
-        .child(row().gap(8.0).child(button(b, "about-site", "Website", None, false, |_, tx| {
-            let _ = tx.open_url(SITE_URL);
-        })))
 }
 
 /// The release notes' first paragraph as plain text (the manifest carries Markdown).

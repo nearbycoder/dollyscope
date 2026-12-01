@@ -140,3 +140,69 @@ pub fn try_sample_project(library: &Path) -> Result<ProjectDir, String> {
     capture::recorder::write_thumbnail(&dir, SECS);
     Ok(dir)
 }
+
+/// Adds a tiny synthetic webcam track (`camera.mp4`: warm studio portrait backdrop + stylized
+/// silhouette) to an existing sample project so the webcam-bubble scene renders a real camera
+/// frame without ever opening the user's real webcam.
+pub fn ensure_camera_track(dir: &ProjectDir) -> Option<VideoTrackMeta> {
+    const CW: u32 = 320;
+    const CH: u32 = 240;
+    let cam_path = dir.file("camera.mp4");
+    if !cam_path.exists() {
+        let codec = media::encode::recording_codec(Codec::H264, CW, CH, 15.0);
+        let cfg = VideoConfig { width: CW, height: CH, fps: 15.0, codec, bitrate: 800_000, keyint_secs: 1.0, realtime: true };
+        let mut w = Mp4Writer::create(&cam_path, &cfg, None, WriterOptions::default()).ok()?;
+        let mut y = vec![0u8; (CW * CH) as usize];
+        let mut uv = vec![128u8; (CW * CH / 2) as usize];
+        for row in 0..CH as usize {
+            for col in 0..CW as usize {
+                let fx = col as f32 / CW as f32;
+                let fy = row as f32 / CH as f32;
+                // Warm studio background gradient.
+                let mut luma = (58.0 + fx * 36.0 + (1.0 - fy) * 44.0) as u8;
+                // Stylized head + shoulders silhouette.
+                let dx_h = (fx - 0.5) * 1.33;
+                let dy_h = fy - 0.42;
+                let in_head = dx_h * dx_h + dy_h * dy_h < 0.048;
+                let dx_s = (fx - 0.5) * 1.1;
+                let dy_s = fy - 0.98;
+                let in_shoulders = dx_s * dx_s * 0.7 + dy_s * dy_s < 0.16;
+                if in_head {
+                    luma = 196;
+                } else if in_shoulders {
+                    luma = 48;
+                }
+                y[row * CW as usize + col] = luma;
+                if row % 2 == 0 && col % 2 == 0 {
+                    let i = (row / 2) * CW as usize + col;
+                    if in_head {
+                        uv[i] = 112;
+                        uv[i + 1] = 148;
+                    } else if in_shoulders {
+                        uv[i] = 144;
+                        uv[i + 1] = 116;
+                    } else {
+                        uv[i] = 116;
+                        uv[i + 1] = 142;
+                    }
+                }
+            }
+        }
+        for i in 0..90usize {
+            let _ = w.write_video(i as f64 / 15.0, Frame::Nv12 { y: &y, y_stride: CW as usize, uv: &uv, uv_stride: CW as usize });
+        }
+        let codec_desc = w.codec_description();
+        w.finish().ok()?;
+        return Some(VideoTrackMeta {
+            file: "camera.mp4".into(),
+            width: CW,
+            height: CH,
+            fps: 15.0,
+            codec: codec_desc,
+            start_offset: 0.0,
+            duration: SECS,
+            scale: 1.0,
+        });
+    }
+    Some(VideoTrackMeta { file: "camera.mp4".into(), width: CW, height: CH, fps: 15.0, codec: "h264".into(), start_offset: 0.0, duration: SECS, scale: 1.0 })
+}

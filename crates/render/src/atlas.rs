@@ -1,4 +1,4 @@
-//! One RGBA atlas (premultiplied) for cursor images, glyphs and the watermark, packed in shelves.
+//! One RGBA atlas (premultiplied) for cursor images and glyphs, packed in shelves.
 
 use std::collections::HashMap;
 

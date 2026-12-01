@@ -1,4 +1,4 @@
-//! Text for keystroke chips, captions and the watermark: Inter (OFL, bundled), rasterized with
+//! Text for keystroke chips and captions: Inter (OFL, bundled), rasterized with
 //! fontdue into the atlas, laid out left to right with greedy wrapping.
 
 use fontdue::{Font, FontSettings};

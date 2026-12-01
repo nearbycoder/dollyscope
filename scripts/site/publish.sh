@@ -3,9 +3,6 @@
 # Pages workflow deploys it to https://nearbycoder.github.io/dollyscope-site/.
 #
 #   scripts/site/publish.sh [--message "commit message"] [--dry-run]
-#
-# Set PUBLIC_API_BASE to the deployed checkout service to turn the buy page's checkout on; without
-# it the buy page says checkout opens at launch.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 repo="nearbycoder/dollyscope-site"

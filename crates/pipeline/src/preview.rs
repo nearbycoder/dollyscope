@@ -6,7 +6,7 @@ use std::thread::JoinHandle;
 
 use effects::Composition;
 use parking_lot::{Condvar, Mutex};
-use render::{RenderOptions, Renderer};
+use render::Renderer;
 
 use crate::sources::Sources;
 use crate::{OpenProject, Result};
@@ -25,7 +25,6 @@ struct Request {
     comp: Arc<Composition>,
     t: f64,
     size: (u32, u32),
-    watermark: bool,
 }
 
 struct Shared {
@@ -57,8 +56,8 @@ impl PreviewRenderer {
     }
 
     /// Asks for the frame at output time `t` at `size` pixels. Replaces any pending request.
-    pub fn request(&self, comp: Arc<Composition>, t: f64, size: (u32, u32), watermark: bool) {
-        *self.shared.next.lock() = Some(Request { comp, t, size, watermark });
+    pub fn request(&self, comp: Arc<Composition>, t: f64, size: (u32, u32)) {
+        *self.shared.next.lock() = Some(Request { comp, t, size });
         self.shared.wake.notify_one();
     }
 
@@ -103,7 +102,7 @@ fn run(sh: Arc<Shared>, mut renderer: Renderer, mut sources: Sources, dir: model
         if let Err(e) = sources.seek(state.t_src, cam_t) {
             log::warn!("preview decode at {:.3}: {e}", state.t_src);
         }
-        renderer.render(comp, &state, sources.render_sources(state.webcam.is_some()), req.size, RenderOptions { watermark: req.watermark });
+        renderer.render(comp, &state, sources.render_sources(state.webcam.is_some()), req.size);
         let rgba = renderer.read_rgba();
         deliver(PreviewFrame { t_out: req.t, width: req.size.0.max(2), height: req.size.1.max(2), rgba, ms: started.elapsed().as_secs_f64() * 1000.0 });
     }

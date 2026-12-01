@@ -131,7 +131,7 @@ The app never builds OpenH264 from source: the `openh264` crate is used with
      above text, as well as this last condition, in the EULA and/or in another location where
      licensing information is to be presented to the end user."* The full license text goes into
      THIRD_PARTY_NOTICES.md (entry below); Cisco's FAQ names an "about" or "licenses" file as the
-     place when there's no EULA clause. It would be good to point to it from EULA.md as well.
+     place when there is no proprietary EULA.
 - **Timing.** Cisco's FAQ says products using the binary *"must download it at the time the product
   or project is installed"*. The license conditions above only require a separate download by the
   end user; Dollyscope downloads on the person's request after installation, as Firefox and

@@ -237,7 +237,12 @@ fn export(args: &[String]) -> Result<()> {
     }
     let comp = op.composition();
     let (w, h) = comp.canvas.output_size(short);
-    let job = ExportJob { format: ExportFormat::Mp4(Codec::H264), path: out.clone(), width: w, height: h, fps, quality, watermark: false };
+    let format = if out.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("gif")) {
+        ExportFormat::Gif
+    } else {
+        ExportFormat::Mp4(Codec::H264)
+    };
+    let job = ExportJob { format, path: out.clone(), width: w, height: h, fps, quality };
     let progress = ExportProgress::default();
     let r = pipeline::export(&op, &comp, &job, &progress)?;
     eprintln!(

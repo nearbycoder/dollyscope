@@ -98,10 +98,6 @@ impl H {
         self.rt.key(KeyEvent { key, mods });
         self.frame();
     }
-    fn type_text(&mut self, s: &str) {
-        self.rt.key(KeyEvent { key: Key::Text(s.into()), mods: Mods::default() });
-        self.frame();
-    }
     /// Lets background jobs (spawned with `Ui::spawn`) land.
     fn wait(&mut self, what: &str, f: impl Fn(&Ui) -> bool) {
         // Generous: CI machines without a GPU composite exports on a software rasterizer.
@@ -154,18 +150,6 @@ impl H {
     }
 }
 
-fn signing_key() -> ed25519_dalek::SigningKey {
-    let sk = ed25519_dalek::SigningKey::from_bytes(&[42; 32]);
-    licensing::override_public_key(Some(sk.verifying_key().to_bytes()));
-    sk
-}
-
-fn test_key(email: &str) -> String {
-    let sk = signing_key();
-    let payload = format!(r#"{{"v":1,"p":"dollyscope","id":"lic_test0001","e":"{email}","n":"Ada","m":1,"t":1764547200,"k":"standard"}}"#);
-    licensing::key::sign_for_tests(&sk, &payload)
-}
-
 /// Whether the sample project can be made here: with an OS/GPU H.264 encoder, or the Motion JPEG
 /// fallback every build has (so the editor tests also run on CI machines without a GPU encoder).
 fn has_encoder() -> bool {
@@ -190,12 +174,10 @@ fn onboarding_walks_through_to_home() {
     assert!(h.has("perm-screen") && h.has("perm-mic") && h.has("perm-input"));
     h.snap("onboarding-2-permissions");
     h.click("onboarding-next");
-    assert!(h.has("onboarding-trial"));
-    assert!(h.has("regular-price"), "the regular price is shown struck through");
-    h.snap("onboarding-3-trial");
+    assert!(h.has("onboarding-ready"));
+    h.snap("onboarding-3-ready");
     h.click("onboarding-back");
     assert!(h.has("onboarding-permissions"), "back works");
-    h.click("onboarding-next");
     h.click("onboarding-next");
     assert!(h.has("onboarding-ready"));
     h.click("onboarding-next");
@@ -210,7 +192,7 @@ fn home_shows_the_record_panel_and_empty_library() {
     let mut h = harness(onboarded);
     assert_eq!(h.rt.state.screen, Screen::Home);
     assert!(h.has("record-panel") && h.has("record") && h.has("library-empty"));
-    assert!(h.has("badge-trial"), "a fresh install is on the trial");
+    assert!(!h.has("badge-trial") && !h.has("badge-expired") && !h.has("buy"), "no paywall chrome");
     let mic = h.rt.state.settings.recording.record_mic;
     let (x, y) = {
         let els = h.rt.elements();
@@ -224,82 +206,46 @@ fn home_shows_the_record_panel_and_empty_library() {
     h.snap("home-empty");
 }
 
+/// Upgrading from an earlier pre-release beta (day 15 of the old clock + a leftover key file):
+/// old files are quietly removed, the app opens straight into Home with zero paywall UI, and
+/// exporting works with nothing gated.
 #[test]
-fn trial_expiry_switches_to_the_watermark_state() {
+fn legacy_beta_state_is_cleaned_up_and_nothing_is_gated() {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    let day_15_ago = now - 15 * 86_400;
     let mut h = harness(|root| {
         onboarded(root);
         let p = Paths::under(root);
-        let old = crate::license_store::now() - 15 * 86_400;
         std::fs::create_dir_all(&p.config).unwrap();
-        std::fs::write(p.trial_file(), format!(r#"{{"first_run":{old},"last_seen":{old}}}"#)).unwrap();
+        std::fs::write(p.config.join("trial.json"), format!(r#"{{"first_run":{day_15_ago},"last_seen":{day_15_ago}}}"#)).unwrap();
+        std::fs::write(p.config.join("license.json"), r#"{"key":"DS1.old.key","activated_at":1700000000}"#).unwrap();
     });
-    assert_eq!(h.rt.state.ent, licensing::Entitlement::TrialExpired);
-    assert!(h.rt.state.watermark());
-    assert!(h.has("badge-expired"));
-    h.snap("home-trial-expired");
-    h.rt.update(|s, _| {
-        s.screen = Screen::Settings;
-        s.settings_tab = SettingsTab::License;
+    let p = Paths::under(&h.root);
+    assert!(!p.config.join("trial.json").exists(), "old beta trial file was cleaned up");
+    assert!(!p.config.join("license.json").exists(), "old beta license file was cleaned up");
+    assert_eq!(h.rt.state.screen, Screen::Home, "opens straight into the full app");
+    let a11y = h.rt.accessibility_json().to_string().to_lowercase();
+    for forbidden in ["trial", "watermark", "buy", "$59", "$89", "license key"] {
+        assert!(!a11y.contains(forbidden), "unexpected paywall text {forbidden:?} in {a11y}");
+    }
+    if !has_encoder() || !has_gpu() {
+        return;
+    }
+    let lib = h.rt.state.library_dir();
+    let dir = crate::fixtures::try_sample_project(&lib).expect("sample project");
+    h.rt.update(move |s, _| {
+        s.open_editor(dir);
+        s.export.open = true;
+        s.export.preset = crate::state::ExportPreset::Gif;
     });
-    h.frame();
-    assert!(h.has("buy-card") && h.has("license-buy") && h.has("license-enter"));
-    h.snap("settings-license-expired");
-}
-
-#[test]
-fn license_key_activation_and_errors() {
-    let key = test_key("ada@example.com");
-    let mut h = harness(onboarded);
-    h.rt.update(|s, _| {
-        s.screen = Screen::Settings;
-        s.settings_tab = SettingsTab::License;
-    });
-    h.frame();
-    h.click("license-enter");
-    assert!(h.has("license-dialog"));
-    // A bad key shows an error and leaves the trial as it was.
-    h.click("license-input");
-    h.type_text("DS1.garbage.key");
-    h.click("license-activate");
-    assert!(h.has("license-error"), "invalid keys explain themselves");
-    assert!(h.text("license-error").contains("doesn't look like"), "{}", h.text("license-error"));
-    h.snap("license-dialog-error");
-    // A good key activates.
-    h.rt.update(|s, _| s.license_field = rune::TextEdit::new(""));
-    h.frame();
-    h.click("license-input");
-    h.type_text(&key);
-    h.key(Key::Enter, Mods::default());
-    assert!(h.rt.state.ent.is_licensed(), "{:?}", h.rt.state.license_error);
-    assert!(!h.has("license-dialog"));
-    assert!(h.has("license-card"));
-    assert!(h.text("license-email").contains("a•••@example.com"));
-    h.snap("settings-licensed");
-    // Deactivate (to move to another computer) goes back to the trial.
-    h.click("license-deactivate");
-    assert!(!h.rt.state.ent.is_licensed());
-    assert!(h.has("buy-card"));
-}
-
-#[test]
-fn deep_link_activates_the_app() {
-    let key = test_key("grace@example.com");
-    let mut h = harness(onboarded);
-    let link = format!("dollyscope://activate?key={}", key.replace('.', "%2E"));
-    h.rt.update(move |s, tx| crate::on_open_url(s, &link, tx));
-    h.frame();
-    assert!(h.rt.state.ent.is_licensed());
-    assert_eq!(h.rt.state.screen, Screen::Settings);
-    assert_eq!(h.rt.state.settings_tab, SettingsTab::License);
-    // A broken link opens the dialog with the key and an explanation.
-    h.rt.update(|s, tx| {
-        crate::license_store::LicenseStore::new(s.paths.clone()).deactivate();
-        s.refresh_entitlement();
-        crate::on_open_url(s, "dollyscope://activate?key=DS1.bogus.sig", tx);
-    });
-    h.frame();
-    assert!(h.rt.state.license_dialog && h.rt.state.license_error.is_some());
-    assert!(!h.rt.state.ent.is_licensed());
+    h.settle();
+    assert!(!h.has("export-watermark-note"), "no watermark notice in export dialog");
+    let out = h.root.join("free-export.gif");
+    let out2 = out.clone();
+    h.rt.update(move |s, _| crate::ui::export::start(s, out2));
+    h.wait("the ungated export", |s| s.export.result.is_some());
+    assert!(matches!(&h.rt.state.export.result, Some(Ok(_))), "{:?}", h.rt.state.export.result);
+    assert!(out.exists() && std::fs::metadata(&out).unwrap().len() > 1000);
 }
 
 #[test]
@@ -307,17 +253,13 @@ fn settings_tabs_and_accessibility() {
     let mut h = harness(onboarded);
     h.click("open-settings");
     assert_eq!(h.rt.state.screen, Screen::Settings);
-    for (tab, panel) in [
-        ("general", "settings-general"),
-        ("recording", "settings-recording"),
-        ("license", "settings-license"),
-        ("updates", "settings-updates"),
-        ("about", "settings-about"),
-    ] {
+    assert!(!h.has("settings-tab-license"), "license tab is gone");
+    for (tab, panel) in [("general", "settings-general"), ("recording", "settings-recording"), ("about", "settings-about")] {
         h.click(&format!("settings-tab-{tab}"));
         assert!(h.has(panel), "{panel}");
         h.snap(&format!("settings-{tab}"));
     }
+    assert!(h.has("about-foss-badge") && h.has("about-source") && h.has("updates-check"));
     h.key(Key::Escape, Mods::default());
     assert_eq!(h.rt.state.screen, Screen::Home);
     let a11y = h.rt.accessibility_json().to_string();
@@ -382,7 +324,7 @@ fn editor_keyboard_edits_undo_and_export() {
         return;
     }
     h.rt.update(|s, _| s.export.preset = crate::state::ExportPreset::Gif);
-    h.frame();
+    h.settle();
     h.snap("export-dialog");
     h.click("export-go");
     assert!(h.rt.file_dialog().is_some(), "a save dialog opened");
@@ -500,7 +442,7 @@ fn focused(h: &H) -> Option<String> {
 fn onboarding_works_with_the_keyboard_alone() {
     let mut h = harness(|_| {});
     // Tab until the primary button has focus, then Enter, through every step.
-    for step in ["onboarding-permissions", "onboarding-trial", "onboarding-ready"] {
+    for step in ["onboarding-permissions", "onboarding-ready"] {
         let mut tabs = 0;
         while focused(&h).as_deref() != Some("onboarding-next") {
             h.key(Key::Tab, Mods::default());
@@ -635,14 +577,14 @@ fn update_card_shows_download_progress_and_verification() {
     let mut h = harness(onboarded);
     h.rt.update(|s, _| {
         s.screen = Screen::Settings;
-        s.settings_tab = SettingsTab::Updates;
-        s.update = crate::state::UpdateState::Available("1.0.1".into());
+        s.settings_tab = SettingsTab::About;
+        s.update = crate::state::UpdateState::Available("1.1.0".into());
         s.update_info = Some(crate::state::UpdateInfo {
-            version: "1.0.1".into(),
+            version: "1.1.0".into(),
             notes: "Fixes.".into(),
             url: "https://example.invalid/download/".into(),
-            asset: Some(licensing::UpdateAsset {
-                name: "Dollyscope-1.0.1.dmg".into(),
+            asset: Some(updates::UpdateAsset {
+                name: "Dollyscope-macos-universal.dmg".into(),
                 url: "https://example.invalid/x.dmg".into(),
                 sha256: "00".repeat(32),
                 size: 42 << 20,
@@ -652,7 +594,7 @@ fn update_card_shows_download_progress_and_verification() {
     });
     h.settle();
     assert!(h.has("update-card"));
-    assert!(h.text("update-download").is_empty() || h.has("update-download"));
+    assert!(h.has("update-download"));
     assert!(h.rt.elements().iter().any(|e| e.label.as_deref() == Some("Download (42 MB)")), "the size is on the button");
     h.snap("settings-update-available");
     h.rt.update(|s, _| s.update_info.as_mut().unwrap().progress = Some(0.4));
@@ -668,7 +610,7 @@ fn update_card_shows_download_progress_and_verification() {
     h.rt.update(|s, _| {
         let i = s.update_info.as_mut().unwrap();
         i.error = None;
-        i.file = Some(PathBuf::from("/tmp/Dollyscope-1.0.1.dmg"));
+        i.file = Some(PathBuf::from("/tmp/Dollyscope-macos-universal.dmg"));
     });
     h.settle();
     assert!(h.has("update-verified") && h.has("update-open"));
