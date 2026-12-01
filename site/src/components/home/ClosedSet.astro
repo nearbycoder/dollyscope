@@ -40,7 +40,7 @@ const claims = [
     <div class="callsheet reveal">
       <div class="callsheet__head">
         <h3 class="callsheet__title">Call sheet</h3>
-        <p class="muted">The only two times Dollyscope talks to the internet.</p>
+        <p class="muted">The only times Dollyscope talks to the internet. Each is optional.</p>
       </div>
       <ol class="callsheet__list" role="list">
         <li>
@@ -58,6 +58,14 @@ const claims = [
             <p class="fine">A one-time download of the speech-to-text model, only if you use captions. Checksum-verified.</p>
           </div>
           <span class="chip">huggingface.co</span>
+        </li>
+        <li>
+          <span class="callsheet__no label" aria-hidden="true">03</span>
+          <div>
+            <p class="callsheet__what">H.264 codec, if your computer lacks one</p>
+            <p class="fine">Only on systems without a hardware H.264 encoder, and only if you agree: Cisco's free OpenH264. Checksum-verified.</p>
+          </div>
+          <span class="chip">openh264.org</span>
         </li>
       </ol>
       <p class="fine callsheet__foot">

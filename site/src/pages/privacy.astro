@@ -58,7 +58,7 @@ const toc = [
     signature locally and does not contact us. Because the key contains your email address, treat it like a personal
     document and don’t publish it.
   </p>
-  <h3>The only two network requests the app makes</h3>
+  <h3>The only network requests the app makes</h3>
   <ul>
     <li>
       <strong>Update check (optional).</strong> If enabled, Dollyscope asks GitHub whether a newer version exists, and
@@ -74,7 +74,15 @@ const toc = [
       <a href="https://huggingface.co/privacy" rel="noopener nofollow">Hugging Face’s privacy policy</a>. After that, captions
       run entirely offline.
     </li>
+    <li>
+      <strong>H.264 codec download (only on computers without a hardware H.264 encoder).</strong> Some Linux and
+      Windows systems can't encode H.264 video on their own. There, Dollyscope offers to download Cisco's free OpenH264
+      codec from Cisco's server (ciscobinary.openh264.org) and verifies its checksum; nothing is downloaded unless you
+      choose to. Cisco receives your IP address and standard request information. “OpenH264 Video Codec provided by
+      Cisco Systems, Inc.”
+    </li>
   </ul>
+  <p>Nothing else: no crash reports, no usage data, no recordings, and nothing about what you record.</p>
 
   <h2 id="purchase">Buying a license</h2>
   <h3>What we collect</h3>
@@ -126,15 +134,15 @@ const toc = [
     </li>
     <li>
       <strong>License service.</strong> The checkout, success and recovery pages talk to our license service, which runs on
-      Cloudflare Workers. Cloudflare processes your IP address and request details to deliver it.
+      [hosting provider]. It processes your IP address and request details to deliver it.
     </li>
   </ul>
 
   <h2 id="sharing">Who else receives data</h2>
   <p>
     We don’t sell or rent personal data, and we don’t share it for advertising. We share it only with the service
-    providers named above (Stripe, our email provider, Cloudflare, GitHub and, for model downloads made directly by the
-    app, Hugging Face), with professional advisers where needed, and with authorities when the law requires it. Some of
+    providers named above (Stripe, our email provider, our hosting provider, GitHub and, for downloads made directly by the
+    app, Hugging Face and Cisco), with professional advisers where needed, and with authorities when the law requires it. Some of
     these providers process data in the United States and other countries; where required, transfers rely on safeguards
     such as the EU Standard Contractual Clauses.
   </p>

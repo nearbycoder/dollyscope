@@ -15,7 +15,7 @@ set -euo pipefail
 
 FFMPEG_VERSION="${FFMPEG_VERSION:-9.0.3}"
 NV_CODEC_HEADERS_TAG="${NV_CODEC_HEADERS_TAG:-n13.0.19.0}"
-AMF_TAG="${AMF_TAG:-v1.4.36}"
+AMF_TAG="${AMF_TAG:-v1.5.3}"
 MACOS_MIN="${MACOS_MIN:-13.0}"
 
 target="${1:?target required}"

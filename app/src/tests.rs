@@ -376,3 +376,43 @@ fn export_errors_are_reported() {
     h.frame();
     assert!(h.has("export-error"));
 }
+
+#[test]
+fn webcam_bubble_drags_in_the_preview() {
+    if !has_encoder() {
+        eprintln!("no H.264 encoder on this machine; skipping");
+        return;
+    }
+    let mut h = harness(onboarded);
+    let lib = h.rt.state.library_dir();
+    let dir = crate::fixtures::sample_project(&lib).expect("sample project");
+    h.rt.update(move |s, _| {
+        s.open_editor(dir);
+        // Pretend the sample has a camera track (the preview isn't decoded in headless runs).
+        let ed = s.editor.as_mut().unwrap();
+        ed.op.meta.camera = Some(model::VideoTrackMeta { file: "camera.mp4".into(), width: 1280, height: 720, fps: 30.0, codec: "h264".into(), start_offset: 0.0, duration: 6.0, scale: 1.0 });
+        ed.op.project.camera.show = true;
+        ed.op.project.camera.size = 0.3;
+        ed.op.project.camera.position = [0.8, 0.7];
+    });
+    h.settle();
+    let preview = h.rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some("preview")).expect("preview");
+    let [x, y, w, hgt] = preview.rect;
+    let (bx, by) = (x + 0.8 * w, y + 0.7 * hgt);
+    h.rt.pointer_down(bx, by);
+    h.rt.pointer_move(bx - 0.2 * w, by - 0.2 * hgt);
+    h.rt.pointer_move(bx - 0.4 * w, by - 0.4 * hgt);
+    h.rt.pointer_up(bx - 0.4 * w, by - 0.4 * hgt);
+    h.frame();
+    let pos = h.rt.state.editor.as_ref().unwrap().op.project.camera.position;
+    assert!((pos[0] - 0.4).abs() < 0.03 && (pos[1] - 0.3).abs() < 0.03, "bubble moved to {pos:?}");
+    // A press outside the bubble doesn't move it.
+    h.rt.pointer_down(x + 0.1 * w, y + 0.9 * hgt);
+    h.rt.pointer_move(x + 0.3 * w, y + 0.9 * hgt);
+    h.rt.pointer_up(x + 0.3 * w, y + 0.9 * hgt);
+    h.frame();
+    assert_eq!(h.rt.state.editor.as_ref().unwrap().op.project.camera.position, pos);
+    // One undo step puts it back.
+    h.key(Key::Command('z'), Mods { cmd: true, ..Mods::default() });
+    assert_eq!(h.rt.state.editor.as_ref().unwrap().op.project.camera.position, [0.8, 0.7]);
+}

@@ -280,6 +280,7 @@ fn camera(ed: &Editor, k: &Kit, b: &Brand) -> El {
         }))
         .child(slider_row(k, b, "cam-size", "Size", cam.size, 0.08..=0.6, 0.01, format!("{:.0}%", cam.size * 100.0), |s, v| edit(s, "cam-size", |p| p.camera.size = v)))
         .child(section(b, "Position"))
+        .child(txt("Drag the bubble in the preview, or snap it to a corner.", 12.0, 400.0, b.muted).wrap())
         .child(corner_row.flex_wrap())
         .child(switch_row(k, b, "cam-mirror", "Mirror", None, cam.mirror, |s| edit(s, "cam-mirror", |p| p.camera.mirror = !p.camera.mirror)))
 }

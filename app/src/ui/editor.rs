@@ -82,8 +82,49 @@ fn preview(ed: &Editor, b: &Brand) -> El {
                 .radius(6.0)
                 .fill(b.raised)
                 .shadow(10.0, 40.0, rune::Color::BLACK.alpha(0.35))
-                .pixels_fit(&ed.pixels, SurfaceFit::Fit),
+                .pixels_fit(&ed.pixels, SurfaceFit::Fit)
+                .on_drag(|s: &mut Ui, d: &mut rune::Drag, _tx: &mut Tx| drag_camera(s, d)),
         )
+}
+
+/// Dragging the webcam bubble in the preview places it anywhere in the frame. The hit test uses
+/// the compositor's placement: size from the frame height, kept inside a small margin.
+fn drag_camera(s: &mut Ui, d: &mut rune::Drag) {
+    let Some(ed) = s.editor.as_mut() else { return };
+    let cam = &ed.op.project.camera;
+    if ed.op.meta.camera.is_none() || !cam.show || d.w <= 0.0 || d.h <= 0.0 {
+        return;
+    }
+    match d.phase {
+        rune::Phase::Down => {
+            let size = cam.size * d.h;
+            let margin = 0.025 * d.h;
+            let cx = (cam.position[0] * d.w).clamp(size * 0.5 + margin, (d.w - size * 0.5 - margin).max(size * 0.5 + margin));
+            let cy = (cam.position[1] * d.h).clamp(size * 0.5 + margin, (d.h - size * 0.5 - margin).max(size * 0.5 + margin));
+            let inside = (d.x - cx).abs() <= size * 0.5 && (d.y - cy).abs() <= size * 0.5;
+            ed.drag_origin = inside.then_some(((cx / d.w) as f64, (cy / d.h) as f64));
+            d.data = 0.0;
+        }
+        rune::Phase::Move | rune::Phase::Up => {
+            let Some((x0, y0)) = ed.drag_origin else { return };
+            if d.cancelled() {
+                if d.data > 0.0 {
+                    ed.undo();
+                }
+                ed.drag_origin = None;
+                return;
+            }
+            if d.dx.abs() + d.dy.abs() > 0.5 {
+                let x = (x0 + (d.dx / d.w) as f64).clamp(0.0, 1.0) as f32;
+                let y = (y0 + (d.dy / d.h) as f64).clamp(0.0, 1.0) as f32;
+                ed.edit("cam-pos", |p| p.camera.position = [x, y]);
+                d.data = 1.0;
+            }
+            if d.phase == rune::Phase::Up {
+                ed.drag_origin = None;
+            }
+        }
+    }
 }
 
 fn transport(ed: &Editor, b: &Brand) -> El {
