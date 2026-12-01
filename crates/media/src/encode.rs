@@ -294,7 +294,21 @@ fn mjpeg_threads() -> usize {
     std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(2, 8)
 }
 
+/// Opens `candidate` tuned for `cfg`. Some OS encoders reject a tuning option on some machines
+/// (e.g. a Media Foundation scenario a driver doesn't implement), so a failed open is retried once
+/// with the encoder's own defaults before giving up.
 fn open_video_encoder(candidate: &'static str, cfg: &VideoConfig) -> Result<(ff::encoder::Video, Option<hw::UploadPool>)> {
+    match open_video_encoder_tuned(candidate, cfg, true) {
+        Ok(opened) => Ok(opened),
+        Err(e) if candidate != "mjpeg" => {
+            log::warn!("{candidate} rejected the tuned settings ({e}); retrying with its defaults");
+            open_video_encoder_tuned(candidate, cfg, false)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+fn open_video_encoder_tuned(candidate: &'static str, cfg: &VideoConfig, tuned: bool) -> Result<(ff::encoder::Video, Option<hw::UploadPool>)> {
     // "*_mf_hw" is h264_mf/hevc_mf with hardware MFTs forced.
     let (name, mf_hw) = match candidate.strip_suffix("_hw") {
         Some(base) => (base, true),
@@ -342,6 +356,17 @@ fn open_video_encoder(candidate: &'static str, cfg: &VideoConfig) -> Result<(ff:
     }
 
     let mut opts = ff::Dictionary::new();
+    if !tuned {
+        // Defaults, except what selects the encoder itself.
+        if name.ends_with("_videotoolbox") {
+            opts.set("allow_sw", "1");
+        }
+        if mf_hw {
+            opts.set("hw_encoding", "1");
+        }
+        let opened = enc.open_with(opts).ctx(format!("open {candidate} (defaults)"))?;
+        return Ok((opened, upload));
+    }
     match name {
         "h264_videotoolbox" | "hevc_videotoolbox" => {
             opts.set("allow_sw", "1");
@@ -574,6 +599,22 @@ impl Mp4Writer {
                 Ok(e) => {
                     opened = Some((name, e));
                     break;
+                }
+                Err(e) => last_err = Some(e),
+            }
+        }
+        // A recording must not fail because the OS encoder refused this size or setting: fall back
+        // to Motion JPEG (exports return the error, so the app can offer another encoder).
+        if opened.is_none() && only.is_none() && video.realtime && video.codec != Codec::Mjpeg {
+            let mjpeg = VideoConfig { codec: Codec::Mjpeg, ..video.clone() };
+            match VideoEnc::open("mjpeg", &mjpeg) {
+                Ok(e) => {
+                    log::warn!(
+                        "no {} encoder opened ({}); recording Motion JPEG instead",
+                        video.codec.label(),
+                        last_err.as_ref().map(ToString::to_string).unwrap_or_default()
+                    );
+                    opened = Some(("mjpeg", e));
                 }
                 Err(e) => last_err = Some(e),
             }

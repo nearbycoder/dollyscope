@@ -74,7 +74,8 @@ pub fn try_sample_project(library: &Path) -> Result<ProjectDir, String> {
     let dir = lib.create_dir("sample").map_err(|e| format!("library folder: {e}"))?;
     // Recorded as this computer would: H.264, or Motion JPEG without an H.264 encoder.
     let codec = media::encode::recording_codec(Codec::H264, W, H, FPS);
-    let cfg = VideoConfig { width: W, height: H, fps: FPS, codec, bitrate: 6_000_000, keyint_secs: 1.0, realtime: false };
+    // Encoded like a recording (realtime), which also falls back to Motion JPEG if the encoder refuses.
+    let cfg = VideoConfig { width: W, height: H, fps: FPS, codec, bitrate: 6_000_000, keyint_secs: 1.0, realtime: true };
     let mut w = Mp4Writer::create(&dir.file("screen.mp4"), &cfg, None, WriterOptions::default()).map_err(|e| format!("screen video ({codec:?}): {e}"))?;
     let screen_codec = w.codec_description();
     let n = (SECS * FPS) as usize;

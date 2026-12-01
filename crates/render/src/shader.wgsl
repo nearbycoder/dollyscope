@@ -278,5 +278,8 @@ fn fs(v: VOut) -> @location(0) vec4<f32> {
         let border = v.q * (cov - inner);
         return fill + border * (1.0 - fill.a);
     }
-    discard;
+    // Unknown kinds draw nothing. (A trailing `discard` is valid WGSL, but D3D's FXC rejects the
+    // HLSL it becomes: "not all control paths return a value".) Premultiplied transparent black
+    // leaves the target unchanged.
+    return vec4<f32>(0.0);
 }

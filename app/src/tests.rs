@@ -73,7 +73,9 @@ impl H {
     }
     /// Lets background jobs (spawned with `Ui::spawn`) land.
     fn wait(&mut self, what: &str, f: impl Fn(&Ui) -> bool) {
-        for _ in 0..600 {
+        // Generous: CI machines without a GPU composite exports on a software rasterizer.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(240);
+        while std::time::Instant::now() < deadline {
             self.rt.frame(1.0 / 60.0);
             if f(&self.rt.state) {
                 return;
