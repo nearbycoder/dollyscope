@@ -2,6 +2,14 @@
 [env]
 FFMPEG_DIR = { value = "third_party/ffmpeg/current", relative = true }
 PKG_CONFIG_PATH = { value = "third_party/ffmpeg/current/lib/pkgconfig", relative = true }
+# whisper.cpp (captions): never tune for the build machine's CPU (-march=native), or binaries built
+# in CI would crash on older processors. x86-64 builds target AVX2/FMA/F16C (every Mac that runs
+# macOS 13, and nearly every PC since 2013); Apple silicon uses NEON plus Metal.
+GGML_NATIVE = "OFF"
+GGML_AVX = "ON"
+GGML_AVX2 = "ON"
+GGML_FMA = "ON"
+GGML_F16C = "ON"
 
 [net]
 git-fetch-with-cli = true

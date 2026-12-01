@@ -197,7 +197,8 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: full-${{ matrix.ffmpeg }}
+          # v2: whisper.cpp built for a portable CPU baseline (see .cargo/config.toml).
+          shared-key: full-v2-${{ matrix.ffmpeg }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Test
