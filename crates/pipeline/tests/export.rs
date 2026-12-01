@@ -5,9 +5,7 @@ use std::sync::Arc;
 use media::audio::{AudioReader, WavSink};
 use media::decode::VideoDecoder;
 use media::encode::{Codec, Frame, Mp4Writer, VideoConfig, WriterOptions};
-use model::{
-    AudioTrackMeta, Click, CursorSample, InputLog, Project, ProjectDir, Range, RecordingMeta, SourceKind, SpeedRange, VideoTrackMeta,
-};
+use model::{AudioTrackMeta, Click, CursorSample, InputLog, Project, ProjectDir, Range, RecordingMeta, SourceKind, SpeedRange, VideoTrackMeta};
 use pipeline::{ExportFormat, ExportJob, ExportProgress, OpenProject, export};
 
 const W: u32 = 1280;
@@ -125,7 +123,15 @@ fn exports_mp4_and_gif_with_edits() {
     // Cancelling removes the partial file.
     let progress = Arc::new(ExportProgress::default());
     progress.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-    let job = ExportJob { format: ExportFormat::Mp4(Codec::H264), path: tmp.path().join("cancel.mp4"), width: w, height: h, fps: 30.0, quality: 0.5, watermark: false };
+    let job = ExportJob {
+        format: ExportFormat::Mp4(Codec::H264),
+        path: tmp.path().join("cancel.mp4"),
+        width: w,
+        height: h,
+        fps: 30.0,
+        quality: 0.5,
+        watermark: false,
+    };
     assert!(matches!(export(&op, &comp, &job, &progress), Err(pipeline::PipelineError::Cancelled)));
     assert!(!tmp.path().join("cancel.mp4").exists());
     assert!(std::fs::read_dir(tmp.path()).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().ends_with(".partial")));

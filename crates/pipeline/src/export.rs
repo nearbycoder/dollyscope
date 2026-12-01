@@ -100,7 +100,15 @@ fn run(op: &OpenProject, comp: &Arc<Composition>, job: &ExportJob, progress: &Ex
 
     match job.format {
         ExportFormat::Mp4(codec) => {
-            let video = VideoConfig { width: w, height: h, fps, codec, bitrate: VideoConfig::bitrate_for(w, h, fps, job.quality, false), keyint_secs: 2.0, realtime: false };
+            let video = VideoConfig {
+                width: w,
+                height: h,
+                fps,
+                codec,
+                bitrate: VideoConfig::bitrate_for(w, h, fps, job.quality, false),
+                keyint_secs: 2.0,
+                realtime: false,
+            };
             let mut mixer = Mixer::new(op);
             let audio = (!mixer.is_silent()).then(AudioConfig::default);
             let mut writer = Mp4Writer::create(tmp, &video, audio, WriterOptions { fragmented: false })?;

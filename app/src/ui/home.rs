@@ -10,14 +10,7 @@ use crate::theme::{Brand, icons};
 use crate::ui::widgets::*;
 
 pub fn view(s: &Ui, k: &Kit, b: &Brand, layer: &mut Vec<El>) -> El {
-    row()
-        .key("home")
-        .w_full()
-        .h_full()
-        .gap(18.0)
-        .padding(18.0)
-        .child(record_panel(s, k, b, layer))
-        .child(library(s, b).grow(1.0).min_w(0.0))
+    row().key("home").w_full().h_full().gap(18.0).padding(18.0).child(record_panel(s, k, b, layer)).child(library(s, b).grow(1.0).min_w(0.0))
 }
 
 fn record_panel(s: &Ui, k: &Kit, b: &Brand, layer: &mut Vec<El>) -> El {
@@ -33,7 +26,12 @@ fn record_panel(s: &Ui, k: &Kit, b: &Brand, layer: &mut Vec<El>) -> El {
         .h_full()
         .padding(18.0)
         .gap(16.0)
-        .child(col().gap(4.0).child(txt("New recording", 17.0, 700.0, b.ink)).child(txt("Record now — every effect stays editable afterwards.", 12.0, 400.0, b.muted).wrap()))
+        .child(
+            col()
+                .gap(4.0)
+                .child(txt("New recording", 17.0, 700.0, b.ink))
+                .child(txt("Record now — every effect stays editable afterwards.", 12.0, 400.0, b.muted).wrap()),
+        )
         .child(segmented_row(k, b, "target", "Capture", &["Display", "Window", "Area"], target_idx, |s, i| {
             s.settings.recording.target = [CaptureTarget::Display, CaptureTarget::Window, CaptureTarget::Area][i];
             s.save_settings();
@@ -71,7 +69,19 @@ fn record_panel(s: &Ui, k: &Kit, b: &Brand, layer: &mut Vec<El>) -> El {
         CaptureTarget::Window => {
             let names: Vec<String> = s.windows.iter().map(|w| if w.title.is_empty() { w.app.clone() } else { format!("{} — {}", w.app, w.title) }).collect();
             if names.is_empty() {
-                panel = panel.child(txt(if cfg!(target_os = "linux") { "You'll choose the window when recording starts." } else { "No windows to record. Open the app you want to show." }, 12.0, 400.0, b.muted).wrap());
+                panel = panel.child(
+                    txt(
+                        if cfg!(target_os = "linux") {
+                            "You'll choose the window when recording starts."
+                        } else {
+                            "No windows to record. Open the app you want to show."
+                        },
+                        12.0,
+                        400.0,
+                        b.muted,
+                    )
+                    .wrap(),
+                );
             } else {
                 let current = names.first().cloned();
                 panel = panel.child(
@@ -83,7 +93,9 @@ fn record_panel(s: &Ui, k: &Kit, b: &Brand, layer: &mut Vec<El>) -> El {
                         .on_toggle(|s: &mut Ui| s.open_select = if s.open_select == Some("window") { None } else { Some("window") })
                         .on_close(|s: &mut Ui| s.open_select = None)
                         .on_choose(|s: &mut Ui, v: &str, _| {
-                            if let Some(i) = s.windows.iter().position(|w| (if w.title.is_empty() { w.app.clone() } else { format!("{} — {}", w.app, w.title) }) == v) {
+                            if let Some(i) =
+                                s.windows.iter().position(|w| (if w.title.is_empty() { w.app.clone() } else { format!("{} — {}", w.app, w.title) }) == v)
+                            {
                                 let w = s.windows.remove(i);
                                 s.windows.insert(0, w);
                             }
@@ -119,10 +131,22 @@ fn record_panel(s: &Ui, k: &Kit, b: &Brand, layer: &mut Vec<El>) -> El {
             s.settings.recording.fps = if i == 1 { 60 } else { 30 };
             s.save_settings();
         }))
-        .child(segmented_row(k, b, "resolution", "Max resolution", &["1080p", "1440p", "4K"], match r.max_long_side { 0..=1920 => 0, 1921..=2560 => 1, _ => 2 }, |s, i| {
-            s.settings.recording.max_long_side = [1920, 2560, 3840][i];
-            s.save_settings();
-        }))
+        .child(segmented_row(
+            k,
+            b,
+            "resolution",
+            "Max resolution",
+            &["1080p", "1440p", "4K"],
+            match r.max_long_side {
+                0..=1920 => 0,
+                1921..=2560 => 1,
+                _ => 2,
+            },
+            |s, i| {
+                s.settings.recording.max_long_side = [1920, 2560, 3840][i];
+                s.save_settings();
+            },
+        ))
         .child(el().grow(1.0).min_h(8.0));
 
     let shortcut = rune::Chord::parse(&s.settings.record_shortcut).map(|c| c.label()).unwrap_or_default();
@@ -157,7 +181,12 @@ fn library(s: &Ui, b: &Brand) -> El {
         .w_full()
         .items_center()
         .justify_between()
-        .child(col().gap(2.0).child(txt("Recordings", 17.0, 700.0, b.ink)).child(txt(format!("{} in {}", s.library.len(), s.library_dir().display()), 11.5, 400.0, b.faint).truncate()))
+        .child(
+            col()
+                .gap(2.0)
+                .child(txt("Recordings", 17.0, 700.0, b.ink))
+                .child(txt(format!("{} in {}", s.library.len(), s.library_dir().display()), 11.5, 400.0, b.faint).truncate()),
+        )
         .child(button(b, "open-library-folder", "Show in Folder", Some(&icons::FOLDER), false, |s, tx| {
             let dir = s.library_dir();
             let _ = std::fs::create_dir_all(&dir);
@@ -191,17 +220,18 @@ fn library(s: &Ui, b: &Brand) -> El {
             .cursor(rune::Cursor::Pointer)
             .on_press(move |s: &mut Ui| s.open_editor(dir.clone()))
             .on_secondary_press(move |s: &mut Ui, _, _| s.confirm_delete = Some(dir2.clone()))
-            .child(pic.child(
-                row()
-                    .pin(None, None, Some(8.0), Some(8.0))
-                    .h(20.0)
-                    .px(7.0)
-                    .items_center()
-                    .radius(6.0)
-                    .fill(Color::BLACK.alpha(0.65))
-                    .child(txt(format_duration(entry.duration), 11.0, 600.0, Color::WHITE)),
-            ))
-            .child(col().gap(2.0).child(txt(&entry.title, 13.0, 600.0, b.ink).truncate()).child(txt(format!("{} · {}", short_date(&entry.created_at), entry.source), 11.5, 400.0, b.muted).truncate()));
+            .child(pic.child(row().pin(None, None, Some(8.0), Some(8.0)).h(20.0).px(7.0).items_center().radius(6.0).fill(Color::BLACK.alpha(0.65)).child(txt(
+                format_duration(entry.duration),
+                11.0,
+                600.0,
+                Color::WHITE,
+            ))))
+            .child(
+                col()
+                    .gap(2.0)
+                    .child(txt(&entry.title, 13.0, 600.0, b.ink).truncate())
+                    .child(txt(format!("{} · {}", short_date(&entry.created_at), entry.source), 11.5, 400.0, b.muted).truncate()),
+            );
         grid = grid.child(card);
     }
     col().key("library").w_full().h_full().gap(16.0).child(header).child(el().w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec::default()).child(grid))
@@ -220,7 +250,12 @@ fn empty_state(s: &Ui, b: &Brand) -> El {
         .fill(b.panel.alpha(0.6))
         .child(icon(&icons::SPARKLE, 34.0).color(b.amber))
         .child(txt("Your first take is one click away", 18.0, 700.0, b.ink))
-        .child(txt("Hit Record, do your thing, stop. Dollyscope adds the zooms, the glide and the backdrop.", 13.0, 400.0, b.muted).align(rune::Align::Center).max_w(420.0).wrap())
+        .child(
+            txt("Hit Record, do your thing, stop. Dollyscope adds the zooms, the glide and the backdrop.", 13.0, 400.0, b.muted)
+                .align(rune::Align::Center)
+                .max_w(420.0)
+                .wrap(),
+        )
         .child(row().gap(6.0).items_center().child(txt("Start or stop from anywhere with", 12.0, 400.0, b.faint)).child(keycap(b, &shortcut)))
 }
 

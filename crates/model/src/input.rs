@@ -251,10 +251,7 @@ mod tests {
 
     #[test]
     fn cursor_samples_round_trip_as_compact_arrays() {
-        let log = InputLog {
-            cursor: vec![CursorSample { t: 0.5, x: 10.0, y: 20.0, shape: 1 }],
-            ..Default::default()
-        };
+        let log = InputLog { cursor: vec![CursorSample { t: 0.5, x: 10.0, y: 20.0, shape: 1 }], ..Default::default() };
         let json = serde_json::to_string(&log).unwrap();
         assert!(json.contains("[0.5,10.0,20.0,1]"), "{json}");
         let back: InputLog = serde_json::from_str(&json).unwrap();
@@ -264,10 +261,7 @@ mod tests {
     #[test]
     fn interpolates_cursor_between_samples_and_clamps_at_ends() {
         let log = InputLog {
-            cursor: vec![
-                CursorSample { t: 1.0, x: 0.0, y: 0.0, shape: 0 },
-                CursorSample { t: 2.0, x: 100.0, y: 50.0, shape: 0 },
-            ],
+            cursor: vec![CursorSample { t: 1.0, x: 0.0, y: 0.0, shape: 0 }, CursorSample { t: 2.0, x: 100.0, y: 50.0, shape: 0 }],
             ..Default::default()
         };
         assert_eq!(log.cursor_at(0.0), Some((0.0, 0.0)));

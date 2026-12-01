@@ -29,10 +29,14 @@ pub fn begin(s: &mut Ui, tx: &mut Tx) {
     }
     if cfg!(target_os = "macos") && capture::permissions().screen != capture::Permission::Granted && !s.headless {
         capture::request_screen_permission();
-        s.toast(ToastKind::Info, "Allow screen recording", "Turn on Dollyscope in System Settings → Privacy & Security → Screen & System Audio Recording, then try again.");
+        s.toast(
+            ToastKind::Info,
+            "Allow screen recording",
+            "Turn on Dollyscope in System Settings → Privacy & Security → Screen & System Audio Recording, then try again.",
+        );
         return;
     }
-    if s.settings.recording.target == CaptureTarget::Area  {
+    if s.settings.recording.target == CaptureTarget::Area {
         show_pickers(s, tx);
         return;
     }

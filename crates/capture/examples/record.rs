@@ -42,7 +42,15 @@ fn main() {
     println!("stopped in {:?}", t.elapsed());
     println!("{}", serde_json::to_string_pretty(&meta).unwrap());
     let input = dir.load_input(&meta).unwrap();
-    println!("input: {} cursor samples, {} clicks, {} keys, {} shapes {:?}, {} activity regions", input.cursor.len(), input.clicks.len(), input.keys.len(), input.shapes.len(), input.shapes.iter().map(|s| s.kind).collect::<Vec<_>>(), input.activity.len());
+    println!(
+        "input: {} cursor samples, {} clicks, {} keys, {} shapes {:?}, {} activity regions",
+        input.cursor.len(),
+        input.clicks.len(),
+        input.keys.len(),
+        input.shapes.len(),
+        input.shapes.iter().map(|s| s.kind).collect::<Vec<_>>(),
+        input.activity.len()
+    );
     for e in std::fs::read_dir(dir.path()).unwrap().flatten() {
         println!("  {} {} bytes", e.file_name().to_string_lossy(), e.metadata().map(|m| m.len()).unwrap_or(0));
     }

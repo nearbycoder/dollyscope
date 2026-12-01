@@ -129,17 +129,9 @@ impl Composition {
             Vec::new()
         };
 
-        let chips = if p.keystrokes.show {
-            keys::visible(&self.chips, t_src).into_iter().map(|(c, a)| (c.text.clone(), a)).collect()
-        } else {
-            Vec::new()
-        };
+        let chips = if p.keystrokes.show { keys::visible(&self.chips, t_src).into_iter().map(|(c, a)| (c.text.clone(), a)).collect() } else { Vec::new() };
 
-        let caption = if p.captions.show {
-            p.captions.segments.iter().find(|s| t_src >= s.start && t_src < s.end).map(|s| s.text.clone())
-        } else {
-            None
-        };
+        let caption = if p.captions.show { p.captions.segments.iter().find(|s| t_src >= s.start && t_src < s.end).map(|s| s.text.clone()) } else { None };
 
         let webcam = match (self.webcam_offset, p.camera.show) {
             (Some(offset), true) => Some(WebcamFrame {
@@ -170,7 +162,16 @@ mod tests {
             app_version: "1".into(),
             platform: "macos".into(),
             source: SourceKind::Display { name: "d".into() },
-            screen: VideoTrackMeta { file: "screen.mp4".into(), width: 1920, height: 1080, fps: 60.0, codec: "h264".into(), start_offset: 0.0, duration, scale: 2.0 },
+            screen: VideoTrackMeta {
+                file: "screen.mp4".into(),
+                width: 1920,
+                height: 1080,
+                fps: 60.0,
+                codec: "h264".into(),
+                start_offset: 0.0,
+                duration,
+                scale: 2.0,
+            },
             camera: None,
             mic: None,
             system_audio: None,

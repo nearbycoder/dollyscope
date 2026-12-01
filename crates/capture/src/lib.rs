@@ -89,7 +89,10 @@ pub enum Target {
     Display(String),
     Window(u64),
     /// A rectangle on a display, in that display's local coordinates (same units as its bounds).
-    Area { display: String, rect: [f64; 4] },
+    Area {
+        display: String,
+        rect: [f64; 4],
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -216,7 +216,15 @@ pub fn windows() -> Result<Vec<Window>> {
         if name.is_empty() || name == "Window Server" || name == "Dock" {
             continue;
         }
-        out.push(Window { id: w.window_id() as u64, app: name, title: w.title().unwrap_or_default(), x: f.origin.x, y: f.origin.y, width: f.size.width, height: f.size.height });
+        out.push(Window {
+            id: w.window_id() as u64,
+            app: name,
+            title: w.title().unwrap_or_default(),
+            x: f.origin.x,
+            y: f.origin.y,
+            width: f.size.width,
+            height: f.size.height,
+        });
     }
     Ok(out)
 }
@@ -354,7 +362,8 @@ pub fn start_screen(cfg: &StreamConfig, sink: Arc<dyn Sink>) -> Result<Box<dyn S
             let f = d.frame();
             let s = display_scale(d.display_id());
             let (w, h) = fit(f.size.width * s, f.size.height * s, cfg.max_long_side);
-            let filter = SCContentFilter::create().with_display(d).with_excluding_applications(&own, &[]).build().map_err(|e| CaptureError::Failed(format!("{e:?}")))?;
+            let filter =
+                SCContentFilter::create().with_display(d).with_excluding_applications(&own, &[]).build().map_err(|e| CaptureError::Failed(format!("{e:?}")))?;
             let g = Geometry { origin_x: f.origin.x, origin_y: f.origin.y, scale_x: w as f64 / f.size.width, scale_y: h as f64 / f.size.height };
             let name = describe_display(d, 0).name;
             (filter, w, h, g, SourceKind::Display { name }, s, None, None)
@@ -365,7 +374,8 @@ pub fn start_screen(cfg: &StreamConfig, sink: Arc<dyn Sink>) -> Result<Box<dyn S
             let s = display_scale(d.display_id());
             let [rx, ry, rw, rh] = *rect;
             let (w, h) = fit(rw * s, rh * s, cfg.max_long_side);
-            let filter = SCContentFilter::create().with_display(d).with_excluding_applications(&own, &[]).build().map_err(|e| CaptureError::Failed(format!("{e:?}")))?;
+            let filter =
+                SCContentFilter::create().with_display(d).with_excluding_applications(&own, &[]).build().map_err(|e| CaptureError::Failed(format!("{e:?}")))?;
             let g = Geometry { origin_x: f.origin.x + rx, origin_y: f.origin.y + ry, scale_x: w as f64 / rw, scale_y: h as f64 / rh };
             let name = describe_display(d, 0).name;
             (filter, w, h, g, SourceKind::Area { display: name }, s, None, Some(CGRect::new(rx, ry, rw, rh)))
@@ -378,7 +388,10 @@ pub fn start_screen(cfg: &StreamConfig, sink: Arc<dyn Sink>) -> Result<Box<dyn S
                 .iter()
                 .find(|d| {
                     let df = d.frame();
-                    f.origin.x >= df.origin.x && f.origin.x < df.origin.x + df.size.width && f.origin.y >= df.origin.y && f.origin.y < df.origin.y + df.size.height
+                    f.origin.x >= df.origin.x
+                        && f.origin.x < df.origin.x + df.size.width
+                        && f.origin.y >= df.origin.y
+                        && f.origin.y < df.origin.y + df.size.height
                 })
                 .map(|d| display_scale(d.display_id()))
                 .unwrap_or(2.0);
@@ -579,12 +592,7 @@ extern "C" fn tap_callback(_proxy: *mut c_void, kind: u32, event: *mut c_void, u
     let time = crate::clock::now();
     let code = unsafe { CGEventGetIntegerValueField(event, 9) } as u16; // kCGKeyboardEventKeycode
     let flags = unsafe { CGEventGetFlags(event) };
-    let mods = Mods {
-        shift: flags & 0x0002_0000 != 0,
-        ctrl: flags & 0x0004_0000 != 0,
-        alt: flags & 0x0008_0000 != 0,
-        cmd: flags & 0x0010_0000 != 0,
-    };
+    let mods = Mods { shift: flags & 0x0002_0000 != 0, ctrl: flags & 0x0004_0000 != 0, alt: flags & 0x0008_0000 != 0, cmd: flags & 0x0010_0000 != 0 };
     let (label, special) = match special_key(code) {
         Some(l) => (Some(l.to_string()), true),
         None => {
@@ -636,8 +644,8 @@ fn special_key(code: u16) -> Option<&'static str> {
 
 fn us_key(code: u16) -> Option<&'static str> {
     const KEYS: [&str; 51] = [
-        "A", "S", "D", "F", "H", "G", "Z", "X", "C", "V", "§", "B", "Q", "W", "E", "R", "Y", "T", "1", "2", "3", "4", "6", "5", "=", "9", "7", "-", "8", "0", "]", "O",
-        "U", "[", "I", "P", "", "L", "J", "'", "K", ";", "\\", ",", "/", "N", "M", ".", "", "", "`",
+        "A", "S", "D", "F", "H", "G", "Z", "X", "C", "V", "§", "B", "Q", "W", "E", "R", "Y", "T", "1", "2", "3", "4", "6", "5", "=", "9", "7", "-", "8", "0",
+        "]", "O", "U", "[", "I", "P", "", "L", "J", "'", "K", ";", "\\", ",", "/", "N", "M", ".", "", "", "`",
     ];
     KEYS.get(code as usize).copied().filter(|s| !s.is_empty())
 }

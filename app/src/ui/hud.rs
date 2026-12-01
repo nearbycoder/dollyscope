@@ -81,20 +81,33 @@ pub fn view(h: &Hud, _cx: &mut Cx<Hud>) -> El {
             let m = (elapsed / 60.0).floor() as u64;
             let sec = elapsed as u64 % 60;
             let dot = el().size(10.0, 10.0).radius(5.0).fill(if paused { b.muted } else { b.tally });
-            let meter = el().w(28.0).h(4.0).radius(2.0).fill(Color::WHITE.alpha(0.15)).child(el().h_full().w((28.0 * level.clamp(0.0, 1.0)).max(2.0)).radius(2.0).fill(b.good));
+            let meter = el()
+                .w(28.0)
+                .h(4.0)
+                .radius(2.0)
+                .fill(Color::WHITE.alpha(0.15))
+                .child(el().h_full().w((28.0 * level.clamp(0.0, 1.0)).max(2.0)).radius(2.0).fill(b.good));
             pill.child(dot)
                 .child(txt(format!("{m}:{sec:02}"), 14.0, 650.0, Color::WHITE).key("hud-elapsed"))
                 .child(meter)
                 .child(el().w(1.0).h(20.0).fill(Color::WHITE.alpha(0.15)))
-                .child(hud_button("hud-pause", if paused { &icons::PLAY } else { &icons::PAUSE }, if paused { "Resume" } else { "Pause" }, Color::WHITE, |h, _| {
-                    app_do(h, |s, _| recording::pause_resume(s))
-                }))
+                .child(hud_button(
+                    "hud-pause",
+                    if paused { &icons::PLAY } else { &icons::PAUSE },
+                    if paused { "Resume" } else { "Pause" },
+                    Color::WHITE,
+                    |h, _| app_do(h, |s, _| recording::pause_resume(s)),
+                ))
                 .child(hud_button("hud-stop", &icons::STOP, "Stop and edit", b.tally, |h, _| app_do(h, recording::stop)))
-                .child(hud_button("hud-restart", &icons::RESTART, "Restart", Color::WHITE.alpha(0.8), |h, _| app_do(h, |s, tx| recording::discard(s, true, tx))))
+                .child(hud_button("hud-restart", &icons::RESTART, "Restart", Color::WHITE.alpha(0.8), |h, _| {
+                    app_do(h, |s, tx| recording::discard(s, true, tx))
+                }))
                 .child(hud_button("hud-discard", &icons::TRASH, "Discard", Color::WHITE.alpha(0.8), |h, _| app_do(h, |s, tx| recording::discard(s, false, tx))))
                 .child(txt(h.shortcut.clone(), 11.0, 500.0, Color::WHITE.alpha(0.45)))
         }
-        HudMode::Saving => pill.child(rune_kit::Spinner::new().size(14.0).color(Color::WHITE).build(&crate::theme::kit(true))).child(txt("Saving…", 14.0, 600.0, Color::WHITE)),
+        HudMode::Saving => {
+            pill.child(rune_kit::Spinner::new().size(14.0).color(Color::WHITE).build(&crate::theme::kit(true))).child(txt("Saving…", 14.0, 600.0, Color::WHITE))
+        }
     };
     row().w_full().h_full().center().child(content)
 }
@@ -206,15 +219,12 @@ pub fn picker_view(p: &Picker, _cx: &mut Cx<Picker>) -> El {
                         .absolute(x, (y + h + 10.0).max(0.0))
                         .gap(8.0)
                         .items_center()
-                        .child(
-                            row()
-                                .h(28.0)
-                                .px(10.0)
-                                .items_center()
-                                .radius(8.0)
-                                .fill(Color::BLACK.alpha(0.7))
-                                .child(txt(format!("{} × {}", w.round(), h.round()), 12.0, 600.0, Color::WHITE)),
-                        )
+                        .child(row().h(28.0).px(10.0).items_center().radius(8.0).fill(Color::BLACK.alpha(0.7)).child(txt(
+                            format!("{} × {}", w.round(), h.round()),
+                            12.0,
+                            600.0,
+                            Color::WHITE,
+                        )))
                         .child(
                             row()
                                 .key("picker-record")

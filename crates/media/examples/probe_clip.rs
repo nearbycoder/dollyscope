@@ -10,7 +10,9 @@ fn main() {
     let uv = vec![128u8; (w * h / 2) as usize];
     for i in 0..60 {
         wr.write_video(i as f64 / 30.0, Frame::Nv12 { y: &y, y_stride: w as usize, uv: &uv, uv_stride: w as usize }).unwrap();
-        if audio { wr.write_audio(&vec![0.1f32; 1600 * 2]).unwrap(); }
+        if audio {
+            wr.write_audio(&vec![0.1f32; 1600 * 2]).unwrap();
+        }
     }
     wr.finish().unwrap();
 }

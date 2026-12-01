@@ -4,8 +4,8 @@
 
 mod autopilot;
 mod captioning;
-mod desktop_integration;
 mod codecs;
+mod desktop_integration;
 mod fixtures;
 mod license_store;
 mod paths;
@@ -137,7 +137,9 @@ pub fn on_open_url(s: &mut Ui, url: &str, tx: &mut Tx) {
 /// A `.dollyscope` project opened from the file manager (or dropped on the Dock icon) opens in the
 /// editor; anything else is ignored.
 pub fn on_open_files(s: &mut Ui, paths: &[std::path::PathBuf], _tx: &mut Tx) {
-    let Some(path) = paths.iter().find(|p| p.is_dir() && p.extension().is_some_and(|e| e == model::library::BUNDLE_EXT) && p.join(model::library::RECORDING_FILE).exists()) else {
+    let Some(path) =
+        paths.iter().find(|p| p.is_dir() && p.extension().is_some_and(|e| e == model::library::BUNDLE_EXT) && p.join(model::library::RECORDING_FILE).exists())
+    else {
         return;
     };
     if s.recording.is_some() {
@@ -197,7 +199,10 @@ fn menu_items() -> Vec<MenuItem<Ui>> {
             s.license_error = None;
         })
         .id("enter-license"),
-        MenuItem::new("New Recording", |s: &mut Ui, tx| recording::begin(s, tx)).id("new-recording").menu("File").key_equivalent("cmd+n".parse().expect("chord")),
+        MenuItem::new("New Recording", |s: &mut Ui, tx| recording::begin(s, tx))
+            .id("new-recording")
+            .menu("File")
+            .key_equivalent("cmd+n".parse().expect("chord")),
         MenuItem::new("Export…", |s: &mut Ui, _| {
             if s.editor.is_some() {
                 s.export.open = true;
@@ -271,7 +276,14 @@ fn open_sample(s: &mut Ui, t: f64, tab: crate::state::Tab) {
 }
 
 pub fn spec() -> AppSpec<Ui> {
-    AppSpec { scenes: SCENES, setup: Some(setup), poll: Some(poll), on_key: Some(on_key), min_size: Some((980.0, 660.0)), ..AppSpec::new("Dollyscope", (1320.0, 860.0), init, ui::view) }
+    AppSpec {
+        scenes: SCENES,
+        setup: Some(setup),
+        poll: Some(poll),
+        on_key: Some(on_key),
+        min_size: Some((980.0, 660.0)),
+        ..AppSpec::new("Dollyscope", (1320.0, 860.0), init, ui::view)
+    }
 }
 
 #[cfg(test)]
@@ -377,7 +389,8 @@ fn main() {
         let handle = app.handle();
 
         let hud = app.overlay(
-            OverlaySpec { margin: 14.0, interactive: true, ..OverlaySpec::new("Dollyscope recording", (480.0, 60.0), ui::hud::view) }.options(OverlayOptions { exclude_from_capture: true, ..Default::default() }),
+            OverlaySpec { margin: 14.0, interactive: true, ..OverlaySpec::new("Dollyscope recording", (480.0, 60.0), ui::hud::view) }
+                .options(OverlayOptions { exclude_from_capture: true, ..Default::default() }),
             ui::hud::Hud { app: Some(handle.clone()), ..Default::default() },
         );
         let mut pickers = Vec::new();

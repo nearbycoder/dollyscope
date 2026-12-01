@@ -11,15 +11,20 @@ use crate::ui::{entitlement_badge, inspector, timeline};
 
 pub fn view(s: &Ui, k: &Kit, b: &Brand, layer: &mut Vec<El>) -> El {
     let Some(ed) = &s.editor else { return el() };
-    col().key("editor").w_full().h_full().child(header(s, ed, b)).child(
-        row()
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .child(col().grow(1.0).min_w(0.0).h_full().child(preview(ed, b).grow(1.0).min_h(0.0)).child(transport(ed, b)))
-            .child(inspector::view(s, ed, k, b, layer)),
-    )
-    .child(timeline::view(s, ed, b))
+    col()
+        .key("editor")
+        .w_full()
+        .h_full()
+        .child(header(s, ed, b))
+        .child(
+            row()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .child(col().grow(1.0).min_w(0.0).h_full().child(preview(ed, b).grow(1.0).min_h(0.0)).child(transport(ed, b)))
+                .child(inspector::view(s, ed, k, b, layer)),
+        )
+        .child(timeline::view(s, ed, b))
 }
 
 fn header(s: &Ui, ed: &Editor, b: &Brand) -> El {

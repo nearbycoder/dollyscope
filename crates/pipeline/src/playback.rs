@@ -25,7 +25,16 @@ impl Playback {
     pub fn start(op: &OpenProject, t: f64, end: f64) -> Self {
         let frames = Arc::new(AtomicU64::new(0));
         let stop = Arc::new(AtomicBool::new(false));
-        let mut pb = Self { start_t: t, end_t: end, frames: frames.clone(), rate: MIX_RATE, started: std::time::Instant::now(), stream: None, feeder: None, stop: stop.clone() };
+        let mut pb = Self {
+            start_t: t,
+            end_t: end,
+            frames: frames.clone(),
+            rate: MIX_RATE,
+            started: std::time::Instant::now(),
+            stream: None,
+            feeder: None,
+            stop: stop.clone(),
+        };
         let mut mixer = Mixer::new(op);
         if mixer.is_silent() {
             return pb;

@@ -71,11 +71,8 @@ pub fn top_bar(s: &Ui, b: &Brand, title: Option<&str>) -> El {
         None => left = left.child(txt("Dollyscope", 15.0, 700.0, b.ink)),
     }
     let status = entitlement_badge(s, b);
-    let right = row()
-        .gap(6.0)
-        .items_center()
-        .child(status)
-        .child(icon_button(b, "open-settings", &icons::GEAR, "Settings", s.screen == Screen::Settings, |s, _| {
+    let right =
+        row().gap(6.0).items_center().child(status).child(icon_button(b, "open-settings", &icons::GEAR, "Settings", s.screen == Screen::Settings, |s, _| {
             s.screen = Screen::Settings;
             s.settings_tab = SettingsTab::General;
         }));
@@ -158,7 +155,10 @@ pub fn license_dialog(s: &Ui, k: &Kit, b: &Brand) -> El {
         .border(1.0, b.line)
         .shadow(20.0, 60.0, Color::BLACK.alpha(0.45))
         .child(row().gap(10.0).items_center().child(icon(&icons::KEY, 20.0).color(b.amber)).child(txt("Enter your license key", 16.0, 700.0, b.ink)))
-        .child(txt("Paste the key from your purchase email or the success page. It's checked on this computer — nothing is sent anywhere.", 12.5, 400.0, b.muted).wrap())
+        .child(
+            txt("Paste the key from your purchase email or the success page. It's checked on this computer — nothing is sent anywhere.", 12.5, 400.0, b.muted)
+                .wrap(),
+        )
         .child(el().key("license-field").w_full().min_h(64.0).padding(10.0).radius(9.0).fill(b.raised).border(1.0, b.line).child(field.wrap()));
     if let Some(e) = &s.license_error {
         body = body.child(txt(e, 12.5, 500.0, b.tally).key("license-error").wrap());
@@ -219,21 +219,22 @@ fn confirm_delete(s: &Ui, b: &Brand) -> El {
         .border(1.0, b.line)
         .child(txt("Move this recording to the trash?", 16.0, 700.0, b.ink))
         .child(txt(format!("“{name}” moves to the library's .trash folder. You can restore it from there."), 12.5, 400.0, b.muted).wrap())
-        .child(
-            row()
-                .gap(8.0)
-                .justify_end()
-                .child(button(b, "delete-cancel", "Cancel", None, false, |s, _| s.confirm_delete = None))
-                .child(button(b, "delete-confirm", "Move to Trash", Some(&icons::TRASH), true, |s, _| {
-                    if let Some(d) = s.confirm_delete.take() {
-                        let lib = model::Library::new(s.library_dir());
-                        if let Err(e) = lib.trash(&d) {
-                            s.toast(ToastKind::Error, "Couldn't move it", e.to_string());
-                        }
-                        s.refresh_library();
+        .child(row().gap(8.0).justify_end().child(button(b, "delete-cancel", "Cancel", None, false, |s, _| s.confirm_delete = None)).child(button(
+            b,
+            "delete-confirm",
+            "Move to Trash",
+            Some(&icons::TRASH),
+            true,
+            |s, _| {
+                if let Some(d) = s.confirm_delete.take() {
+                    let lib = model::Library::new(s.library_dir());
+                    if let Err(e) = lib.trash(&d) {
+                        s.toast(ToastKind::Error, "Couldn't move it", e.to_string());
                     }
-                })),
-        );
+                    s.refresh_library();
+                }
+            },
+        )));
     el().key("delete-dialog")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .center()

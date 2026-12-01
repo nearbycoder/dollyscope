@@ -46,7 +46,9 @@ impl TrialState {
 pub enum Entitlement {
     Licensed(License),
     /// Whole days left, rounded up (14 on day one, 1 on the last day).
-    Trial { days_left: i64 },
+    Trial {
+        days_left: i64,
+    },
     TrialExpired,
 }
 

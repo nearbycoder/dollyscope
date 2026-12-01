@@ -5,18 +5,20 @@ use std::mem::size_of;
 
 use ::windows::Win32::Devices::Display::{
     DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_DEVICE_INFO_TYPE,
-    DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED,
-    DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME, DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes,
-    QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
+    DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL,
+    DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED, DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME,
+    DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
 };
 use ::windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, FALSE, HWND, LPARAM, LUID, RECT, TRUE};
 use ::windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
-use ::windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW, MonitorFromWindow};
+use ::windows::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW, MonitorFromWindow,
+};
 use ::windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
 use ::windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use ::windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GWL_EXSTYLE, GetClassNameW, GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, MONITORINFOF_PRIMARY, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    EnumChildWindows, EnumWindows, GWL_EXSTYLE, GetClassNameW, GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
+    IsIconic, IsWindowVisible, MONITORINFOF_PRIMARY, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 use ::windows::core::{BOOL, PWSTR};
 
@@ -44,7 +46,16 @@ pub fn displays() -> Result<Vec<Display>> {
     let _dpi = DpiScope::per_monitor();
     Ok(monitors()
         .into_iter()
-        .map(|m| Display { id: m.device, name: m.name, x: m.x as f64, y: m.y as f64, width: m.width as f64, height: m.height as f64, scale: m.scale, primary: m.primary })
+        .map(|m| Display {
+            id: m.device,
+            name: m.name,
+            x: m.x as f64,
+            y: m.y as f64,
+            width: m.width as f64,
+            height: m.height as f64,
+            scale: m.scale,
+            primary: m.primary,
+        })
         .collect())
 }
 
@@ -132,7 +143,12 @@ fn monitor_names() -> HashMap<String, (Option<String>, bool)> {
     for path in paths.iter().take(path_count as usize) {
         let (source_info, target_info) = (path.sourceInfo, path.targetInfo);
         let mut source = DISPLAYCONFIG_SOURCE_DEVICE_NAME {
-            header: info_header(DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>(), source_info.adapterId, source_info.id),
+            header: info_header(
+                DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+                size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>(),
+                source_info.adapterId,
+                source_info.id,
+            ),
             ..Default::default()
         };
         // SAFETY: the header starts `source` and its type and size describe the whole struct.
@@ -140,14 +156,21 @@ fn monitor_names() -> HashMap<String, (Option<String>, bool)> {
             continue;
         }
         let mut target = DISPLAYCONFIG_TARGET_DEVICE_NAME {
-            header: info_header(DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>(), target_info.adapterId, target_info.id),
+            header: info_header(
+                DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
+                size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>(),
+                target_info.adapterId,
+                target_info.id,
+            ),
             ..Default::default()
         };
         // SAFETY: as above, for `target`.
         let named = unsafe { DisplayConfigGetDeviceInfo((&mut target as *mut DISPLAYCONFIG_TARGET_DEVICE_NAME).cast()) } == 0;
         let friendly = named.then(|| from_wide(&target.monitorFriendlyDeviceName)).filter(|n| !n.trim().is_empty());
         let tech = target_info.outputTechnology;
-        let internal = tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL || tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED || tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED;
+        let internal = tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL
+            || tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED
+            || tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED;
         out.insert(from_wide(&source.viewGdiDeviceName), (friendly, internal));
     }
     out
@@ -160,7 +183,8 @@ pub fn windows() -> Result<Vec<Window>> {
     let _dpi = DpiScope::per_monitor();
     let mut handles: Vec<HWND> = Vec::new();
     // SAFETY: the callback runs only during this call, while `handles` is alive and unborrowed.
-    unsafe { EnumWindows(Some(collect_window), LPARAM(&mut handles as *mut Vec<HWND> as isize)) }.map_err(|e| CaptureError::Failed(format!("listing windows: {e}")))?;
+    unsafe { EnumWindows(Some(collect_window), LPARAM(&mut handles as *mut Vec<HWND> as isize)) }
+        .map_err(|e| CaptureError::Failed(format!("listing windows: {e}")))?;
     let me = std::process::id();
     Ok(handles.into_iter().filter_map(|h| capturable(h, me)).collect())
 }

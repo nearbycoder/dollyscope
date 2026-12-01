@@ -271,7 +271,13 @@ fn settings_tabs_and_accessibility() {
     let mut h = harness(onboarded);
     h.click("open-settings");
     assert_eq!(h.rt.state.screen, Screen::Settings);
-    for (tab, panel) in [("general", "settings-general"), ("recording", "settings-recording"), ("license", "settings-license"), ("updates", "settings-updates"), ("about", "settings-about")] {
+    for (tab, panel) in [
+        ("general", "settings-general"),
+        ("recording", "settings-recording"),
+        ("license", "settings-license"),
+        ("updates", "settings-updates"),
+        ("about", "settings-about"),
+    ] {
         h.click(&format!("settings-tab-{tab}"));
         assert!(h.has(panel), "{panel}");
         h.snap(&format!("settings-{tab}"));
@@ -317,7 +323,13 @@ fn editor_keyboard_edits_undo_and_export() {
     h.key(Key::Backspace, Mods::default());
     assert!(h.rt.state.editor.as_ref().unwrap().op.project.timeline.speed.is_empty(), "delete the selected span");
     // Inspector tabs.
-    for (tab, panel) in [("tab-frame", "panel-frame"), ("tab-cursor", "panel-cursor"), ("tab-zoom", "panel-zoom"), ("tab-audio", "panel-audio"), ("tab-background", "panel-background")] {
+    for (tab, panel) in [
+        ("tab-frame", "panel-frame"),
+        ("tab-cursor", "panel-cursor"),
+        ("tab-zoom", "panel-zoom"),
+        ("tab-audio", "panel-audio"),
+        ("tab-background", "panel-background"),
+    ] {
         h.click(tab);
         assert!(h.has(panel), "{panel}");
     }
@@ -390,7 +402,16 @@ fn webcam_bubble_drags_in_the_preview() {
         s.open_editor(dir);
         // Pretend the sample has a camera track (the preview isn't decoded in headless runs).
         let ed = s.editor.as_mut().unwrap();
-        ed.op.meta.camera = Some(model::VideoTrackMeta { file: "camera.mp4".into(), width: 1280, height: 720, fps: 30.0, codec: "h264".into(), start_offset: 0.0, duration: 6.0, scale: 1.0 });
+        ed.op.meta.camera = Some(model::VideoTrackMeta {
+            file: "camera.mp4".into(),
+            width: 1280,
+            height: 720,
+            fps: 30.0,
+            codec: "h264".into(),
+            start_offset: 0.0,
+            duration: 6.0,
+            scale: 1.0,
+        });
         ed.op.project.camera.show = true;
         ed.op.project.camera.size = 0.3;
         ed.op.project.camera.position = [0.8, 0.7];
@@ -580,7 +601,12 @@ fn update_card_shows_download_progress_and_verification() {
             version: "1.0.1".into(),
             notes: "Fixes.".into(),
             url: "https://example.invalid/download/".into(),
-            asset: Some(licensing::UpdateAsset { name: "Dollyscope-1.0.1.dmg".into(), url: "https://example.invalid/x.dmg".into(), sha256: "00".repeat(32), size: 42 << 20 }),
+            asset: Some(licensing::UpdateAsset {
+                name: "Dollyscope-1.0.1.dmg".into(),
+                url: "https://example.invalid/x.dmg".into(),
+                sha256: "00".repeat(32),
+                size: 42 << 20,
+            }),
             ..Default::default()
         });
     });

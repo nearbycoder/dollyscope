@@ -37,25 +37,73 @@ const FADE_OUT: f64 = 0.28;
 pub const MAX_CHIPS: usize = 3;
 
 const SPECIAL: &[&str] = &[
-    "Enter", "Return", "Escape", "Esc", "Tab", "Delete", "Up", "Down", "Left", "Right", "Home", "End", "PageUp", "PageDown",
-    "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
+    "Enter", "Return", "Escape", "Esc", "Tab", "Delete", "Up", "Down", "Left", "Right", "Home", "End", "PageUp", "PageDown", "F1", "F2", "F3", "F4", "F5",
+    "F6", "F7", "F8", "F9", "F10", "F11", "F12",
 ];
 
 fn key_label(key: &str, platform: Platform) -> String {
     let mac = platform == Platform::Mac;
     match key {
-        "Enter" | "Return" => if mac { "↩".into() } else { "Enter".into() },
-        "Escape" | "Esc" => if mac { "⎋".into() } else { "Esc".into() },
-        "Tab" => if mac { "⇥".into() } else { "Tab".into() },
-        "Backspace" => if mac { "⌫".into() } else { "Backspace".into() },
-        "Delete" => if mac { "⌦".into() } else { "Del".into() },
-        "Space" | " " => if mac { "␣".into() } else { "Space".into() },
+        "Enter" | "Return" => {
+            if mac {
+                "↩".into()
+            } else {
+                "Enter".into()
+            }
+        }
+        "Escape" | "Esc" => {
+            if mac {
+                "⎋".into()
+            } else {
+                "Esc".into()
+            }
+        }
+        "Tab" => {
+            if mac {
+                "⇥".into()
+            } else {
+                "Tab".into()
+            }
+        }
+        "Backspace" => {
+            if mac {
+                "⌫".into()
+            } else {
+                "Backspace".into()
+            }
+        }
+        "Delete" => {
+            if mac {
+                "⌦".into()
+            } else {
+                "Del".into()
+            }
+        }
+        "Space" | " " => {
+            if mac {
+                "␣".into()
+            } else {
+                "Space".into()
+            }
+        }
         "Up" => "↑".into(),
         "Down" => "↓".into(),
         "Left" => "←".into(),
         "Right" => "→".into(),
-        "PageUp" => if mac { "⇞".into() } else { "PgUp".into() },
-        "PageDown" => if mac { "⇟".into() } else { "PgDn".into() },
+        "PageUp" => {
+            if mac {
+                "⇞".into()
+            } else {
+                "PgUp".into()
+            }
+        }
+        "PageDown" => {
+            if mac {
+                "⇟".into()
+            } else {
+                "PgDn".into()
+            }
+        }
         k if k.chars().count() == 1 => k.to_uppercase(),
         k => k.to_string(),
     }
@@ -76,19 +124,35 @@ fn chord(m: Mods, key: &str, platform: Platform) -> String {
     match platform {
         Platform::Mac => {
             let mut s = String::new();
-            if m.ctrl { s.push('⌃'); }
-            if m.alt { s.push('⌥'); }
-            if m.shift { s.push('⇧'); }
-            if m.cmd { s.push('⌘'); }
+            if m.ctrl {
+                s.push('⌃');
+            }
+            if m.alt {
+                s.push('⌥');
+            }
+            if m.shift {
+                s.push('⇧');
+            }
+            if m.cmd {
+                s.push('⌘');
+            }
             s.push_str(key);
             s
         }
         _ => {
             let mut parts: Vec<&str> = Vec::new();
-            if m.ctrl { parts.push("Ctrl"); }
-            if m.alt { parts.push("Alt"); }
-            if m.shift { parts.push("Shift"); }
-            if m.cmd { parts.push(if platform == Platform::Windows { "Win" } else { "Super" }); }
+            if m.ctrl {
+                parts.push("Ctrl");
+            }
+            if m.alt {
+                parts.push("Alt");
+            }
+            if m.shift {
+                parts.push("Shift");
+            }
+            if m.cmd {
+                parts.push(if platform == Platform::Windows { "Win" } else { "Super" });
+            }
             parts.push(key);
             parts.join("+")
         }

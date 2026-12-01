@@ -78,7 +78,12 @@ pub fn view(s: &Ui, ed: &Editor, b: &Brand) -> El {
         .border(1.0, b.line)
         .clip_rounded(8.0)
         .on_drag(move |s: &mut Ui, drag, _tx| scrub(s, drag.x, w, d))
-        .child(el().absolute(x_of(trim_s), 0.0).w((x_of(trim_e) - x_of(trim_s)).max(0.0)).h(CLIP_H).linear_gradient(std::f32::consts::PI, [(0.0, b.ink.alpha(0.10)), (1.0, b.ink.alpha(0.04))]));
+        .child(
+            el().absolute(x_of(trim_s), 0.0)
+                .w((x_of(trim_e) - x_of(trim_s)).max(0.0))
+                .h(CLIP_H)
+                .linear_gradient(std::f32::consts::PI, [(0.0, b.ink.alpha(0.10)), (1.0, b.ink.alpha(0.04))]),
+        );
     if trim_s > 0.0 {
         clip = clip.child(el().absolute(0.0, 0.0).w(x_of(trim_s)).h(CLIP_H).fill(Color::BLACK.alpha(0.35)));
     }
@@ -127,8 +132,14 @@ pub fn view(s: &Ui, ed: &Editor, b: &Brand) -> El {
             })
             .on_drag(move |s: &mut Ui, drag, _tx| drag_zoom(s, id, drag.phase, drag.dx as f64 / w as f64 * d, ZoomEdge::Body))
             .child(txt(format!("{:.1}×", z.level), 11.0, 650.0, b.ink).absolute(6.0, 4.0))
-            .child(edge_handle(&format!("zoom-{id}-l"), 0.0, ZOOM_H - 6.0).on_drag(move |s: &mut Ui, drag, _tx| drag_zoom(s, id, drag.phase, drag.dx as f64 / w as f64 * d, ZoomEdge::Start)))
-            .child(edge_handle(&format!("zoom-{id}-r"), ((x1 - x0).max(10.0) - 7.0).max(0.0), ZOOM_H - 6.0).on_drag(move |s: &mut Ui, drag, _tx| drag_zoom(s, id, drag.phase, drag.dx as f64 / w as f64 * d, ZoomEdge::End)));
+            .child(
+                edge_handle(&format!("zoom-{id}-l"), 0.0, ZOOM_H - 6.0)
+                    .on_drag(move |s: &mut Ui, drag, _tx| drag_zoom(s, id, drag.phase, drag.dx as f64 / w as f64 * d, ZoomEdge::Start)),
+            )
+            .child(
+                edge_handle(&format!("zoom-{id}-r"), ((x1 - x0).max(10.0) - 7.0).max(0.0), ZOOM_H - 6.0)
+                    .on_drag(move |s: &mut Ui, drag, _tx| drag_zoom(s, id, drag.phase, drag.dx as f64 / w as f64 * d, ZoomEdge::End)),
+            );
         zoom = zoom.child(block);
     }
 
@@ -172,7 +183,9 @@ pub fn view(s: &Ui, ed: &Editor, b: &Brand) -> El {
 fn selection_label(ed: &Editor) -> String {
     let p = &ed.op.project;
     match ed.selected {
-        Some(Sel::Zoom(id)) => p.zoom.segments.iter().find(|z| z.id == id).map(|z| format!("Zoom {:.1}× · {} – {}", z.level, label(z.start), label(z.end))).unwrap_or_default(),
+        Some(Sel::Zoom(id)) => {
+            p.zoom.segments.iter().find(|z| z.id == id).map(|z| format!("Zoom {:.1}× · {} – {}", z.level, label(z.start), label(z.end))).unwrap_or_default()
+        }
         Some(Sel::Cut(i)) => p.timeline.cuts.get(i).map(|c| format!("Cut · {:.1}s removed", c.len())).unwrap_or_default(),
         Some(Sel::Speed(i)) => p.timeline.speed.get(i).map(|sp| format!("{}× speed · {:.1}s", sp.factor, sp.end - sp.start)).unwrap_or_default(),
         None => "Z zoom · C cut · S speed up · Space play".into(),
@@ -249,8 +262,14 @@ fn span_block(b: &Brand, key: &str, x0: f32, x1: f32, h: f32, color: Color, text
             }
         })
         .child(txt(text_s, 11.0, 650.0, b.ink).absolute(5.0, 4.0))
-        .child(edge_handle(&format!("{key}-l"), 0.0, h).on_drag(move |s: &mut Ui, drag, _| drag_span(s, kind, idx, drag.phase, drag.dx as f64 / w as f64 * d, true)))
-        .child(edge_handle(&format!("{key}-r"), width - 7.0, h).on_drag(move |s: &mut Ui, drag, _| drag_span(s, kind, idx, drag.phase, drag.dx as f64 / w as f64 * d, false)))
+        .child(
+            edge_handle(&format!("{key}-l"), 0.0, h)
+                .on_drag(move |s: &mut Ui, drag, _| drag_span(s, kind, idx, drag.phase, drag.dx as f64 / w as f64 * d, true)),
+        )
+        .child(
+            edge_handle(&format!("{key}-r"), width - 7.0, h)
+                .on_drag(move |s: &mut Ui, drag, _| drag_span(s, kind, idx, drag.phase, drag.dx as f64 / w as f64 * d, false)),
+        )
 }
 
 fn drag_span(s: &mut Ui, kind: SpanKind, idx: usize, phase: Phase, delta: f64, start: bool) {

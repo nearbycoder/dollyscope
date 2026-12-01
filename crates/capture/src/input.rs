@@ -157,7 +157,9 @@ impl InputTracker {
                         let mut shape_idx = 0u16;
                         while !stop2.load(Ordering::Relaxed) {
                             let now = clock::now();
-                            if tick.is_multiple_of(24) && let Some(s) = probe.shape() {
+                            if tick.is_multiple_of(24)
+                                && let Some(s) = probe.shape()
+                            {
                                 let mut sh = shared2.lock().unwrap();
                                 shape_idx = match sh.shapes.get(&s.key) {
                                     Some(&i) => i,
@@ -198,7 +200,10 @@ impl InputTracker {
                                             sh.log.clicks.push(Click { t, x, y, button: bit, up: None });
                                             let n = sh.log.clicks.len() - 1;
                                             sh.open_clicks[bit as usize] = Some(n);
-                                        } else if was && !is && let Some(i) = sh.open_clicks[bit as usize].take() {
+                                        } else if was
+                                            && !is
+                                            && let Some(i) = sh.open_clicks[bit as usize].take()
+                                        {
                                             sh.log.clicks[i].up = Some(t);
                                         }
                                     }

@@ -519,7 +519,8 @@ pub fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
 // ---- keys ----
 
 const F_KEYS: [&str; 24] = [
-    "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23", "F24",
+    "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23",
+    "F24",
 ];
 
 /// Names for keys that don't type text (virtual-key codes), matching the macOS backend's labels.
@@ -669,11 +670,7 @@ pub fn display_names(monitors: &[(Option<String>, bool)]) -> Vec<String> {
     base.iter()
         .enumerate()
         .map(|(i, name)| {
-            if base.iter().filter(|n| *n == name).count() > 1 {
-                format!("{name} ({})", base[..=i].iter().filter(|n| *n == name).count())
-            } else {
-                name.clone()
-            }
+            if base.iter().filter(|n| *n == name).count() > 1 { format!("{name} ({})", base[..=i].iter().filter(|n| *n == name).count()) } else { name.clone() }
         })
         .collect()
 }

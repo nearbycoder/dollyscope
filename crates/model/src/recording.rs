@@ -117,7 +117,16 @@ mod tests {
 
     #[test]
     fn codec_id_reads_the_codec_part() {
-        let track = |codec: &str| VideoTrackMeta { file: "screen.mp4".into(), width: 2, height: 2, fps: 30.0, codec: codec.into(), start_offset: 0.0, duration: 1.0, scale: 1.0 };
+        let track = |codec: &str| VideoTrackMeta {
+            file: "screen.mp4".into(),
+            width: 2,
+            height: 2,
+            fps: 30.0,
+            codec: codec.into(),
+            start_offset: 0.0,
+            duration: 1.0,
+            scale: 1.0,
+        };
         assert_eq!(track("h264 (h264_videotoolbox)").codec_id(), "h264");
         assert_eq!(track("h264").codec_id(), "h264");
         assert!(track("mjpeg (mjpeg)").is_motion_jpeg());

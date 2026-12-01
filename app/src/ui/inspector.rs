@@ -22,13 +22,29 @@ fn tab_icon(t: Tab) -> &'static rune::Icon {
 }
 
 pub fn view(s: &Ui, ed: &Editor, k: &Kit, b: &Brand, layer: &mut Vec<El>) -> El {
-    let mut rail = col().key("inspector-rail").w(52.0).h_full().py(10.0).gap(4.0).items_center().border_sides([0.0, 1.0, 0.0, 0.0], b.line).role("tablist").label("Inspector");
+    let mut rail = col()
+        .key("inspector-rail")
+        .w(52.0)
+        .h_full()
+        .py(10.0)
+        .gap(4.0)
+        .items_center()
+        .border_sides([0.0, 1.0, 0.0, 0.0], b.line)
+        .role("tablist")
+        .label("Inspector");
     for t in Tab::ALL {
-        rail = rail.child(icon_button(b, &format!("tab-{}", t.label().to_lowercase().replace(' ', "-").replace('&', "and")), tab_icon(t), t.label(), ed.tab == t, move |s, _| {
-            if let Some(ed) = s.editor.as_mut() {
-                ed.tab = t;
-            }
-        }));
+        rail = rail.child(icon_button(
+            b,
+            &format!("tab-{}", t.label().to_lowercase().replace(' ', "-").replace('&', "and")),
+            tab_icon(t),
+            t.label(),
+            ed.tab == t,
+            move |s, _| {
+                if let Some(ed) = s.editor.as_mut() {
+                    ed.tab = t;
+                }
+            },
+        ));
     }
     let panel = match ed.tab {
         Tab::Background => background(ed, k, b),
@@ -40,21 +56,14 @@ pub fn view(s: &Ui, ed: &Editor, k: &Kit, b: &Brand, layer: &mut Vec<El>) -> El 
         Tab::Audio => audio(ed, k, b),
     };
     let _ = layer;
-    row()
-        .key("inspector")
-        .w(340.0)
-        .h_full()
-        .fill(b.panel)
-        .border_sides([0.0, 0.0, 0.0, 1.0], b.line)
-        .child(rail)
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .h_full()
-                .child(row().h(44.0).px(16.0).items_center().child(txt(ed.tab.label(), 14.0, 700.0, b.ink)))
-                .child(el().w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec::default()).child(panel.w_full().px(16.0).pb(20.0).gap(16.0))),
-        )
+    row().key("inspector").w(340.0).h_full().fill(b.panel).border_sides([0.0, 0.0, 0.0, 1.0], b.line).child(rail).child(
+        col()
+            .grow(1.0)
+            .min_w(0.0)
+            .h_full()
+            .child(row().h(44.0).px(16.0).items_center().child(txt(ed.tab.label(), 14.0, 700.0, b.ink)))
+            .child(el().w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec::default()).child(panel.w_full().px(16.0).pb(20.0).gap(16.0))),
+    )
 }
 
 fn edit(s: &mut Ui, key: &'static str, f: impl FnOnce(&mut model::Project)) {
@@ -153,17 +162,26 @@ fn background(ed: &Editor, k: &Kit, b: &Brand) -> El {
             })
         }));
     if let Some(a) = blur_amount {
-        c = c.child(slider_row(k, b, "blur-amount", "Blur", a, 0.0..=1.0, 0.05, format!("{:.0}%", a * 100.0), |s, v| edit(s, "blur", |p| p.background = Background::Blur { amount: v })));
+        c = c.child(slider_row(k, b, "blur-amount", "Blur", a, 0.0..=1.0, 0.05, format!("{:.0}%", a * 100.0), |s, v| {
+            edit(s, "blur", |p| p.background = Background::Blur { amount: v })
+        }));
     }
-    c.child(section(b, "Image"))
-        .child(button(b, "bg-image", if matches!(bg, Background::Image { .. }) { "Change image…" } else { "Choose image…" }, Some(&icons::FOLDER), false, |_s, tx| {
-            let opts = rune::FileDialogOptions { title: "Choose a background image".into(), ..Default::default() }.filter("Images", &["png", "jpg", "jpeg", "webp"]);
+    c.child(section(b, "Image")).child(button(
+        b,
+        "bg-image",
+        if matches!(bg, Background::Image { .. }) { "Change image…" } else { "Choose image…" },
+        Some(&icons::FOLDER),
+        false,
+        |_s, tx| {
+            let opts =
+                rune::FileDialogOptions { title: "Choose a background image".into(), ..Default::default() }.filter("Images", &["png", "jpg", "jpeg", "webp"]);
             tx.open_file(opts, |s: &mut Ui, result, _| {
                 if let Ok(Some(path)) = result {
                     edit(s, "bg", |p| p.background = Background::Image { path: path.display().to_string() });
                 }
             });
-        }))
+        },
+    ))
 }
 
 // ---- Frame ----
@@ -175,26 +193,52 @@ fn frame(ed: &Editor, k: &Kit, b: &Brand) -> El {
     col()
         .key("panel-frame")
         .child(segmented_row(k, b, "aspect", "Aspect ratio", &labels, aspect_idx, |s, i| edit(s, "aspect", |p| p.layout.aspect = Aspect::ALL[i])))
-        .child(slider_row(k, b, "padding", "Padding", l.padding, 0.0..=0.3, 0.005, format!("{:.0}%", l.padding * 100.0), |s, v| edit(s, "padding", |p| p.layout.padding = v)))
-        .child(slider_row(k, b, "radius", "Corner radius", l.radius, 0.0..=60.0, 1.0, format!("{:.0}", l.radius), |s, v| edit(s, "radius", |p| p.layout.radius = v)))
-        .child(slider_row(k, b, "shadow", "Shadow", l.shadow, 0.0..=1.0, 0.05, format!("{:.0}%", l.shadow * 100.0), |s, v| edit(s, "shadow", |p| p.layout.shadow = v)))
-        .child(slider_row(k, b, "inset", "Inset (trim edges)", l.inset, 0.0..=80.0, 1.0, format!("{:.0} px", l.inset), |s, v| edit(s, "inset", |p| p.layout.inset = v)))
+        .child(slider_row(k, b, "padding", "Padding", l.padding, 0.0..=0.3, 0.005, format!("{:.0}%", l.padding * 100.0), |s, v| {
+            edit(s, "padding", |p| p.layout.padding = v)
+        }))
+        .child(slider_row(k, b, "radius", "Corner radius", l.radius, 0.0..=60.0, 1.0, format!("{:.0}", l.radius), |s, v| {
+            edit(s, "radius", |p| p.layout.radius = v)
+        }))
+        .child(slider_row(k, b, "shadow", "Shadow", l.shadow, 0.0..=1.0, 0.05, format!("{:.0}%", l.shadow * 100.0), |s, v| {
+            edit(s, "shadow", |p| p.layout.shadow = v)
+        }))
+        .child(slider_row(k, b, "inset", "Inset (trim edges)", l.inset, 0.0..=80.0, 1.0, format!("{:.0} px", l.inset), |s, v| {
+            edit(s, "inset", |p| p.layout.inset = v)
+        }))
 }
 
 // ---- Cursor ----
 
 fn cursor(ed: &Editor, k: &Kit, b: &Brand) -> El {
     let c = &ed.op.project.cursor;
-    let mut col_ = col().key("panel-cursor").child(switch_row(k, b, "cursor-show", "Show cursor", None, c.show, |s| edit(s, "cursor-show", |p| p.cursor.show = !p.cursor.show)));
+    let mut col_ = col()
+        .key("panel-cursor")
+        .child(switch_row(k, b, "cursor-show", "Show cursor", None, c.show, |s| edit(s, "cursor-show", |p| p.cursor.show = !p.cursor.show)));
     if c.show {
         col_ = col_
-            .child(slider_row(k, b, "cursor-size", "Size", c.size, 0.5..=4.0, 0.1, format!("{:.1}×", c.size), |s, v| edit(s, "cursor-size", |p| p.cursor.size = v)))
-            .child(slider_row(k, b, "cursor-smoothing", "Smoothing", c.smoothing, 0.0..=1.0, 0.05, if c.smoothing < 0.05 { "Off".into() } else { format!("{:.0}%", c.smoothing * 100.0) }, |s, v| {
-                edit(s, "cursor-smoothing", |p| p.cursor.smoothing = v)
+            .child(slider_row(k, b, "cursor-size", "Size", c.size, 0.5..=4.0, 0.1, format!("{:.1}×", c.size), |s, v| {
+                edit(s, "cursor-size", |p| p.cursor.size = v)
             }))
-            .child(switch_row(k, b, "cursor-idle", "Hide when still", Some("Fades out after a couple of seconds without movement."), c.hide_when_idle, |s| edit(s, "cursor-idle", |p| p.cursor.hide_when_idle = !p.cursor.hide_when_idle)))
-            .child(switch_row(k, b, "cursor-ripples", "Click ripples", None, c.click_ripples, |s| edit(s, "cursor-ripples", |p| p.cursor.click_ripples = !p.cursor.click_ripples)))
-            .child(switch_row(k, b, "cursor-crisp", "Crisp cursors", Some("Redraw common cursors as sharp vectors when enlarged."), c.crisp, |s| edit(s, "cursor-crisp", |p| p.cursor.crisp = !p.cursor.crisp)));
+            .child(slider_row(
+                k,
+                b,
+                "cursor-smoothing",
+                "Smoothing",
+                c.smoothing,
+                0.0..=1.0,
+                0.05,
+                if c.smoothing < 0.05 { "Off".into() } else { format!("{:.0}%", c.smoothing * 100.0) },
+                |s, v| edit(s, "cursor-smoothing", |p| p.cursor.smoothing = v),
+            ))
+            .child(switch_row(k, b, "cursor-idle", "Hide when still", Some("Fades out after a couple of seconds without movement."), c.hide_when_idle, |s| {
+                edit(s, "cursor-idle", |p| p.cursor.hide_when_idle = !p.cursor.hide_when_idle)
+            }))
+            .child(switch_row(k, b, "cursor-ripples", "Click ripples", None, c.click_ripples, |s| {
+                edit(s, "cursor-ripples", |p| p.cursor.click_ripples = !p.cursor.click_ripples)
+            }))
+            .child(switch_row(k, b, "cursor-crisp", "Crisp cursors", Some("Redraw common cursors as sharp vectors when enlarged."), c.crisp, |s| {
+                edit(s, "cursor-crisp", |p| p.cursor.crisp = !p.cursor.crisp)
+            }));
     }
     col_
 }
@@ -211,7 +255,9 @@ fn zoom(ed: &Editor, k: &Kit, b: &Brand) -> El {
     let autos = z.segments.iter().filter(|s| s.origin == model::ZoomOrigin::Auto).count();
     let mut c = col()
         .key("panel-zoom")
-        .child(switch_row(k, b, "zoom-auto", "Auto zoom", Some(&format!("Push in toward clicks and typing. {autos} found in this recording.")), z.auto, |s| edit(s, "zoom-auto", |p| p.zoom.auto = !p.zoom.auto)))
+        .child(switch_row(k, b, "zoom-auto", "Auto zoom", Some(&format!("Push in toward clicks and typing. {autos} found in this recording.")), z.auto, |s| {
+            edit(s, "zoom-auto", |p| p.zoom.auto = !p.zoom.auto)
+        }))
         .child(slider_row(k, b, "zoom-level", "Default depth", z.level, 1.2..=4.0, 0.1, format!("{:.1}×", z.level), |s, v| {
             edit(s, "zoom-level", |p| {
                 p.zoom.level = v;
@@ -220,18 +266,22 @@ fn zoom(ed: &Editor, k: &Kit, b: &Brand) -> El {
                 }
             })
         }))
-        .child(segmented_row(k, b, "zoom-speed", "Camera speed", &["Slow", "Medium", "Fast"], speed_idx, |s, i| edit(s, "zoom-speed", |p| p.zoom.speed = [ZoomSpeed::Slow, ZoomSpeed::Medium, ZoomSpeed::Fast][i])))
-        .child(
-            row()
-                .gap(8.0)
-                .child(button(b, "zoom-add", "Add zoom", Some(&icons::PLUS), false, |s, _| crate::ui::editor::add_zoom(s)))
-                .child(button(b, "zoom-reset", "Re-detect", Some(&icons::SPARKLE), false, |s, _| {
-                    if let Some(ed) = s.editor.as_mut() {
-                        let (input, w, h, d) = (ed.op.input.clone(), ed.op.meta.screen.width, ed.op.meta.screen.height, ed.op.meta.duration);
-                        ed.edit("zoom-reset", |p| effects::regenerate_auto(&mut p.zoom, &input, w, h, d));
-                    }
-                })),
-        );
+        .child(segmented_row(k, b, "zoom-speed", "Camera speed", &["Slow", "Medium", "Fast"], speed_idx, |s, i| {
+            edit(s, "zoom-speed", |p| p.zoom.speed = [ZoomSpeed::Slow, ZoomSpeed::Medium, ZoomSpeed::Fast][i])
+        }))
+        .child(row().gap(8.0).child(button(b, "zoom-add", "Add zoom", Some(&icons::PLUS), false, |s, _| crate::ui::editor::add_zoom(s))).child(button(
+            b,
+            "zoom-reset",
+            "Re-detect",
+            Some(&icons::SPARKLE),
+            false,
+            |s, _| {
+                if let Some(ed) = s.editor.as_mut() {
+                    let (input, w, h, d) = (ed.op.input.clone(), ed.op.meta.screen.width, ed.op.meta.screen.height, ed.op.meta.duration);
+                    ed.edit("zoom-reset", |p| effects::regenerate_auto(&mut p.zoom, &input, w, h, d));
+                }
+            },
+        )));
     if let Some(Sel::Zoom(id)) = ed.selected
         && let Some(seg) = z.segments.iter().find(|s| s.id == id)
     {
@@ -265,12 +315,16 @@ fn zoom(ed: &Editor, k: &Kit, b: &Brand) -> El {
 fn camera(ed: &Editor, k: &Kit, b: &Brand) -> El {
     let cam = &ed.op.project.camera;
     if ed.op.meta.camera.is_none() {
-        return col().key("panel-camera").child(txt("This recording has no camera track. Turn on the camera before recording to add a webcam bubble.", 12.5, 400.0, b.muted).wrap());
+        return col()
+            .key("panel-camera")
+            .child(txt("This recording has no camera track. Turn on the camera before recording to add a webcam bubble.", 12.5, 400.0, b.muted).wrap());
     }
     let corners: [(&str, [f32; 2]); 4] = [("Top left", [0.14, 0.2]), ("Top right", [0.86, 0.2]), ("Bottom left", [0.14, 0.8]), ("Bottom right", [0.86, 0.8])];
     let mut corner_row = row().w_full().gap(6.0);
     for (name, pos) in corners {
-        corner_row = corner_row.child(button(b, &format!("cam-{}", name.to_lowercase().replace(' ', "-")), name, None, false, move |s, _| edit(s, "cam-pos", |p| p.camera.position = pos)));
+        corner_row = corner_row.child(button(b, &format!("cam-{}", name.to_lowercase().replace(' ', "-")), name, None, false, move |s, _| {
+            edit(s, "cam-pos", |p| p.camera.position = pos)
+        }));
     }
     col()
         .key("panel-camera")
@@ -278,7 +332,9 @@ fn camera(ed: &Editor, k: &Kit, b: &Brand) -> El {
         .child(segmented_row(k, b, "cam-shape", "Shape", &["Circle", "Rounded"], if cam.shape == CameraShape::Circle { 0 } else { 1 }, |s, i| {
             edit(s, "cam-shape", |p| p.camera.shape = if i == 0 { CameraShape::Circle } else { CameraShape::Rounded })
         }))
-        .child(slider_row(k, b, "cam-size", "Size", cam.size, 0.08..=0.6, 0.01, format!("{:.0}%", cam.size * 100.0), |s, v| edit(s, "cam-size", |p| p.camera.size = v)))
+        .child(slider_row(k, b, "cam-size", "Size", cam.size, 0.08..=0.6, 0.01, format!("{:.0}%", cam.size * 100.0), |s, v| {
+            edit(s, "cam-size", |p| p.camera.size = v)
+        }))
         .child(section(b, "Position"))
         .child(txt("Drag the bubble in the preview, or snap it to a corner.", 12.0, 400.0, b.muted).wrap())
         .child(corner_row.flex_wrap())
@@ -296,14 +352,23 @@ fn overlays(s: &Ui, ed: &Editor, k: &Kit, b: &Brand) -> El {
     if no_keys {
         c = c.child(txt("Keystrokes weren't recorded (keyboard access was off). Allow it in Settings → Recording for next time.", 12.0, 400.0, b.muted).wrap());
     } else {
-        c = c.child(switch_row(k, b, "keys-show", "Show keystrokes", Some("Shortcuts like ⌘C appear as keycaps."), ks.show, |s| edit(s, "keys-show", |p| p.keystrokes.show = !p.keystrokes.show)));
+        c = c.child(switch_row(k, b, "keys-show", "Show keystrokes", Some("Shortcuts like ⌘C appear as keycaps."), ks.show, |s| {
+            edit(s, "keys-show", |p| p.keystrokes.show = !p.keystrokes.show)
+        }));
         if ks.show {
-            c = c.child(segmented_row(k, b, "keys-mode", "Show", if full_keys { &["Shortcuts", "Everything typed"] } else { &["Shortcuts only"] }, if ks.mode == KeystrokeMode::All && full_keys { 1 } else { 0 }, |s, i| {
-                edit(s, "keys-mode", |p| p.keystrokes.mode = if i == 1 { KeystrokeMode::All } else { KeystrokeMode::Shortcuts })
-            }))
-            .child(segmented_row(k, b, "keys-pos", "Position", &["Bottom", "Top"], if ks.position == OverlayPosition::Top { 1 } else { 0 }, |s, i| {
-                edit(s, "keys-pos", |p| p.keystrokes.position = if i == 1 { OverlayPosition::Top } else { OverlayPosition::Bottom })
-            }));
+            c = c
+                .child(segmented_row(
+                    k,
+                    b,
+                    "keys-mode",
+                    "Show",
+                    if full_keys { &["Shortcuts", "Everything typed"] } else { &["Shortcuts only"] },
+                    if ks.mode == KeystrokeMode::All && full_keys { 1 } else { 0 },
+                    |s, i| edit(s, "keys-mode", |p| p.keystrokes.mode = if i == 1 { KeystrokeMode::All } else { KeystrokeMode::Shortcuts }),
+                ))
+                .child(segmented_row(k, b, "keys-pos", "Position", &["Bottom", "Top"], if ks.position == OverlayPosition::Top { 1 } else { 0 }, |s, i| {
+                    edit(s, "keys-pos", |p| p.keystrokes.position = if i == 1 { OverlayPosition::Top } else { OverlayPosition::Bottom })
+                }));
         }
     }
     c = c.child(el().h(1.0).w_full().fill(b.line)).child(section(b, "Captions"));
@@ -312,19 +377,32 @@ fn overlays(s: &Ui, ed: &Editor, k: &Kit, b: &Brand) -> El {
     }
     match ed.captioning {
         Some(p) => {
-            c = c.child(row().gap(8.0).items_center().child(rune_kit::Spinner::new().size(14.0).build(k)).child(txt(format!("Transcribing on this computer… {:.0}%", p * 100.0), 12.5, 500.0, b.muted).key("caption-progress")));
+            c = c.child(
+                row()
+                    .gap(8.0)
+                    .items_center()
+                    .child(rune_kit::Spinner::new().size(14.0).build(k))
+                    .child(txt(format!("Transcribing on this computer… {:.0}%", p * 100.0), 12.5, 500.0, b.muted).key("caption-progress")),
+            );
         }
         None => {
-            c = c.child(
-                button(b, "captions-generate", if caps.segments.is_empty() { "Generate captions" } else { "Regenerate captions" }, Some(&icons::SPARKLE), caps.segments.is_empty(), |s, _| crate::captioning::generate(s)),
-            );
+            c = c.child(button(
+                b,
+                "captions-generate",
+                if caps.segments.is_empty() { "Generate captions" } else { "Regenerate captions" },
+                Some(&icons::SPARKLE),
+                caps.segments.is_empty(),
+                |s, _| crate::captioning::generate(s),
+            ));
             c = c.child(txt(crate::captioning::model_note(s), 11.5, 400.0, b.faint).wrap());
         }
     }
     if !caps.segments.is_empty() {
         c = c
             .child(switch_row(k, b, "captions-show", "Show captions", None, caps.show, |s| edit(s, "captions-show", |p| p.captions.show = !p.captions.show)))
-            .child(slider_row(k, b, "captions-size", "Text size", caps.size, 18.0..=72.0, 1.0, format!("{:.0}", caps.size), |s, v| edit(s, "captions-size", |p| p.captions.size = v)))
+            .child(slider_row(k, b, "captions-size", "Text size", caps.size, 18.0..=72.0, 1.0, format!("{:.0}", caps.size), |s, v| {
+                edit(s, "captions-size", |p| p.captions.size = v)
+            }))
             .child(segmented_row(k, b, "captions-pos", "Position", &["Bottom", "Top"], if caps.position == OverlayPosition::Top { 1 } else { 0 }, |s, i| {
                 edit(s, "captions-pos", |p| p.captions.position = if i == 1 { OverlayPosition::Top } else { OverlayPosition::Bottom })
             }));
@@ -356,18 +434,31 @@ fn audio(ed: &Editor, k: &Kit, b: &Brand) -> El {
         c = c
             .child(section(b, &format!("Microphone · {}", m.device)))
             .child(switch_row(k, b, "mic-mute", "Mute microphone", None, a.mic_muted, |s| edit(s, "mic-mute", |p| p.audio.mic_muted = !p.audio.mic_muted)))
-            .child(slider_row(k, b, "mic-volume", "Volume", a.mic_volume, 0.0..=2.0, 0.05, format!("{:.0}%", a.mic_volume * 100.0), |s, v| edit(s, "mic-volume", |p| p.audio.mic_volume = v)));
+            .child(slider_row(k, b, "mic-volume", "Volume", a.mic_volume, 0.0..=2.0, 0.05, format!("{:.0}%", a.mic_volume * 100.0), |s, v| {
+                edit(s, "mic-volume", |p| p.audio.mic_volume = v)
+            }));
     }
     if ed.op.meta.system_audio.is_some() {
         c = c
             .child(section(b, "System audio"))
-            .child(switch_row(k, b, "sys-mute", "Mute system audio", None, a.system_muted, |s| edit(s, "sys-mute", |p| p.audio.system_muted = !p.audio.system_muted)))
-            .child(slider_row(k, b, "sys-volume", "Volume", a.system_volume, 0.0..=2.0, 0.05, format!("{:.0}%", a.system_volume * 100.0), |s, v| edit(s, "sys-volume", |p| p.audio.system_volume = v)));
+            .child(switch_row(k, b, "sys-mute", "Mute system audio", None, a.system_muted, |s| {
+                edit(s, "sys-mute", |p| p.audio.system_muted = !p.audio.system_muted)
+            }))
+            .child(slider_row(k, b, "sys-volume", "Volume", a.system_volume, 0.0..=2.0, 0.05, format!("{:.0}%", a.system_volume * 100.0), |s, v| {
+                edit(s, "sys-volume", |p| p.audio.system_volume = v)
+            }));
     }
     if ed.op.meta.mic.is_none() && ed.op.meta.system_audio.is_none() {
         c = c.child(txt("This recording has no audio.", 12.5, 400.0, b.muted));
     }
     c.child(el().h(1.0).w_full().fill(b.line))
-        .child(switch_row(k, b, "mute-speed", "Silence sped-up parts", Some("Off plays them fast (higher pitch)."), a.mute_sped_up, |s| edit(s, "mute-speed", |p| p.audio.mute_sped_up = !p.audio.mute_sped_up)))
-        .child(row().gap(6.0).items_center().child(icon(&icons::SPEAKER, 14.0).color(b.faint)).child(txt("Preview plays through your default output.", 11.5, 400.0, b.faint)))
+        .child(switch_row(k, b, "mute-speed", "Silence sped-up parts", Some("Off plays them fast (higher pitch)."), a.mute_sped_up, |s| {
+            edit(s, "mute-speed", |p| p.audio.mute_sped_up = !p.audio.mute_sped_up)
+        }))
+        .child(row().gap(6.0).items_center().child(icon(&icons::SPEAKER, 14.0).color(b.faint)).child(txt(
+            "Preview plays through your default output.",
+            11.5,
+            400.0,
+            b.faint,
+        )))
 }

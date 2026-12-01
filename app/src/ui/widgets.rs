@@ -74,7 +74,20 @@ pub fn button(b: &Brand, key: &str, label: &str, i: Option<&'static Icon>, prima
 /// A button that can't be used right now: dimmed, announced as unavailable, no action.
 pub fn button_disabled(b: &Brand, key: &str, label: &str, i: Option<&'static Icon>, primary: bool) -> El {
     let (bg, fg, border) = if primary { (b.amber, b.amber_ink, b.amber) } else { (b.raised, b.ink, b.line) };
-    let mut r = row().key(key).role("button").label(label).disabled(true).h(34.0).px(14.0).gap(8.0).items_center().justify_center().radius(9.0).fill(bg).border(1.0, border).opacity(0.45);
+    let mut r = row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .disabled(true)
+        .h(34.0)
+        .px(14.0)
+        .gap(8.0)
+        .items_center()
+        .justify_center()
+        .radius(9.0)
+        .fill(bg)
+        .border(1.0, border)
+        .opacity(0.45);
     if let Some(i) = i {
         r = r.child(icon(i, 16.0).color(fg));
     }
@@ -125,12 +138,33 @@ pub const PANEL_SLIDER: f32 = 252.0;
 
 /// A labelled slider with a value readout, `width` points wide.
 #[allow(clippy::too_many_arguments)]
-pub fn slider_row(k: &Kit, b: &Brand, key: &str, label: &str, value: f32, range: std::ops::RangeInclusive<f32>, step: f32, value_text: String, on: impl Fn(&mut Ui, f32) + 'static) -> El {
+pub fn slider_row(
+    k: &Kit,
+    b: &Brand,
+    key: &str,
+    label: &str,
+    value: f32,
+    range: std::ops::RangeInclusive<f32>,
+    step: f32,
+    value_text: String,
+    on: impl Fn(&mut Ui, f32) + 'static,
+) -> El {
     slider_row_w(k, b, key, label, value, range, step, value_text, PANEL_SLIDER, on)
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn slider_row_w(k: &Kit, b: &Brand, key: &str, label: &str, value: f32, range: std::ops::RangeInclusive<f32>, step: f32, value_text: String, width: f32, on: impl Fn(&mut Ui, f32) + 'static) -> El {
+pub fn slider_row_w(
+    k: &Kit,
+    b: &Brand,
+    key: &str,
+    label: &str,
+    value: f32,
+    range: std::ops::RangeInclusive<f32>,
+    step: f32,
+    value_text: String,
+    width: f32,
+    on: impl Fn(&mut Ui, f32) + 'static,
+) -> El {
     col()
         .key(key)
         .w_full()

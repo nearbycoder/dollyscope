@@ -262,7 +262,12 @@ impl Ui {
             displays: Vec::new(),
             windows: Vec::new(),
             mics: Vec::new(),
-            perms: Permissions { screen: capture::Permission::Unknown, microphone: capture::Permission::Unknown, camera: capture::Permission::Unknown, input: capture::Permission::Unknown },
+            perms: Permissions {
+                screen: capture::Permission::Unknown,
+                microphone: capture::Permission::Unknown,
+                camera: capture::Permission::Unknown,
+                input: capture::Permission::Unknown,
+            },
             recording: None,
             countdown: None,
             pending_area: None,
@@ -442,9 +447,10 @@ impl Ui {
 
     pub fn close_editor(&mut self) {
         if let Some(ed) = self.editor.take()
-            && ed.dirty_since.is_some() {
-                let _ = ed.op.save();
-            }
+            && ed.dirty_since.is_some()
+        {
+            let _ = ed.op.save();
+        }
         self.refresh_library();
         self.screen = Screen::Home;
     }

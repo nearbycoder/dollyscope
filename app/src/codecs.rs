@@ -173,7 +173,11 @@ fn fetch(url: &str) -> Result<Box<dyn Read>, String> {
         .timeout_global(Some(std::time::Duration::from_secs(180)))
         .build()
         .into();
-    let res = agent.get(url).header("User-Agent", concat!("Dollyscope/", env!("CARGO_PKG_VERSION"))).call().map_err(|e| format!("couldn't reach Cisco's server ({e})"))?;
+    let res = agent
+        .get(url)
+        .header("User-Agent", concat!("Dollyscope/", env!("CARGO_PKG_VERSION")))
+        .call()
+        .map_err(|e| format!("couldn't reach Cisco's server ({e})"))?;
     Ok(Box::new(res.into_body().into_reader()))
 }
 
@@ -214,7 +218,11 @@ pub fn remove(s: &mut Ui) {
     match openh264::remove(&s.paths.codecs(), bin) {
         Ok(()) => {
             s.codecs.openh264 = s.codecs.openh264.apply(Event::Removed);
-            let body = if s.codecs.needs_openh264() { "MP4 export is off until you download it again. GIF export still works." } else { "Your computer's own H.264 encoder keeps working." };
+            let body = if s.codecs.needs_openh264() {
+                "MP4 export is off until you download it again. GIF export still works."
+            } else {
+                "Your computer's own H.264 encoder keeps working."
+            };
             s.toast(ToastKind::Info, "OpenH264 removed", body);
         }
         Err(e) => s.toast(ToastKind::Error, "Couldn't remove OpenH264", format!("{e}. If an export is running, try again when it's done.")),

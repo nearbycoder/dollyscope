@@ -93,8 +93,29 @@ pub fn dialog(s: &Ui, k: &Kit, b: &Brand) -> El {
                 let path = r.path.clone();
                 let path2 = r.path.clone();
                 body = body
-                    .child(row().gap(8.0).items_center().child(icon(&icons::CHECK, 18.0).color(b.good)).child(txt("Exported", 14.0, 650.0, b.ink).key("export-done")))
-                    .child(txt(format!("{} · {:.1} MB · {} frames in {:.1}s · {}", r.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), r.bytes as f64 / 1e6, r.frames, r.seconds, r.encoder), 12.0, 400.0, b.muted).wrap())
+                    .child(
+                        row()
+                            .gap(8.0)
+                            .items_center()
+                            .child(icon(&icons::CHECK, 18.0).color(b.good))
+                            .child(txt("Exported", 14.0, 650.0, b.ink).key("export-done")),
+                    )
+                    .child(
+                        txt(
+                            format!(
+                                "{} · {:.1} MB · {} frames in {:.1}s · {}",
+                                r.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+                                r.bytes as f64 / 1e6,
+                                r.frames,
+                                r.seconds,
+                                r.encoder
+                            ),
+                            12.0,
+                            400.0,
+                            b.muted,
+                        )
+                        .wrap(),
+                    )
                     .child(
                         row()
                             .gap(8.0)
@@ -113,10 +134,12 @@ pub fn dialog(s: &Ui, k: &Kit, b: &Brand) -> El {
                     );
             }
             Err(err) => {
-                body = body.child(txt(format!("Export failed: {err}"), 12.5, 500.0, b.tally).key("export-error").wrap()).child(row().justify_end().child(button(b, "export-close", "Close", None, false, |s, _| {
-                    s.export.result = None;
-                    s.export.progress = None;
-                })));
+                body = body.child(txt(format!("Export failed: {err}"), 12.5, 500.0, b.tally).key("export-error").wrap()).child(row().justify_end().child(
+                    button(b, "export-close", "Close", None, false, |s, _| {
+                        s.export.result = None;
+                        s.export.progress = None;
+                    }),
+                ));
             }
         }
     } else {
@@ -128,12 +151,25 @@ pub fn dialog(s: &Ui, k: &Kit, b: &Brand) -> El {
             body = body.child(codec_card(s, b));
         } else if e.preset != ExportPreset::Gif {
             if s.hevc_available {
-                body = body.child(segmented_row(k, b, "export-codec", "Codec", &["H.264 (plays everywhere)", "HEVC (smaller)"], if e.hevc { 1 } else { 0 }, |s, i| s.export.hevc = i == 1));
+                body = body.child(segmented_row(
+                    k,
+                    b,
+                    "export-codec",
+                    "Codec",
+                    &["H.264 (plays everywhere)", "HEVC (smaller)"],
+                    if e.hevc { 1 } else { 0 },
+                    |s, i| s.export.hevc = i == 1,
+                ));
             }
             if matches!(e.preset, ExportPreset::Original | ExportPreset::Uhd) {
-                body = body.child(segmented_row(k, b, "export-fps", "Frame rate", &["30 fps", "60 fps"], if e.fps >= 60 { 1 } else { 0 }, |s, i| s.export.fps = if i == 1 { 60 } else { 30 }));
+                body = body.child(segmented_row(k, b, "export-fps", "Frame rate", &["30 fps", "60 fps"], if e.fps >= 60 { 1 } else { 0 }, |s, i| {
+                    s.export.fps = if i == 1 { 60 } else { 30 }
+                }));
             }
-            body = body.child(slider_row_w(k, b, "export-quality", "Quality", e.quality, 0.0..=1.0, 0.05, format!("{:.0}%", e.quality * 100.0), 436.0, |s, v| s.export.quality = v));
+            body =
+                body.child(slider_row_w(k, b, "export-quality", "Quality", e.quality, 0.0..=1.0, 0.05, format!("{:.0}%", e.quality * 100.0), 436.0, |s, v| {
+                    s.export.quality = v
+                }));
             if s.codecs.exports_with_openh264() {
                 body = body.child(
                     row()
@@ -146,7 +182,9 @@ pub fn dialog(s: &Ui, k: &Kit, b: &Brand) -> El {
             }
         }
         if let Some((w, h, fps, _, _)) = plan(s).filter(|_| !blocked) {
-            body = body.child(txt(format!("{w} × {h} · {fps:.0} fps · about {:.0} MB", estimate_mb(s).unwrap_or(0.0).max(1.0)), 12.0, 500.0, b.muted).key("export-summary"));
+            body = body.child(
+                txt(format!("{w} × {h} · {fps:.0} fps · about {:.0} MB", estimate_mb(s).unwrap_or(0.0).max(1.0)), 12.0, 500.0, b.muted).key("export-summary"),
+            );
         }
         if s.watermark() {
             body = body.child(
@@ -158,10 +196,19 @@ pub fn dialog(s: &Ui, k: &Kit, b: &Brand) -> El {
                     .fill(b.amber.alpha(0.1))
                     .items_center()
                     .child(icon(&icons::LOCK, 16.0).color(b.amber))
-                    .child(txt("Your trial has ended, so this export carries a small watermark. Buy a license to remove it.", 12.0, 400.0, b.ink).wrap().grow(1.0).shrink()),
+                    .child(
+                        txt("Your trial has ended, so this export carries a small watermark. Buy a license to remove it.", 12.0, 400.0, b.ink)
+                            .wrap()
+                            .grow(1.0)
+                            .shrink(),
+                    ),
             );
         }
-        let go = if blocked { button_disabled(b, "export-go", "Export…", Some(&icons::EXPORT), true) } else { button(b, "export-go", "Export…", Some(&icons::EXPORT), true, choose_destination) };
+        let go = if blocked {
+            button_disabled(b, "export-go", "Export…", Some(&icons::EXPORT), true)
+        } else {
+            button(b, "export-go", "Export…", Some(&icons::EXPORT), true, choose_destination)
+        };
         body = body.child(row().gap(8.0).justify_end().child(button(b, "export-cancel-dialog", "Cancel", None, false, |s, _| s.export.open = false)).child(go));
     }
     el().key("export-dialog")
@@ -197,9 +244,18 @@ fn codec_card(s: &Ui, b: &Brand) -> El {
         .radius(10.0)
         .fill(b.raised)
         .border(1.0, b.amber.alpha(0.35))
-        .child(row().gap(8.0).items_center().child(icon(&icons::DOWNLOAD, 16.0).color(b.amber)).child(txt("This computer has no H.264 encoder", 13.0, 650.0, b.ink)));
+        .child(row().gap(8.0).items_center().child(icon(&icons::DOWNLOAD, 16.0).color(b.amber)).child(txt(
+            "This computer has no H.264 encoder",
+            13.0,
+            650.0,
+            b.ink,
+        )));
     if s.codecs.openh264 == OpenH264State::Unsupported {
-        return card.child(txt("MP4 export needs one, and Cisco publishes no OpenH264 codec for this kind of computer. GIF export works without it.", 12.0, 400.0, b.muted).wrap().key("codec-unsupported"));
+        return card.child(
+            txt("MP4 export needs one, and Cisco publishes no OpenH264 codec for this kind of computer. GIF export works without it.", 12.0, 400.0, b.muted)
+                .wrap()
+                .key("codec-unsupported"),
+        );
     }
     card = card
         .child(txt(format!("MP4 export needs one. Dollyscope can download Cisco's free OpenH264 codec ({size}) once, straight from Cisco, and use it from then on. You can remove it in Settings → Recording. GIF export works without it."), 12.0, 400.0, b.muted).wrap())
@@ -209,13 +265,32 @@ fn codec_card(s: &Ui, b: &Brand) -> El {
         OpenH264State::Downloading(p) => {
             let p = p.clamp(0.0, 1.0);
             card.child(
-                el().key("codec-download-progress").role("progressbar").label("Downloading OpenH264").range_value(p as f64, 0.0, 1.0).w_full().h(6.0).radius(3.0).fill(b.line).child(el().h_full().w_frac(p).radius(3.0).fill(b.amber)),
+                el().key("codec-download-progress")
+                    .role("progressbar")
+                    .label("Downloading OpenH264")
+                    .range_value(p as f64, 0.0, 1.0)
+                    .w_full()
+                    .h(6.0)
+                    .radius(3.0)
+                    .fill(b.line)
+                    .child(el().h_full().w_frac(p).radius(3.0).fill(b.amber)),
             )
             .child(txt(format!("Downloading and verifying… {:.0}%", p * 100.0), 11.5, 500.0, b.muted).key("codec-download-status"))
         }
         OpenH264State::Failed(err) => card
-            .child(txt(format!("Couldn't install OpenH264: {err}"), 12.0, 500.0, b.tally).wrap().key("codec-download-error").live_region(rune::LiveRegion::Polite))
-            .child(row().gap(12.0).items_center().child(button(b, "codec-download-retry", "Try Again", Some(&icons::RESTART), true, |s, _| codecs::start_download(s)).label("Try downloading OpenH264 again")).child(license)),
+            .child(
+                txt(format!("Couldn't install OpenH264: {err}"), 12.0, 500.0, b.tally).wrap().key("codec-download-error").live_region(rune::LiveRegion::Polite),
+            )
+            .child(
+                row()
+                    .gap(12.0)
+                    .items_center()
+                    .child(
+                        button(b, "codec-download-retry", "Try Again", Some(&icons::RESTART), true, |s, _| codecs::start_download(s))
+                            .label("Try downloading OpenH264 again"),
+                    )
+                    .child(license),
+            ),
         _ => card.child(
             row()
                 .gap(12.0)
@@ -239,8 +314,10 @@ fn choose_destination(s: &mut Ui, tx: &mut Tx) {
     let Some((_, _, _, fmt, _)) = plan(s) else { return };
     let ext = if matches!(fmt, ExportFormat::Gif) { "gif" } else { "mp4" };
     let title = s.editor.as_ref().map(|e| e.title.text.to_string()).unwrap_or_default();
-    let dir = if s.settings.export_dir.is_empty() { dirs::video_dir().or_else(dirs::desktop_dir) } else { Some(std::path::PathBuf::from(&s.settings.export_dir)) };
-    let mut opts = rune::FileDialogOptions { title: "Export".into(), file_name: Some(format!("{}.{ext}", sanitize(&title))), ..Default::default() }.filter(if ext == "gif" { "GIF" } else { "MP4 video" }, &[ext]);
+    let dir =
+        if s.settings.export_dir.is_empty() { dirs::video_dir().or_else(dirs::desktop_dir) } else { Some(std::path::PathBuf::from(&s.settings.export_dir)) };
+    let mut opts = rune::FileDialogOptions { title: "Export".into(), file_name: Some(format!("{}.{ext}", sanitize(&title))), ..Default::default() }
+        .filter(if ext == "gif" { "GIF" } else { "MP4 video" }, &[ext]);
     opts.directory = dir;
     tx.save_file(opts, |s: &mut Ui, result, _| match result {
         Ok(Some(path)) => start(s, path),
@@ -271,7 +348,9 @@ pub fn start(s: &mut Ui, path: std::path::PathBuf) {
         move || pipeline::export(&op, &comp, &job, &progress).map_err(|e| e.to_string()),
         |s, result, _| {
             match &result {
-                Ok(r) => crate::notify("Export finished", &format!("{} is ready.", r.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())),
+                Ok(r) => {
+                    crate::notify("Export finished", &format!("{} is ready.", r.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()))
+                }
                 Err(e) if e.contains("cancelled") => {}
                 Err(e) => s.toast(ToastKind::Error, "Export failed", e.clone()),
             }

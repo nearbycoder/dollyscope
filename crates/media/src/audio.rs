@@ -47,9 +47,28 @@ impl AudioReader {
         let stream = st.index();
         let tb = f64::from(st.time_base());
         let start = if st.start_time() == sys::AV_NOPTS_VALUE { 0.0 } else { st.start_time() as f64 * tb };
-        let duration = if st.duration() > 0 { st.duration() as f64 * tb } else if ictx.duration() > 0 { ictx.duration() as f64 / sys::AV_TIME_BASE as f64 } else { 0.0 };
+        let duration = if st.duration() > 0 {
+            st.duration() as f64 * tb
+        } else if ictx.duration() > 0 {
+            ictx.duration() as f64 / sys::AV_TIME_BASE as f64
+        } else {
+            0.0
+        };
         let dec = ff::codec::context::Context::from_parameters(st.parameters()).ctx("audio parameters")?.decoder().audio().ctx("open audio decoder")?;
-        Ok(Self { ictx, stream, tb, start, dec, swr: std::ptr::null_mut(), swr_in: None, buf: VecDeque::new(), buf_t: Some(0.0), skip: 0, eof: false, duration })
+        Ok(Self {
+            ictx,
+            stream,
+            tb,
+            start,
+            dec,
+            swr: std::ptr::null_mut(),
+            swr_in: None,
+            buf: VecDeque::new(),
+            buf_t: Some(0.0),
+            skip: 0,
+            eof: false,
+            duration,
+        })
     }
 
     pub fn duration(&self) -> f64 {

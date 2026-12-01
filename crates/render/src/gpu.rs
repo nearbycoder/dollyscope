@@ -36,10 +36,7 @@ impl Gpu {
         let limits = adapter.limits();
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("dollyscope"),
-            required_limits: wgpu::Limits {
-                max_texture_dimension_2d: limits.max_texture_dimension_2d.min(16384),
-                ..wgpu::Limits::downlevel_defaults()
-            },
+            required_limits: wgpu::Limits { max_texture_dimension_2d: limits.max_texture_dimension_2d.min(16384), ..wgpu::Limits::downlevel_defaults() },
             ..Default::default()
         }))
         .map_err(|e| GpuError::Device(e.to_string()))?;

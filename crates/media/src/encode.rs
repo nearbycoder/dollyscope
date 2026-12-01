@@ -174,9 +174,20 @@ impl Default for AudioConfig {
 /// A frame in system memory. NV12 is BT.709 limited range; RGB is sRGB.
 pub enum Frame<'a> {
     /// 4:2:0, luma plane plus interleaved chroma plane.
-    Nv12 { y: &'a [u8], y_stride: usize, uv: &'a [u8], uv_stride: usize },
-    Bgra { data: &'a [u8], stride: usize },
-    Rgba { data: &'a [u8], stride: usize },
+    Nv12 {
+        y: &'a [u8],
+        y_stride: usize,
+        uv: &'a [u8],
+        uv_stride: usize,
+    },
+    Bgra {
+        data: &'a [u8],
+        stride: usize,
+    },
+    Rgba {
+        data: &'a [u8],
+        stride: usize,
+    },
 }
 
 /// Encoders for `codec` that work on this computer, most preferred first. OS/GPU encoders and

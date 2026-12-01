@@ -86,7 +86,14 @@ pub fn start(h: AppHandle<Ui>, spec: String) {
             });
             wait_for(&h, "the export", 300, |s| s.export.result.is_some());
             h.update(|s, _| match &s.export.result {
-                Some(Ok(r)) => eprintln!("autopilot: exported {} ({} frames, {:.1} MB, {:.1}s, {})", r.path.display(), r.frames, r.bytes as f64 / 1e6, r.seconds, r.encoder),
+                Some(Ok(r)) => eprintln!(
+                    "autopilot: exported {} ({} frames, {:.1} MB, {:.1}s, {})",
+                    r.path.display(),
+                    r.frames,
+                    r.bytes as f64 / 1e6,
+                    r.seconds,
+                    r.encoder
+                ),
                 Some(Err(e)) => eprintln!("autopilot: export failed: {e}"),
                 None => {}
             });

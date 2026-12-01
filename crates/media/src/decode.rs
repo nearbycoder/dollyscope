@@ -85,7 +85,8 @@ impl VideoDecoder {
         let codec = unsafe { sys::avcodec_find_decoder((*st.parameters().as_ptr()).codec_id) };
         let mut hwdev = None;
         let mut hw_fmt = None;
-        if hardware && !codec.is_null()
+        if hardware
+            && !codec.is_null()
             && let Some((dev, fmt)) = hw::attach_decoder(unsafe { ctx.as_mut_ptr() }, codec)
         {
             hwdev = Some(dev);
@@ -96,7 +97,22 @@ impl VideoDecoder {
         }
         let dec = ctx.decoder().video().ctx("open video decoder")?;
         let info = VideoInfo { width: dec.width(), height: dec.height(), duration, fps };
-        Ok(Self { ictx, stream, tb, start, dec, _hw: hwdev, hw_fmt, info, scaler: None, eof: false, position: f64::NEG_INFINITY, current: None, ahead: None, hw_used: false })
+        Ok(Self {
+            ictx,
+            stream,
+            tb,
+            start,
+            dec,
+            _hw: hwdev,
+            hw_fmt,
+            info,
+            scaler: None,
+            eof: false,
+            position: f64::NEG_INFINITY,
+            current: None,
+            ahead: None,
+            hw_used: false,
+        })
     }
 
     pub fn info(&self) -> VideoInfo {
@@ -246,7 +262,8 @@ impl VideoDecoder {
 /// otherwise; untagged video is taken to be BT.709 (our recordings are, and always tagged).
 fn source_space(frame: &ff::frame::Video) -> YuvSpace {
     use ff::format::Pixel;
-    let full = frame.color_range() == ff::color::Range::JPEG || matches!(frame.format(), Pixel::YUVJ420P | Pixel::YUVJ422P | Pixel::YUVJ444P | Pixel::YUVJ440P | Pixel::YUVJ411P);
+    let full = frame.color_range() == ff::color::Range::JPEG
+        || matches!(frame.format(), Pixel::YUVJ420P | Pixel::YUVJ422P | Pixel::YUVJ444P | Pixel::YUVJ440P | Pixel::YUVJ411P);
     let matrix = match frame.color_space() {
         ff::color::Space::BT709 => Matrix::Bt709,
         ff::color::Space::BT470BG | ff::color::Space::SMPTE170M | ff::color::Space::FCC => Matrix::Bt601,
@@ -280,8 +297,9 @@ pub fn thumbnail_rgba(path: &Path, t: f64, max_w: u32, max_h: u32) -> Result<(u3
             dst[r * stride..r * stride + w].copy_from_slice(&data[r * w..(r + 1) * w]);
         }
     }
-    let mut ctx = ff::software::scaling::Context::get(ff::format::Pixel::NV12, f.width, f.height, ff::format::Pixel::RGBA, tw, th, ff::software::scaling::Flags::AREA)
-        .ctx("thumbnail scaler")?;
+    let mut ctx =
+        ff::software::scaling::Context::get(ff::format::Pixel::NV12, f.width, f.height, ff::format::Pixel::RGBA, tw, th, ff::software::scaling::Flags::AREA)
+            .ctx("thumbnail scaler")?;
     unsafe {
         let coefs = sys::sws_getCoefficients(sys::SWS_CS_ITU709);
         sys::sws_setColorspaceDetails(ctx.as_mut_ptr(), coefs, 0, coefs, 1, 0, 1 << 16, 1 << 16);

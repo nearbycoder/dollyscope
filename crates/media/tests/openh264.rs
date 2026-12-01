@@ -154,7 +154,15 @@ fn openh264_records_fragmented_with_variable_frame_rate() {
     let Some(_) = library() else { return };
     let dir = tempfile::tempdir().unwrap();
     let (rec, out) = (dir.path().join("screen.rec.mp4"), dir.path().join("screen.mp4"));
-    let cfg = VideoConfig { width: W, height: H, fps: FPS, codec: Codec::H264, bitrate: VideoConfig::bitrate_for(W, H, FPS, 1.0, true), keyint_secs: 1.0, realtime: true };
+    let cfg = VideoConfig {
+        width: W,
+        height: H,
+        fps: FPS,
+        codec: Codec::H264,
+        bitrate: VideoConfig::bitrate_for(W, H, FPS, 1.0, true),
+        keyint_secs: 1.0,
+        realtime: true,
+    };
     let times = [0.0, 0.033, 0.067, 0.4, 0.45, 1.2, 1.25, 2.6];
     let mut w = Mp4Writer::create_with_encoder(&rec, &cfg, None, WriterOptions { fragmented: true }, openh264::ENCODER).unwrap();
     for (i, &t) in times.iter().enumerate() {

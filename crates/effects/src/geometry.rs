@@ -28,12 +28,7 @@ impl Rect {
         x >= self.x && x <= self.right() && y >= self.y && y <= self.bottom()
     }
     pub fn lerp(&self, other: &Rect, t: f64) -> Rect {
-        Rect::new(
-            self.x + (other.x - self.x) * t,
-            self.y + (other.y - self.y) * t,
-            self.w + (other.w - self.w) * t,
-            self.h + (other.h - self.h) * t,
-        )
+        Rect::new(self.x + (other.x - self.x) * t, self.y + (other.y - self.y) * t, self.w + (other.w - self.w) * t, self.h + (other.h - self.h) * t)
     }
     pub fn to_f32(self) -> [f32; 4] {
         [self.x as f32, self.y as f32, self.w as f32, self.h as f32]
@@ -82,11 +77,7 @@ impl Canvas {
                 let w = ratio;
                 let pad = p * w.min(1.0);
                 let (room_w, room_h) = ((w - 2.0 * pad).max(0.01), (1.0 - 2.0 * pad).max(0.01));
-                let (card_w, card_h) = if room_w / room_h > src_aspect {
-                    (room_h * src_aspect, room_h)
-                } else {
-                    (room_w, room_w / src_aspect)
-                };
+                let (card_w, card_h) = if room_w / room_h > src_aspect { (room_h * src_aspect, room_h) } else { (room_w, room_w / src_aspect) };
                 (w, Rect::new((w - card_w) * 0.5, (1.0 - card_h) * 0.5, card_w, card_h))
             }
         };
@@ -125,7 +116,13 @@ impl Canvas {
 /// Picks a sensible export short side that never upscales the source by more than 1.5×.
 pub fn default_short_side(source_w: u32, source_h: u32) -> u32 {
     let short = source_w.min(source_h);
-    if short >= 2000 { 2160 } else if short >= 1300 { 1440 } else { 1080 }
+    if short >= 2000 {
+        2160
+    } else if short >= 1300 {
+        1440
+    } else {
+        1080
+    }
 }
 
 #[cfg(test)]

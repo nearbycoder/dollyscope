@@ -42,8 +42,24 @@ pub struct ModelInfo {
 /// Multilingual models, smallest first. Checksums are from the Hugging Face repository's LFS
 /// metadata (checked 2026-11-30).
 pub const MODELS: &[ModelInfo] = &[
-    ModelInfo { id: "base-q5_1", label: "Base", file: "ggml-base-q5_1.bin", sha256: "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898", size: 59_707_625, size_mb: 57, min_ram_gb: 0 },
-    ModelInfo { id: "small-q5_1", label: "Small", file: "ggml-small-q5_1.bin", sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", size: 190_085_487, size_mb: 181, min_ram_gb: 8 },
+    ModelInfo {
+        id: "base-q5_1",
+        label: "Base",
+        file: "ggml-base-q5_1.bin",
+        sha256: "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898",
+        size: 59_707_625,
+        size_mb: 57,
+        min_ram_gb: 0,
+    },
+    ModelInfo {
+        id: "small-q5_1",
+        label: "Small",
+        file: "ggml-small-q5_1.bin",
+        sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
+        size: 190_085_487,
+        size_mb: 181,
+        min_ram_gb: 8,
+    },
     ModelInfo {
         id: "large-v3-turbo-q5_0",
         label: "Large v3 Turbo",
@@ -89,7 +105,17 @@ pub fn system_ram() -> u64 {
         unsafe extern "system" {
             fn GlobalMemoryStatusEx(s: *mut MemoryStatusEx) -> i32;
         }
-        let mut s = MemoryStatusEx { len: std::mem::size_of::<MemoryStatusEx>() as u32, load: 0, total_phys: 0, avail_phys: 0, total_page: 0, avail_page: 0, total_virt: 0, avail_virt: 0, avail_ext: 0 };
+        let mut s = MemoryStatusEx {
+            len: std::mem::size_of::<MemoryStatusEx>() as u32,
+            load: 0,
+            total_phys: 0,
+            avail_phys: 0,
+            total_page: 0,
+            avail_page: 0,
+            total_virt: 0,
+            avail_virt: 0,
+            avail_ext: 0,
+        };
         if unsafe { GlobalMemoryStatusEx(&mut s) } != 0 { s.total_phys } else { 0 }
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]

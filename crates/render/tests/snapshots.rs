@@ -3,8 +3,8 @@
 
 use effects::Composition;
 use model::{
-    Aspect, Background, CameraShape, CaptionSegment, Click, CursorSample, InputLog, KeyPress, Mods, Project, RecordingMeta, Rgba, SourceKind,
-    VideoTrackMeta, ZoomFocus, ZoomOrigin, ZoomSegment,
+    Aspect, Background, CameraShape, CaptionSegment, Click, CursorSample, InputLog, KeyPress, Mods, Project, RecordingMeta, Rgba, SourceKind, VideoTrackMeta,
+    ZoomFocus, ZoomOrigin, ZoomSegment,
 };
 use render::{Nv12, RenderOptions, Renderer, Sources};
 
@@ -56,8 +56,26 @@ fn meta(camera: bool) -> RecordingMeta {
         app_version: "1.0.0".into(),
         platform: "macos".into(),
         source: SourceKind::Display { name: "Display".into() },
-        screen: VideoTrackMeta { file: "screen.mp4".into(), width: SW, height: SH, fps: 60.0, codec: "h264".into(), start_offset: 0.0, duration: 10.0, scale: 2.0 },
-        camera: camera.then(|| VideoTrackMeta { file: "camera.mp4".into(), width: 640, height: 480, fps: 30.0, codec: "h264".into(), start_offset: 0.0, duration: 10.0, scale: 1.0 }),
+        screen: VideoTrackMeta {
+            file: "screen.mp4".into(),
+            width: SW,
+            height: SH,
+            fps: 60.0,
+            codec: "h264".into(),
+            start_offset: 0.0,
+            duration: 10.0,
+            scale: 2.0,
+        },
+        camera: camera.then(|| VideoTrackMeta {
+            file: "camera.mp4".into(),
+            width: 640,
+            height: 480,
+            fps: 30.0,
+            codec: "h264".into(),
+            start_offset: 0.0,
+            duration: 10.0,
+            scale: 1.0,
+        }),
         mic: None,
         system_audio: None,
         input: "input.json".into(),
@@ -128,7 +146,15 @@ fn renders_the_core_looks() {
 
     // 2. Zoomed in on the click.
     let mut pz = p.clone();
-    pz.zoom.add(ZoomSegment { id: 0, start: 1.0, end: 8.0, level: 2.0, focus: ZoomFocus::Point { x: 0.75, y: 0.3 }, origin: ZoomOrigin::Manual, enabled: true });
+    pz.zoom.add(ZoomSegment {
+        id: 0,
+        start: 1.0,
+        end: 8.0,
+        level: 2.0,
+        focus: ZoomFocus::Point { x: 0.75, y: 0.3 },
+        origin: ZoomOrigin::Manual,
+        enabled: true,
+    });
     let comp = Composition::new(&pz, &meta(false), input());
     let f = comp.frame(5.0);
     assert!(f.view.zoom > 1.9);

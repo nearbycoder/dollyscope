@@ -246,7 +246,8 @@ impl Recorder {
             errors: Mutex::new(Vec::new()),
             input: Mutex::new(None),
         });
-        let cfg = StreamConfig { target: req.target.clone(), fps: req.fps, max_long_side: req.max_long_side, system_audio: req.system_audio && native_system_audio };
+        let cfg =
+            StreamConfig { target: req.target.clone(), fps: req.fps, max_long_side: req.max_long_side, system_audio: req.system_audio && native_system_audio };
         let stream = crate::start_screen(&cfg, sink.clone())?;
         // On Wayland, starting waits while the person picks what to share; start the clock now
         // so that wait isn't dead time at the head of the video.
@@ -269,7 +270,8 @@ impl Recorder {
         };
         let encoder_name = Arc::new(Mutex::new(String::new()));
         let (path, en) = (dir.file(SCREEN_REC), encoder_name.clone());
-        let encoder = std::thread::Builder::new().name("dollyscope-encoder".into()).spawn(move || encoder_loop(rx, pool, path, vcfg, en)).map_err(CaptureError::Io)?;
+        let encoder =
+            std::thread::Builder::new().name("dollyscope-encoder".into()).spawn(move || encoder_loop(rx, pool, path, vcfg, en)).map_err(CaptureError::Io)?;
 
         // The stream's geometry can change (window capture follows the window), so the input
         // sampler reads it on every sample.
@@ -375,7 +377,12 @@ impl Recorder {
         if let Some(tx) = self.sink.tx.lock().unwrap().take() {
             let _ = tx.send(Msg::End(end));
         }
-        let enc = self.encoder.take().ok_or_else(|| CaptureError::Failed("already stopped".into()))?.join().map_err(|_| CaptureError::Failed("encoder thread panicked".into()))??;
+        let enc = self
+            .encoder
+            .take()
+            .ok_or_else(|| CaptureError::Failed("already stopped".into()))?
+            .join()
+            .map_err(|_| CaptureError::Failed("encoder thread panicked".into()))??;
         *self.sink.input.lock().unwrap() = None;
         let mut log = self.input.take().and_then(|i| Arc::try_unwrap(i).ok()).map(InputTracker::finish).unwrap_or_default();
         log.activity = enc.activity.clone();

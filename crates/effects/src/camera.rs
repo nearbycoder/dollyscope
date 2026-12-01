@@ -94,8 +94,7 @@ fn activity(input: &InputLog, source_w: f32, source_h: f32) -> Vec<Act> {
             let Some((qx, qy)) = input.cursor_at(a.t - 0.35) else { continue };
             let still = ((px - qx).powi(2) + (py - qy).powi(2)).sqrt() < 0.01 * diag;
             let (cx, cy) = a.center();
-            let near = ((px - cx).powi(2) + (py - cy).powi(2)).sqrt() < 0.2 * diag
-                || (px >= a.x && px <= a.x + a.w && py >= a.y && py <= a.y + a.h);
+            let near = ((px - cx).powi(2) + (py - cy).powi(2)).sqrt() < 0.2 * diag || (px >= a.x && px <= a.x + a.w && py >= a.y && py <= a.y + a.h);
             if still && near && inside(px, py) {
                 acts.push(Act { t: a.t - 0.1, x: px, y: py, kind: ActKind::Inferred });
                 last_inferred = a.t;
@@ -119,10 +118,7 @@ fn nearest_activity(regions: &[ActivityRegion], t: f64, window: f64) -> Option<A
 pub fn auto_segments(input: &InputLog, source_w: u32, source_h: u32, duration: f64, level: f32, params: &AutoZoomParams) -> Vec<ZoomSegment> {
     let (sw, sh) = (source_w as f32, source_h as f32);
     let diag = ((sw * sw + sh * sh) as f64).sqrt();
-    let acts: Vec<Act> = activity(input, sw, sh)
-        .into_iter()
-        .filter(|a| a.t >= params.edge_guard && a.t <= duration - params.edge_guard)
-        .collect();
+    let acts: Vec<Act> = activity(input, sw, sh).into_iter().filter(|a| a.t >= params.edge_guard && a.t <= duration - params.edge_guard).collect();
 
     struct Burst {
         first: f64,
@@ -272,9 +268,7 @@ impl CameraTrack {
                         follow = None;
                     }
                     let focus = match s.focus {
-                        ZoomFocus::Point { x, y } => {
-                            canvas.source_to_canvas(x as f64 * canvas.source_w, y as f64 * canvas.source_h)
-                        }
+                        ZoomFocus::Point { x, y } => canvas.source_to_canvas(x as f64 * canvas.source_w, y as f64 * canvas.source_h),
                         ZoomFocus::Follow => {
                             // The latest activity inside the segment (or the first one, during the
                             // lead-in), else the pointer.
@@ -301,8 +295,20 @@ impl CameraTrack {
                                 let (px, py) = canvas.source_to_canvas(px as f64, py as f64);
                                 let (vw, vh) = (canvas.width / level * COMFORT * 0.5, 1.0 / level * COMFORT * 0.5);
                                 let (fx, fy) = clamp_center(canvas, level, f.0, f.1);
-                                let dx = if px < fx - vw { px - (fx - vw) } else if px > fx + vw { px - (fx + vw) } else { 0.0 };
-                                let dy = if py < fy - vh { py - (fy - vh) } else if py > fy + vh { py - (fy + vh) } else { 0.0 };
+                                let dx = if px < fx - vw {
+                                    px - (fx - vw)
+                                } else if px > fx + vw {
+                                    px - (fx + vw)
+                                } else {
+                                    0.0
+                                };
+                                let dy = if py < fy - vh {
+                                    py - (fy - vh)
+                                } else if py > fy + vh {
+                                    py - (fy + vh)
+                                } else {
+                                    0.0
+                                };
                                 f = (fx + dx, fy + dy);
                             }
                             follow = Some((f.0, f.1, anchor_t));
@@ -339,11 +345,7 @@ impl CameraTrack {
         let j = (i + 1).min(self.samples.len() - 1);
         let k = (f - i as f64).clamp(0.0, 1.0);
         let (a, b) = (self.samples[i], self.samples[j]);
-        View {
-            zoom: (a.zoom.ln() + (b.zoom.ln() - a.zoom.ln()) * k).exp(),
-            cx: a.cx + (b.cx - a.cx) * k,
-            cy: a.cy + (b.cy - a.cy) * k,
-        }
+        View { zoom: (a.zoom.ln() + (b.zoom.ln() - a.zoom.ln()) * k).exp(), cx: a.cx + (b.cx - a.cx) * k, cy: a.cy + (b.cy - a.cy) * k }
     }
 
     pub fn len(&self) -> usize {
@@ -369,11 +371,8 @@ mod tests {
             cursor.push(CursorSample { t, x: p.0, y: p.1, shape: 0 });
             t += 1.0 / 60.0;
         }
-        let mut log = InputLog {
-            cursor,
-            clicks: clicks.iter().map(|&(t, x, y)| Click { t, x, y, button: 0, up: Some(t + 0.08) }).collect(),
-            ..Default::default()
-        };
+        let mut log =
+            InputLog { cursor, clicks: clicks.iter().map(|&(t, x, y)| Click { t, x, y, button: 0, up: Some(t + 0.08) }).collect(), ..Default::default() };
         log.normalize();
         log
     }

@@ -98,14 +98,8 @@ pub fn start_screen(cfg: &StreamConfig, sink: Arc<dyn Sink>) -> Result<Box<dyn S
             return Err(CaptureError::Failed("screen capture didn't start".into()));
         }
     };
-    let mut stream = Box::new(WinStream {
-        size: ready.size,
-        geometry: Arc::new(Mutex::new(ready.geometry)),
-        kind,
-        scale,
-        worker: Some((stop_tx, worker)),
-        tracker: None,
-    });
+    let mut stream =
+        Box::new(WinStream { size: ready.size, geometry: Arc::new(Mutex::new(ready.geometry)), kind, scale, worker: Some((stop_tx, worker)), tracker: None });
     if let Source::Window { hwnd } = source {
         // On failure `stream` is dropped, which stops the capture.
         stream.tracker = Some(spawn_tracker(hwnd, ready.size, content, stream.geometry.clone())?);
@@ -313,7 +307,9 @@ impl Capture {
         .ok_or_else(|| CaptureError::Unavailable("There's nothing to record there.".into()))?;
         let size = fit(region.w as f64, region.h as f64, plan.max_long_side);
         let geometry = match plan.source {
-            Source::Monitor { origin, .. } => letterbox_geometry((origin.0 as i64 + region.x as i64) as f64, (origin.1 as i64 + region.y as i64) as f64, region.w, region.h, size.0, size.1),
+            Source::Monitor { origin, .. } => {
+                letterbox_geometry((origin.0 as i64 + region.x as i64) as f64, (origin.1 as i64 + region.y as i64) as f64, region.w, region.h, size.0, size.1)
+            }
             Source::Window { hwnd } => {
                 content.store(pack(region.w, region.h), Ordering::Relaxed);
                 window_geometry(hwnd, region.w, region.h, size).unwrap_or_else(|| letterbox_geometry(0.0, 0.0, region.w, region.h, size.0, size.1))
@@ -484,7 +480,19 @@ fn create_device() -> Result<(ID3D11Device, ID3D11DeviceContext)> {
     for driver in [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP] {
         let (mut device, mut context) = (None, None);
         // SAFETY: out-parameters for the new device and its immediate context.
-        let created = unsafe { D3D11CreateDevice(None, driver, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut device), None, Some(&mut context)) };
+        let created = unsafe {
+            D3D11CreateDevice(
+                None,
+                driver,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                Some(&mut context),
+            )
+        };
         match (created, device, context) {
             (Ok(()), Some(device), Some(context)) => {
                 // The capture runtime creates the pool's buffers on this device from its own

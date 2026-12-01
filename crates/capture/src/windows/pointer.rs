@@ -6,13 +6,14 @@ use std::sync::OnceLock;
 
 use ::windows::Win32::Foundation::POINT;
 use ::windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDIBits, GetObjectW, HBITMAP, HDC, HGDIOBJ, RGBQUAD,
+    BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDIBits, GetObjectW, HBITMAP, HDC, HGDIOBJ,
+    RGBQUAD,
 };
 use ::windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 use ::windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VIRTUAL_KEY, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
 use ::windows::Win32::UI::WindowsAndMessaging::{
-    CURSOR_SHOWING, CURSORINFO, GetCursorInfo, GetCursorPos, GetIconInfo, GetSystemMetrics, HCURSOR, HICON, ICONINFO, IDC_APPSTARTING, IDC_ARROW, IDC_CROSS, IDC_HAND,
-    IDC_IBEAM, IDC_NO, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IDC_WAIT, LoadCursorW, SM_SWAPBUTTON,
+    CURSOR_SHOWING, CURSORINFO, GetCursorInfo, GetCursorPos, GetIconInfo, GetSystemMetrics, HCURSOR, HICON, ICONINFO, IDC_APPSTARTING, IDC_ARROW, IDC_CROSS,
+    IDC_HAND, IDC_IBEAM, IDC_NO, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE, IDC_WAIT, LoadCursorW, SM_SWAPBUTTON,
 };
 use model::CursorKind;
 
@@ -230,6 +231,7 @@ fn dib_bits(dc: &MemoryDc, bitmap: HBITMAP, width: usize, height: usize, bits: u
     };
     // SAFETY: `buf` holds `height` rows of this format's stride, `info` has room for the colour
     // table a 1-bit DIB needs, and GetIconInfo's bitmaps aren't selected into any DC.
-    let lines = unsafe { GetDIBits(dc.0, bitmap, 0, height as u32, Some(buf.as_mut_ptr().cast()), (&mut info as *mut DibInfo).cast::<BITMAPINFO>(), DIB_RGB_COLORS) };
+    let lines =
+        unsafe { GetDIBits(dc.0, bitmap, 0, height as u32, Some(buf.as_mut_ptr().cast()), (&mut info as *mut DibInfo).cast::<BITMAPINFO>(), DIB_RGB_COLORS) };
     (lines == height as i32).then_some(buf)
 }

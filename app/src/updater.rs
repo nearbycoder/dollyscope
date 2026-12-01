@@ -80,7 +80,9 @@ pub fn download(s: &mut Ui) {
                 }
             };
             captions::download(&asset.url, &dest, &asset.sha256, asset.size, report).map(|_| dest).map_err(|e| match e {
-                captions::CaptionError::Checksum => "The download didn't match the signed checksum, so it was deleted. Try again, or download from the website.".to_string(),
+                captions::CaptionError::Checksum => {
+                    "The download didn't match the signed checksum, so it was deleted. Try again, or download from the website.".to_string()
+                }
                 e => format!("Couldn't download the update: {e}"),
             })
         },
@@ -124,7 +126,8 @@ pub fn check(s: &mut Ui, manual: bool) {
         Ok(Some(m)) => {
             let asset = m.asset_for_this_platform().cloned();
             s.update = UpdateState::Available(m.version.clone());
-            s.update_info = Some(UpdateInfo { version: m.version, notes: m.notes, url: format!("{}download/", crate::ui::SITE_URL), asset, ..Default::default() });
+            s.update_info =
+                Some(UpdateInfo { version: m.version, notes: m.notes, url: format!("{}download/", crate::ui::SITE_URL), asset, ..Default::default() });
             if manual || !s.headless {
                 s.toast(crate::state::ToastKind::Info, "An update is available", "See Settings → Updates.");
             }

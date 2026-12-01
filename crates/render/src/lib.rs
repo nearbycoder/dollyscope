@@ -167,7 +167,11 @@ fn tex_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::FRAGMENT,
-        ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
         count: None,
     }
 }
@@ -181,8 +185,12 @@ impl Renderer {
 
     pub fn with_gpu(gpu: Gpu) -> Self {
         let device = &gpu.device;
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("compositor"), source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()) });
-        let passes = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("passes"), source: wgpu::ShaderSource::Wgsl(include_str!("passes.wgsl").into()) });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("compositor"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
+        });
+        let passes = device
+            .create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("passes"), source: wgpu::ShaderSource::Wgsl(include_str!("passes.wgsl").into()) });
 
         let layout0 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("globals"),
@@ -193,7 +201,12 @@ impl Renderer {
                     ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
                 tex_entry(2),
             ],
         });
@@ -212,7 +225,11 @@ impl Renderer {
                 module: &shader,
                 entry_point: Some("vs"),
                 compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<Inst>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &attrs })],
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<Inst>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &attrs,
+                })],
             },
             primitive: Default::default(),
             depth_stencil: None,
@@ -240,12 +257,21 @@ impl Renderer {
                     ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
                 tex_entry(2),
                 tex_entry(3),
             ],
         });
-        let pass_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("pass"), bind_group_layouts: &[Some(&pass_layout)], immediate_size: 0 });
+        let pass_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("pass"),
+            bind_group_layouts: &[Some(&pass_layout)],
+            immediate_size: 0,
+        });
         let make_pass = |entry: &str, format: wgpu::TextureFormat| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
@@ -269,7 +295,14 @@ impl Renderer {
         let pass_y = make_pass("fs_y", wgpu::TextureFormat::R8Unorm);
         let pass_uv = make_pass("fs_uv", wgpu::TextureFormat::Rg8Unorm);
         let pass_params = (0..6)
-            .map(|_| device.create_buffer(&wgpu::BufferDescriptor { label: Some("pass params"), size: 32, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }))
+            .map(|_| {
+                device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("pass params"),
+                    size: 32,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                })
+            })
             .collect();
 
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
@@ -575,7 +608,12 @@ impl Renderer {
         }
         let crop = canvas.source_crop;
         let mut c = Inst::new(KIND_CARD, card_px);
-        c.uv = [(crop.x / canvas.source_w) as f32, (crop.y / canvas.source_h) as f32, ((crop.x + crop.w) / canvas.source_w) as f32, ((crop.y + crop.h) / canvas.source_h) as f32];
+        c.uv = [
+            (crop.x / canvas.source_w) as f32,
+            (crop.y / canvas.source_h) as f32,
+            ((crop.x + crop.w) / canvas.source_w) as f32,
+            ((crop.y + crop.h) / canvas.source_h) as f32,
+        ];
         c.p = [radius, 0.0, 0.0, 0.0];
         c.color = [1.0, 1.0, 1.0, if self.screen.is_some() { 1.0 } else { 0.0 }];
         if self.screen.is_some() {
@@ -766,7 +804,10 @@ impl Renderer {
         let screen_aspect = screen.w as f64 / screen.h as f64;
         // Cover: the screen fills the canvas, centred, cropping the overflow.
         let (su, sv) = if screen_aspect > canvas_w { (canvas_w / screen_aspect, 1.0) } else { (1.0, screen_aspect / canvas_w) };
-        let cover = PassParams { a: [((1.0 - su) * 0.5) as f32, ((1.0 - sv) * 0.5) as f32, su as f32, sv as f32], b: [1.0 / screen.w as f32, 1.0 / screen.h as f32, 0.0, 0.0] };
+        let cover = PassParams {
+            a: [((1.0 - su) * 0.5) as f32, ((1.0 - sv) * 0.5) as f32, su as f32, sv as f32],
+            b: [1.0 / screen.w as f32, 1.0 / screen.h as f32, 0.0, 0.0],
+        };
         let sigma = 2.0 + 10.0 * amount.clamp(0.0, 1.0);
         let blur_h = PassParams { a: [1.0 / bw as f32, 0.0, sigma, 0.0], b: [0.0; 4] };
         let blur_v = PassParams { a: [0.0, 1.0 / bh as f32, sigma, 0.0], b: [0.0; 4] };
@@ -774,14 +815,22 @@ impl Renderer {
         q.write_buffer(&self.pass_params[1], 0, bytemuck::bytes_of(&cover));
         q.write_buffer(&self.pass_params[2], 0, bytemuck::bytes_of(&blur_h));
         q.write_buffer(&self.pass_params[3], 0, bytemuck::bytes_of(&blur_v));
-        let (ta, tb) = { let b = self.blur_tex.as_ref().unwrap(); (b.0.create_view(&Default::default()), b.1.create_view(&Default::default())) };
+        let (ta, tb) = {
+            let b = self.blur_tex.as_ref().unwrap();
+            (b.0.create_view(&Default::default()), b.1.create_view(&Default::default()))
+        };
         let (sy, suv) = (screen.y.create_view(&Default::default()), screen.uv.create_view(&Default::default()));
         let g_cover = self.pass_group(1, &sy, &suv);
         let g_h = self.pass_group(2, &ta, &ta);
         let g_v = self.pass_group(3, &tb, &tb);
         let mut enc = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("blur") });
-        let steps: [(&wgpu::RenderPipeline, &wgpu::BindGroup, &wgpu::TextureView); 5] =
-            [(&self.pass_cover, &g_cover, &ta), (&self.pass_blur, &g_h, &tb), (&self.pass_blur, &g_v, &ta), (&self.pass_blur, &g_h, &tb), (&self.pass_blur, &g_v, &ta)];
+        let steps: [(&wgpu::RenderPipeline, &wgpu::BindGroup, &wgpu::TextureView); 5] = [
+            (&self.pass_cover, &g_cover, &ta),
+            (&self.pass_blur, &g_h, &tb),
+            (&self.pass_blur, &g_v, &ta),
+            (&self.pass_blur, &g_h, &tb),
+            (&self.pass_blur, &g_v, &ta),
+        ];
         for (pipe, group, view) in steps {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("blur step"),

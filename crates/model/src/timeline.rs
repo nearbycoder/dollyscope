@@ -57,15 +57,7 @@ impl EditMap {
         // Split each kept span at speed boundaries.
         let mut bounds: Vec<f64> = timeline.speed.iter().flat_map(|s| [s.start, s.end]).collect();
         bounds.sort_by(f64::total_cmp);
-        let speed_at = |t: f64| {
-            timeline
-                .speed
-                .iter()
-                .rev()
-                .find(|s| t >= s.start && t < s.end)
-                .map(|s| s.factor.clamp(0.25, 16.0))
-                .unwrap_or(1.0)
-        };
+        let speed_at = |t: f64| timeline.speed.iter().rev().find(|s| t >= s.start && t < s.end).map(|s| s.factor.clamp(0.25, 16.0)).unwrap_or(1.0);
         let mut pieces: Vec<Piece> = Vec::new();
         let mut out = 0.0;
         for (a, b) in kept {

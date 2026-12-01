@@ -19,7 +19,13 @@ pub fn view(s: &Ui, k: &Kit, b: &Brand) -> El {
     };
     let mut dots = row().gap(6.0).items_center();
     for i in 0..STEPS {
-        dots = dots.child(el().h(6.0).w(if i == step { 22.0 } else { 6.0 }).radius(3.0).fill(if i == step { b.amber } else { b.ink.alpha(0.18) }).motion(rune::tok::motion::SNAPPY));
+        dots = dots.child(
+            el().h(6.0)
+                .w(if i == step { 22.0 } else { 6.0 })
+                .radius(3.0)
+                .fill(if i == step { b.amber } else { b.ink.alpha(0.18) })
+                .motion(rune::tok::motion::SNAPPY),
+        );
     }
     let next_label = match step {
         0 => "Get started",
@@ -40,17 +46,20 @@ pub fn view(s: &Ui, k: &Kit, b: &Brand) -> El {
                 } else {
                     el()
                 })
-                .child(button(b, "onboarding-next", next_label, None, true, |s, _| {
-                    if s.onboarding_step + 1 >= STEPS {
-                        s.settings.onboarding_done = true;
-                        s.save_settings();
-                        s.screen = Screen::Home;
-                        s.refresh_sources();
-                    } else {
-                        s.onboarding_step += 1;
-                        s.perms = capture::permissions();
-                    }
-                }).default_button()),
+                .child(
+                    button(b, "onboarding-next", next_label, None, true, |s, _| {
+                        if s.onboarding_step + 1 >= STEPS {
+                            s.settings.onboarding_done = true;
+                            s.save_settings();
+                            s.screen = Screen::Home;
+                            s.refresh_sources();
+                        } else {
+                            s.onboarding_step += 1;
+                            s.perms = capture::permissions();
+                        }
+                    })
+                    .default_button(),
+                ),
         );
     let _ = k;
     col()
@@ -84,19 +93,21 @@ fn permissions(s: &Ui, b: &Brand) -> El {
         .key("onboarding-permissions")
         .gap(16.0)
         .child(txt("A few permissions", 30.0, 750.0, b.ink))
-        .child(txt(
-            if cfg!(target_os = "macos") {
-                "macOS asks you to allow screen recording once. The microphone, camera and keyboard are optional — skip any you don't need."
-            } else if cfg!(target_os = "linux") {
-                "On Wayland your desktop asks which screen or window to share each time you record. Nothing to set up here."
-            } else {
-                "Windows doesn't need special permission to record your screen. Make sure apps may use your microphone if you want voiceover."
-            },
-            14.0,
-            400.0,
-            b.muted,
+        .child(
+            txt(
+                if cfg!(target_os = "macos") {
+                    "macOS asks you to allow screen recording once. The microphone, camera and keyboard are optional — skip any you don't need."
+                } else if cfg!(target_os = "linux") {
+                    "On Wayland your desktop asks which screen or window to share each time you record. Nothing to set up here."
+                } else {
+                    "Windows doesn't need special permission to record your screen. Make sure apps may use your microphone if you want voiceover."
+                },
+                14.0,
+                400.0,
+                b.muted,
+            )
+            .wrap(),
         )
-        .wrap())
         .child(crate::ui::settings::permissions_list(s, b))
 }
 
@@ -127,6 +138,14 @@ fn ready(s: &Ui, b: &Brand) -> El {
         .key("onboarding-ready")
         .gap(16.0)
         .child(txt("You're ready", 30.0, 750.0, b.ink))
-        .child(txt("Record from the main window, the menu bar, or anywhere with your shortcut. When you stop, the editor opens with zooms already in place.", 14.0, 400.0, b.muted).wrap())
+        .child(
+            txt(
+                "Record from the main window, the menu bar, or anywhere with your shortcut. When you stop, the editor opens with zooms already in place.",
+                14.0,
+                400.0,
+                b.muted,
+            )
+            .wrap(),
+        )
         .child(row().gap(8.0).items_center().child(txt("Start or stop recording:", 13.0, 500.0, b.ink)).child(keycap(b, &shortcut)))
 }

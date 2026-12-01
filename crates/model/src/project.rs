@@ -18,11 +18,7 @@ impl Rgba {
     pub fn to_hex(self) -> String {
         let c = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
         let [r, g, b, a] = self.0;
-        if c(a) == 255 {
-            format!("#{:02x}{:02x}{:02x}", c(r), c(g), c(b))
-        } else {
-            format!("#{:02x}{:02x}{:02x}{:02x}", c(r), c(g), c(b), c(a))
-        }
+        if c(a) == 255 { format!("#{:02x}{:02x}{:02x}", c(r), c(g), c(b)) } else { format!("#{:02x}{:02x}{:02x}{:02x}", c(r), c(g), c(b), c(a)) }
     }
     pub fn parse(s: &str) -> Option<Self> {
         let h = s.strip_prefix('#')?;
@@ -258,14 +254,25 @@ impl Default for Layout {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Background {
     /// One of the built-in procedural backdrops (see the renderer's catalog).
-    Preset { id: String },
+    Preset {
+        id: String,
+    },
     /// A linear gradient: angle in degrees (0 = upward, 90 = to the right) and up to 6 stops.
-    Gradient { angle: f32, stops: Vec<(f32, Rgba)> },
-    Solid { color: Rgba },
+    Gradient {
+        angle: f32,
+        stops: Vec<(f32, Rgba)>,
+    },
+    Solid {
+        color: Rgba,
+    },
     /// The recording itself, scaled to cover and blurred.
-    Blur { amount: f32 },
+    Blur {
+        amount: f32,
+    },
     /// A user image (absolute path), scaled to cover.
-    Image { path: String },
+    Image {
+        path: String,
+    },
 }
 
 impl Default for Background {
@@ -582,7 +589,15 @@ mod tests {
         p.timeline.cuts.push(Range { start: 5.0, end: 2.0 });
         p.timeline.speed.push(SpeedRange { start: 1.0, end: 3.0, factor: 1000.0 });
         p.layout.padding = f32::NAN;
-        p.zoom.add(ZoomSegment { id: 0, start: 1.0, end: 4.0, level: 99.0, focus: ZoomFocus::Point { x: 3.0, y: -1.0 }, origin: ZoomOrigin::Manual, enabled: true });
+        p.zoom.add(ZoomSegment {
+            id: 0,
+            start: 1.0,
+            end: 4.0,
+            level: 99.0,
+            focus: ZoomFocus::Point { x: 3.0, y: -1.0 },
+            origin: ZoomOrigin::Manual,
+            enabled: true,
+        });
         p.sanitize(10.0);
         assert_eq!(p.timeline.trim_start, 0.0);
         assert_eq!(p.timeline.trim_end, Some(10.0));

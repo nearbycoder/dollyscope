@@ -93,7 +93,14 @@ impl CameraCapture {
     }
 }
 
-fn run(index: CameraIndex, path: &Path, time: Arc<TimeMap>, stop: Arc<AtomicBool>, frames: Arc<AtomicU64>, ready: std::sync::mpsc::Sender<Result<(String, String)>>) -> Result<(u64, f64, u32, u32)> {
+fn run(
+    index: CameraIndex,
+    path: &Path,
+    time: Arc<TimeMap>,
+    stop: Arc<AtomicBool>,
+    frames: Arc<AtomicU64>,
+    ready: std::sync::mpsc::Sender<Result<(String, String)>>,
+) -> Result<(u64, f64, u32, u32)> {
     let want = RequestedFormat::new::<RgbFormat>(RequestedFormatType::Closest(CameraFormat::new(Resolution::new(1280, 720), FrameFormat::YUYV, 30)));
     let mut cam = match nokhwa::Camera::new(index, want).and_then(|mut c| c.open_stream().map(|_| c)) {
         Ok(c) => c,

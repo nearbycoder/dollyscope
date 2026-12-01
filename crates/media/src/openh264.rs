@@ -139,7 +139,8 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 /// Whether `bin` is unpacked in `dir` and passed verification when it was installed. (Loading
 /// it with [`activate`] hashes it again.)
 pub fn is_installed(dir: &Path, bin: &Binary) -> bool {
-    std::fs::metadata(library_path(dir, bin)).is_ok_and(|m| m.len() == bin.size) && std::fs::read_to_string(marker_path(dir, bin)).is_ok_and(|s| s.trim() == bin.sha256)
+    std::fs::metadata(library_path(dir, bin)).is_ok_and(|m| m.len() == bin.size)
+        && std::fs::read_to_string(marker_path(dir, bin)).is_ok_and(|s| s.trim() == bin.sha256)
 }
 
 /// Installs Cisco's library from `download` (the `.bz2` exactly as Cisco serves it) into `dir`.
