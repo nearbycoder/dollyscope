@@ -2,37 +2,37 @@
   "product": "dollyscope",
   "version": "1.0.0",
   "date": "2026-12-01",
-  "notes": "First stable open-source release (MIT) for macOS, Windows and Linux — native Rust + wgpu screen recorder with automatic click-following zoom, smooth cursor, cinema backdrops, draggable webcam bubble, on-device Whisper captions and hardware-accelerated MP4/GIF export.",
+  "notes": "**First stable open-source release (MIT).** Dollyscope is now completely free and open source for macOS, Windows, and Linux — no account, no subscription, and no feature gates.\n\n### Open source & releases\n\n- Published the full source code under the MIT License at `https://github.com/nearbycoder/dollyscope`.\n- Replaced the beta licensing code with `crates/updates`, keeping offline Ed25519-signed release manifests and SHA-256 verification.\n- Automatically cleans up leftover `1.0.0-beta.1` config files on upgrade so existing beta installs open straight into the full app.\n- Added automated cross-platform CI and tag-based GitHub Releases with stable download URLs for macOS (universal DMG), Windows (NSIS installer and portable ZIP), and Linux (AppImage and Debian package).\n\n### UI & visual polish\n\n- Integrated native window titlebar (`Titlebar::new(52.0)`) with automatic macOS traffic-light clearance, Windows caption insets, and draggable header bars across Home, Editor, Settings, and Onboarding.\n- Fixed light-mode switch and slider knob contrast and refined dark/light obsidian and studio-stone control palettes.\n- Fixed compact-window (`980×660`) recording sidebar scrolling so the Record button stays pinned and accessible.\n- Fixed library card height and middle-truncated folder paths so **Show in Folder** never clips.\n- Added two additional cinema backdrop presets (`Cobalt` and `Noir`) for a balanced 3×4 backdrop grid.\n- Fixed rightmost timeline ruler clipping and positioned the playhead cap cleanly beneath time labels.\n- Added visible amber focus rings across custom buttons, cards, timeline blocks, and swatches, plus scrollbars on inspector and settings panels.\n- Fixed live GPU preview and capture source loading when running with a custom `DOLLYSCOPE_HOME` directory.",
   "assets": {
     "macos": {
       "name": "Dollyscope-macos-universal.dmg",
-      "url": "https://github.com/nearbycoder/dollyscope/releases/latest/download/Dollyscope-macos-universal.dmg",
-      "sha256": "",
-      "size": 0
+      "url": "https://github.com/nearbycoder/dollyscope/releases/download/v1.0.0/Dollyscope-macos-universal.dmg",
+      "sha256": "bec08b2d4f84bcebb1e77c9cf4ccaddb7111d22928dc1badbbaf31124b14fcbb",
+      "size": 40708175
     },
     "windows": {
       "name": "Dollyscope-windows-x64-setup.exe",
-      "url": "https://github.com/nearbycoder/dollyscope/releases/latest/download/Dollyscope-windows-x64-setup.exe",
-      "sha256": "",
-      "size": 0
+      "url": "https://github.com/nearbycoder/dollyscope/releases/download/v1.0.0/Dollyscope-windows-x64-setup.exe",
+      "sha256": "f7dbdfea789abe908986d3fc0949bac845aae1af4cb7fd99c789cbdafefffa05",
+      "size": 14005642
     },
     "windows_zip": {
       "name": "Dollyscope-windows-x64-portable.zip",
-      "url": "https://github.com/nearbycoder/dollyscope/releases/latest/download/Dollyscope-windows-x64-portable.zip",
-      "sha256": "",
-      "size": 0
+      "url": "https://github.com/nearbycoder/dollyscope/releases/download/v1.0.0/Dollyscope-windows-x64-portable.zip",
+      "sha256": "79e175248807b7ee06652111344e8165ee78ea6c12f004e575373f5f9c466b41",
+      "size": 18745999
     },
     "linux_appimage": {
       "name": "Dollyscope-linux-x86_64.AppImage",
-      "url": "https://github.com/nearbycoder/dollyscope/releases/latest/download/Dollyscope-linux-x86_64.AppImage",
-      "sha256": "",
-      "size": 0
+      "url": "https://github.com/nearbycoder/dollyscope/releases/download/v1.0.0/Dollyscope-linux-x86_64.AppImage",
+      "sha256": "5aa55e140836d814a0bf9f336e1bcacbb46e4be51fd6dbcfae967effee3ccc3a",
+      "size": 24349176
     },
     "linux_deb": {
       "name": "dollyscope-linux-amd64.deb",
-      "url": "https://github.com/nearbycoder/dollyscope/releases/latest/download/dollyscope-linux-amd64.deb",
-      "sha256": "",
-      "size": 0
+      "url": "https://github.com/nearbycoder/dollyscope/releases/download/v1.0.0/dollyscope-linux-amd64.deb",
+      "sha256": "57fa657673ff8b7a97b981cb46e329602945226330b592bbdd5cb16b73bac032",
+      "size": 17756680
     }
   }
 }

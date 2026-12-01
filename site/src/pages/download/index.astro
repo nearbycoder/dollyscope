@@ -23,6 +23,11 @@ const winExe = fileInfo('windows');
 const winZip = fileInfo('windows_zip');
 const linuxAppImage = fileInfo('linux_appimage');
 const linuxDeb = fileInfo('linux_deb');
+const releaseSummary = (release.notes ?? '')
+  .split(/\n\n/)[0]
+  .replace(/\*\*/g, '')
+  .replace(/`/g, '')
+  .trim();
 
 const platforms = [
   {
@@ -249,7 +254,7 @@ const platforms = [
 
     <section class="dl__notes" aria-labelledby="notes-title">
       <h2 id="notes-title" class="dl__h2">Release {release.version}</h2>
-      <p class="muted">{formatDate(release.date)}. {release.notes}</p>
+      <p class="muted">{formatDate(release.date)} — {releaseSummary}</p>
       <p class="dl__links">
         <a href={url('changelog/')}>Full changelog</a>
         <a href={RELEASES_URL} rel="noopener">All releases on GitHub</a>
@@ -308,6 +313,7 @@ const platforms = [
   }
   .plat {
     position: relative;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -352,10 +358,12 @@ const platforms = [
     display: grid;
     gap: 16px;
     margin-top: 6px;
+    min-width: 0;
   }
   .plat__files li {
     display: grid;
     gap: 4px;
+    min-width: 0;
   }
   .plat__btn {
     width: 100%;
@@ -369,6 +377,7 @@ const platforms = [
     font-size: 0.72rem;
     color: var(--ink-3);
     overflow-wrap: anywhere;
+    word-break: break-all;
   }
   .plat__req {
     margin-top: auto;
@@ -524,6 +533,10 @@ const platforms = [
     border-top: 1px solid var(--line);
     display: grid;
     gap: 10px;
+    min-width: 0;
+  }
+  .dl__notes p {
+    overflow-wrap: anywhere;
   }
   .dl__links {
     display: flex;
@@ -539,15 +552,15 @@ const platforms = [
   @media (max-width: 960px) {
     .dl__platforms,
     .steps {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
   }
   @media (max-width: 720px) {
     .dl__grid2 {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
     .reqs > div {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
   }
   @media (max-width: 520px) {

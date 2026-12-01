@@ -1,4 +1,4 @@
-# Deploys the built site in public/ to GitHub Pages. The site is built in the private
+# Deploys the built site in public/ to GitHub Pages. The site is built in the public
 # nearbycoder/dollyscope repo (site/) and pushed here by scripts/site/publish.sh.
 name: Pages
 

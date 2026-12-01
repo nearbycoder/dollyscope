@@ -1,6 +1,6 @@
 // Full-page screenshots of key pages at desktop and phone widths, in both themes.
 //   npm run preview   (in another terminal; serves dist/ on :4101)
-//   npm run screenshots [-- --base http://localhost:4101/dollyscope-site/] [--pages /,buy/] [--motion reduce]
+//   npm run screenshots [-- --base http://localhost:4101/dollyscope-site/] [--pages /,download/] [--motion reduce]
 // Output: screenshots/<page>-<width>-<theme>.png (gitignored).
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
