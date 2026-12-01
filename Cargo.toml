@@ -9,6 +9,7 @@ members = [
     "crates/capture",
     "crates/licensing",
     "crates/captions",
+    "crates/pipeline",
 ]
 default-members = ["app"]
 
@@ -33,6 +34,7 @@ media = { path = "crates/media", package = "dollyscope-media" }
 capture = { path = "crates/capture", package = "dollyscope-capture" }
 licensing = { path = "crates/licensing", package = "dollyscope-licensing" }
 captions = { path = "crates/captions", package = "dollyscope-captions" }
+pipeline = { path = "crates/pipeline", package = "dollyscope-pipeline" }
 
 anyhow = "1"
 thiserror = "2"
