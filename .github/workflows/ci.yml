@@ -38,7 +38,8 @@ on:
         default: all
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # Manual runs for different platforms don't cancel each other.
+  group: ci-${{ github.ref }}-${{ inputs.only || 'all' }}
   cancel-in-progress: true
 
 permissions:
