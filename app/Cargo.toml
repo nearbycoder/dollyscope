@@ -16,6 +16,8 @@ default = []
 # Rune's headless tooling (--snap, --tree, --script) in release builds too (debug builds always
 # have it). CI and the site's screenshots use it.
 tooling = ["rune/tooling"]
+# `rune dev` live patching.
+hot = ["rune/hot"]
 
 [dependencies]
 rune = { workspace = true, features = ["native-file-dialog"] }

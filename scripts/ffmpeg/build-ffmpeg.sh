@@ -8,6 +8,8 @@
 # Licensing: configured with --disable-gpl --disable-nonfree and without --enable-version3, so every
 # library produced is LGPL-2.1-or-later. Only OS / hardware encoders are enabled for H.264 / HEVC
 # (VideoToolbox, Media Foundation, NVENC, AMF, VA-API), so no software H.264/HEVC encoder ships.
+# The one software video encoder is MJPEG (royalty-free baseline JPEG): recordings fall back to it
+# on computers without a hardware H.264 encoder (see docs/openh264.md).
 # The exact configure line is written to <out>/BUILDINFO.txt for the LGPL source offer.
 set -euo pipefail
 
@@ -41,7 +43,7 @@ common_flags=(
   --disable-avdevice --disable-avfilter --disable-network
   --enable-avcodec --enable-avformat --enable-avutil --enable-swscale --enable-swresample
   --enable-decoder=h264,hevc,aac,pcm_s16le,pcm_f32le,pcm_s16be,mjpeg,png
-  --enable-encoder=aac,pcm_s16le,png
+  --enable-encoder=aac,pcm_s16le,png,mjpeg
   --enable-muxer=mp4,mov,matroska,wav,ipod
   --enable-demuxer=mov,matroska,wav,aac
   --enable-parser=h264,hevc,aac,mjpeg,png
@@ -136,6 +138,7 @@ case "$target" in
     export PKG_CONFIG_PATH="$work/deps/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
     build_one "$target" "$out" \
       --arch=x86_64 --target-os=mingw32 --cross-prefix=x86_64-w64-mingw32- --enable-cross-compile \
+      --pkg-config=pkg-config \
       --enable-w32threads \
       --enable-mediafoundation --enable-d3d11va --enable-dxva2 \
       --enable-ffnvcodec --enable-nvenc --enable-nvdec --enable-amf \

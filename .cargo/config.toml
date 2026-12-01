@@ -5,3 +5,7 @@ PKG_CONFIG_PATH = { value = "third_party/ffmpeg/current/lib/pkgconfig", relative
 
 [net]
 git-fetch-with-cli = true
+
+# Windows: link the C runtime statically so the app runs without the VC++ redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
