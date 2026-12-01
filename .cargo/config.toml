@@ -1,0 +1,7 @@
+# FFmpeg (LGPL, shared) built by scripts/ffmpeg/build-ffmpeg.sh; `current` points at this host's build.
+[env]
+FFMPEG_DIR = { value = "third_party/ffmpeg/current", relative = true }
+PKG_CONFIG_PATH = { value = "third_party/ffmpeg/current/lib/pkgconfig", relative = true }
+
+[net]
+git-fetch-with-cli = true

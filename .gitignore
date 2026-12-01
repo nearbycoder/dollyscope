@@ -1,0 +1,15 @@
+/target/
+**/target/
+/third_party/ffmpeg/
+/dist/
+*.dmg
+*.AppImage
+.DS_Store
+node_modules/
+.wrangler/
+.dev.vars
+*.private.pem
+*.private.key
+/service/.env*
+/site/dist/
+/site/.astro/

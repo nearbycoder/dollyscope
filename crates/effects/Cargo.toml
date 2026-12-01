@@ -1,0 +1,13 @@
+[package]
+name = "dollyscope-effects"
+description = "Deterministic motion: springs, auto-zoom camera, cursor smoothing, ripples, keystroke chips, layout geometry."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "effects"
+
+[dependencies]
+model.workspace = true

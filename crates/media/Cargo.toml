@@ -1,0 +1,22 @@
+[package]
+name = "dollyscope-media"
+description = "FFmpeg (LGPL, dynamically linked) encode/decode/mux, audio I/O and GIF writing."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "media"
+
+[dependencies]
+ffmpeg-next.workspace = true
+ffmpeg-sys-next.workspace = true
+thiserror.workspace = true
+log.workspace = true
+hound.workspace = true
+gif.workspace = true
+parking_lot.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

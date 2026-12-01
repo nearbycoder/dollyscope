@@ -1,0 +1,87 @@
+[workspace]
+resolver = "3"
+members = [
+    "app",
+    "crates/model",
+    "crates/effects",
+    "crates/render",
+    "crates/media",
+    "crates/capture",
+    "crates/licensing",
+    "crates/captions",
+]
+default-members = ["app"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "LicenseRef-Proprietary"
+publish = false
+rust-version = "1.99"
+
+[workspace.dependencies]
+# Rune: pinned to one `dev` rev; every patch below uses the same URL and rev (see Rune's README).
+rune = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
+rune-mac = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
+
+model = { path = "crates/model", package = "dollyscope-model" }
+effects = { path = "crates/effects", package = "dollyscope-effects" }
+render = { path = "crates/render", package = "dollyscope-render" }
+media = { path = "crates/media", package = "dollyscope-media" }
+capture = { path = "crates/capture", package = "dollyscope-capture" }
+licensing = { path = "crates/licensing", package = "dollyscope-licensing" }
+captions = { path = "crates/captions", package = "dollyscope-captions" }
+
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+bytemuck = { version = "1.25", features = ["derive"] }
+crossbeam-channel = "0.5"
+parking_lot = "0.12"
+log = "0.4"
+wgpu = { version = "~30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl"] }
+pollster = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+png = "0.18"
+ed25519-dalek = { version = "3", default-features = false, features = ["std", "fast"] }
+sha2 = "0.10"
+base64 = "0.22"
+uuid = { version = "1", features = ["v4", "serde"] }
+time = { version = "0.3", features = ["formatting", "parsing", "macros", "serde", "local-offset"] }
+dirs = "6"
+hound = "3.5"
+gif = "0.14"
+ffmpeg-next = { version = "9.1", default-features = false, features = ["codec", "format", "software-resampling", "software-scaling"] }
+ffmpeg-sys-next = { version = "9.1", default-features = false, features = ["avcodec", "avformat", "swresample", "swscale"] }
+cpal = "0.18"
+ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
+fontdue = "0.9"
+tempfile = "3"
+
+# Cargo does not inherit [patch.crates-io] from dependencies; keep these on the same URL and rev as `rune`.
+[patch.crates-io]
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "symbols"
+panic = "unwind"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.rune-hot]
+inherits = "dev"
+debug = 0
+incremental = true

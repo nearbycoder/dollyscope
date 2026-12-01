@@ -1,0 +1,11 @@
+[package]
+name = "dollyscope-captions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "captions"
+
+[dependencies]
