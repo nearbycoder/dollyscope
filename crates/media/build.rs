@@ -11,4 +11,8 @@ fn main() {
     if target_os == "macos" || target_os == "linux" {
         println!("cargo:rustc-link-arg=-Wl,-rpath,{}", lib.display());
     }
+    if target_os == "macos" {
+        // ScreenCaptureKit's bridge is Swift; its runtime lives in the OS at /usr/lib/swift.
+        println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
+    }
 }

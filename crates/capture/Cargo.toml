@@ -1,5 +1,6 @@
 [package]
 name = "dollyscope-capture"
+description = "Screen, audio and input capture per OS, and the recording session."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,3 +10,22 @@ publish.workspace = true
 name = "capture"
 
 [dependencies]
+model.workspace = true
+effects.workspace = true
+media.workspace = true
+crossbeam-channel.workspace = true
+thiserror.workspace = true
+log.workspace = true
+serde_json.workspace = true
+png.workspace = true
+cpal.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+screencapturekit = { version = "12", features = ["macos_13_0"] }
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSDictionary", "NSData", "NSGeometry"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSCursor", "NSImage", "NSBitmapImageRep", "NSImageRep", "NSGraphics"] }
+
+[dev-dependencies]
+tempfile.workspace = true

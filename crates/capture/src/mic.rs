@@ -1,0 +1,210 @@
+//! Microphone (and, on Windows/Linux, system-audio loopback) capture with cpal, written to WAV on
+//! a worker thread.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use crossbeam_channel::{Receiver, Sender, bounded};
+
+use crate::input::TimeMap;
+use crate::{CaptureError, Result, clock};
+
+/// Names of input devices (for the recording panel's microphone picker).
+pub fn input_devices() -> Vec<String> {
+    let host = cpal::default_host();
+    let mut names: Vec<String> = host.input_devices().map(|it| it.filter_map(|d| device_name(&d)).collect()).unwrap_or_default();
+    names.dedup();
+    names
+}
+
+fn device_name(d: &cpal::Device) -> Option<String> {
+    d.description().ok().map(|x| x.name().to_string())
+}
+
+pub fn default_input_name() -> Option<String> {
+    cpal::default_host().default_input_device().and_then(|d| device_name(&d))
+}
+
+pub(crate) enum Msg {
+    Samples(Vec<f32>, f64),
+}
+
+/// A running audio capture writing `path`.
+pub struct AudioCapture {
+    stream: Option<cpal::Stream>,
+    tx: Option<Sender<Msg>>,
+    writer: Option<std::thread::JoinHandle<Result<(u64, f64)>>>,
+    pub path: PathBuf,
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub device: String,
+    level: Arc<AtomicU32>,
+}
+
+impl AudioCapture {
+    /// Starts capturing from the named input device (None = default). With `loopback`, opens the
+    /// default *output* device for loopback recording (Windows WASAPI) instead.
+    pub fn start(device: Option<&str>, loopback: bool, path: &Path, time: Arc<TimeMap>) -> Result<Self> {
+        let host = cpal::default_host();
+        let dev = if loopback {
+            host.default_output_device()
+        } else {
+            match device.filter(|d| !d.is_empty()) {
+                Some(name) => host
+                    .input_devices()
+                    .ok()
+                    .and_then(|mut it| it.find(|d| device_name(d).as_deref() == Some(name)))
+                    .or_else(|| host.default_input_device()),
+                None => host.default_input_device(),
+            }
+        }
+        .ok_or_else(|| CaptureError::Unavailable("no audio device".into()))?;
+        let name = device_name(&dev).unwrap_or_else(|| "Microphone".into());
+        let config = if loopback { dev.default_output_config() } else { dev.default_input_config() }.map_err(|e| CaptureError::Unavailable(format!("{name}: {e}")))?;
+        let sample_rate = config.sample_rate();
+        let channels = config.channels().clamp(1, 2);
+        let device_channels = config.channels() as usize;
+        let (tx, rx): (Sender<Msg>, Receiver<Msg>) = bounded(256);
+        let level = Arc::new(AtomicU32::new(0));
+        let lvl = level.clone();
+
+        let stream_cfg: cpal::StreamConfig = config.clone().into();
+        let tx2 = tx.clone();
+        let err_fn = |e: cpal::Error| log::warn!("audio stream error: {e}");
+        let push = move |data: &[f32]| {
+            let now = clock::now();
+            // Downmix to at most stereo.
+            let frames = data.len() / device_channels.max(1);
+            let mut out = Vec::with_capacity(frames * channels as usize);
+            let mut peak = 0f32;
+            for f in 0..frames {
+                let frame = &data[f * device_channels..(f + 1) * device_channels];
+                if channels == 1 {
+                    let s = frame.iter().sum::<f32>() / device_channels as f32;
+                    peak = peak.max(s.abs());
+                    out.push(s);
+                } else {
+                    let (l, r) = (frame[0], *frame.get(1).unwrap_or(&frame[0]));
+                    peak = peak.max(l.abs()).max(r.abs());
+                    out.push(l);
+                    out.push(r);
+                }
+            }
+            lvl.store(peak.to_bits(), Ordering::Relaxed);
+            // The first sample in this buffer was captured `frames / rate` seconds ago.
+            let first = now - frames as f64 / sample_rate as f64;
+            let _ = tx2.try_send(Msg::Samples(out, first));
+        };
+        let stream = match config.sample_format() {
+            cpal::SampleFormat::F32 => dev.build_input_stream(stream_cfg.clone(), move |d: &[f32], _: &_| push(d), err_fn, None),
+            cpal::SampleFormat::I16 => {
+                let mut buf = Vec::new();
+                dev.build_input_stream(
+                    stream_cfg.clone(),
+                    move |d: &[i16], _: &_| {
+                        buf.clear();
+                        buf.extend(d.iter().map(|&s| s as f32 / 32768.0));
+                        push(&buf)
+                    },
+                    err_fn,
+                    None,
+                )
+            }
+            cpal::SampleFormat::I32 => {
+                let mut buf = Vec::new();
+                dev.build_input_stream(
+                    stream_cfg.clone(),
+                    move |d: &[i32], _: &_| {
+                        buf.clear();
+                        buf.extend(d.iter().map(|&s| s as f32 / 2147483648.0));
+                        push(&buf)
+                    },
+                    err_fn,
+                    None,
+                )
+            }
+            other => return Err(CaptureError::Unavailable(format!("{name}: unsupported sample format {other:?}"))),
+        }
+        .map_err(|e| CaptureError::Unavailable(format!("{name}: {e}")))?;
+        stream.play().map_err(|e| CaptureError::Unavailable(format!("{name}: {e}")))?;
+
+        let out_path = path.to_path_buf();
+        let writer = std::thread::Builder::new()
+            .name("dollyscope-audio".into())
+            .spawn(move || write_loop(rx, &out_path, sample_rate, channels, time))
+            .map_err(CaptureError::Io)?;
+        Ok(Self { stream: Some(stream), tx: Some(tx), writer: Some(writer), path: path.to_path_buf(), sample_rate, channels, device: name, level })
+    }
+
+    /// Peak level of the latest buffer (0–1).
+    pub fn level(&self) -> f32 {
+        f32::from_bits(self.level.load(Ordering::Relaxed))
+    }
+
+    /// Stops and returns (frames written, start offset in recording seconds).
+    pub fn finish(mut self) -> Result<(u64, f64)> {
+        drop(self.stream.take());
+        drop(self.tx.take());
+        match self.writer.take() {
+            Some(w) => w.join().map_err(|_| CaptureError::Failed("audio writer panicked".into()))?,
+            None => Ok((0, 0.0)),
+        }
+    }
+}
+
+/// Writes incoming buffers to a WAV, aligning the first buffer to recording time and filling
+/// gaps (pauses are skipped; dropouts become silence) so the file stays in sync with the video.
+pub(crate) fn write_loop(rx: Receiver<Msg>, path: &Path, rate: u32, channels: u16, time: Arc<TimeMap>) -> Result<(u64, f64)> {
+    let mut sink: Option<media::audio::WavSink> = None;
+    let mut start_offset = 0.0;
+    let mut written: u64 = 0;
+    for Msg::Samples(samples, first) in rx {
+        let Some(t) = time.map(first) else { continue };
+        let frames = samples.len() / channels as usize;
+        let s = match sink.as_mut() {
+            Some(s) => s,
+            None => {
+                start_offset = t;
+                sink = Some(media::audio::WavSink::create(path, rate, channels)?);
+                sink.as_mut().unwrap()
+            }
+        };
+        // Where this buffer should start in the file vs. where the file currently ends.
+        let expected = ((t - start_offset) * rate as f64).round() as i64;
+        let gap = expected - written as i64;
+        if gap > (rate as i64) / 20 {
+            s.write_silence(gap as usize)?;
+            written += gap as u64;
+        }
+        s.write(&samples)?;
+        written += frames as u64;
+    }
+    if let Some(s) = sink {
+        s.finish()?;
+    }
+    Ok((written, start_offset))
+}
+
+pub(crate) fn sender_for(path: &Path, rate: u32, channels: u16, time: Arc<TimeMap>) -> Result<(SystemAudioWriter, std::thread::JoinHandle<Result<(u64, f64)>>)> {
+    let (tx, rx) = bounded(512);
+    let p = path.to_path_buf();
+    let handle = std::thread::Builder::new()
+        .name("dollyscope-system-audio".into())
+        .spawn(move || write_loop(rx, &p, rate, channels, time))
+        .map_err(CaptureError::Io)?;
+    Ok((SystemAudioWriter { tx }, handle))
+}
+
+/// Feeds system audio that arrives from the screen capture (macOS ScreenCaptureKit) into a WAV.
+#[derive(Clone)]
+pub struct SystemAudioWriter {
+    tx: Sender<Msg>,
+}
+
+impl SystemAudioWriter {
+    pub fn push(&self, samples: Vec<f32>, time: f64) {
+        let _ = self.tx.try_send(Msg::Samples(samples, time));
+    }
+}
