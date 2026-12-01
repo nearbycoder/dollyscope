@@ -27,6 +27,8 @@ build Apple silicon only and tags build the universal app. Artifacts are kept 7 
 1. Update `version` in `Cargo.toml`, run `cargo check` (updates `Cargo.lock`), add the
    `CHANGELOG.md` section, commit to `main`.
 2. Tag and push: `git tag v1.0.0-beta.1 && git push origin main v1.0.0-beta.1`. Wait for CI to pass.
+   GitHub doesn't start CI for a tag whose commit message contains `[skip ci]`; then run it by hand:
+   `gh workflow run ci.yml --ref v1.0.0-beta.1`.
 3. Publish: `scripts/release/publish.sh 1.0.0-beta.1`. It downloads the tag's installer artifacts,
    writes `latest.json` and signs it (`latest.json.sig`), refreshes `site/src/data/release.json`, and
    creates the GitHub release on `nearbycoder/dollyscope-site` (pre-release by default; `--final` once
