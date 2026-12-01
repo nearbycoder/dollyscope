@@ -155,6 +155,9 @@ jobs:
             libva-dev libdrm-dev libasound2-dev libpipewire-0.3-dev libspa-0.2-dev libfontconfig-dev \
             libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
             libvulkan1 mesa-vulkan-drivers
+          # Newer PipeWire headers, linked against 22.04's own libpipewire (see the script).
+          scripts/linux/pipewire-headers.sh
+          echo "PIPEWIRE_PKG_CONFIG=$GITHUB_WORKSPACE/third_party/pipewire/lib/pkgconfig" >> "$GITHUB_ENV"
 
       - name: Rust toolchain
         shell: bash
@@ -194,6 +197,10 @@ jobs:
         run: |
           echo "$GITHUB_WORKSPACE\\third_party\\ffmpeg\\windows-x86_64\\bin" >> "$GITHUB_PATH"
           echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
+
+      - name: Linux pkg-config path
+        if: runner.os == 'Linux'
+        run: echo "PKG_CONFIG_PATH=$PIPEWIRE_PKG_CONFIG:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
 
       - uses: Swatinem/rust-cache@v2
         with:

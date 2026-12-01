@@ -58,6 +58,8 @@ ln -sfn macos-universal third_party/ffmpeg/current
 sudo apt install nasm pkg-config cmake clang libclang-dev libva-dev libdrm-dev libasound2-dev \
   libpipewire-0.3-dev libspa-0.2-dev libfontconfig-dev libxkbcommon-dev
 scripts/ffmpeg/build-ffmpeg.sh linux-x86_64 && ln -sfn linux-x86_64 third_party/ffmpeg/current
+# On distros with PipeWire older than 1.0 (e.g. Ubuntu 22.04): newer headers, same system library
+scripts/linux/pipewire-headers.sh && export PKG_CONFIG_PATH=$PWD/third_party/pipewire/lib/pkgconfig:$PKG_CONFIG_PATH
 
 # Windows: cross-build FFmpeg on Linux or WSL (mingw-w64), copy it to third_party\ffmpeg\current
 scripts/ffmpeg/build-ffmpeg.sh windows-x86_64

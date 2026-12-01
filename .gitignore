@@ -14,3 +14,4 @@ node_modules/
 /site/dist/
 /site/.astro/
 .dev-keys/
+/third_party/pipewire/
