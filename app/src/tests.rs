@@ -480,7 +480,11 @@ fn onboarding_works_with_the_keyboard_alone() {
         h.settle();
         assert!(h.has(step), "Enter on Next reached {step}");
     }
-    while focused(&h).as_deref() != Some("onboarding-next") {
+    for tabs in 0.. {
+        if focused(&h).as_deref() == Some("onboarding-next") {
+            break;
+        }
+        assert!(tabs < 30, "Tab never reached the last Next button (focus: {:?})", focused(&h));
         h.key(Key::Tab, Mods::default());
     }
     h.key(Key::Text(" ".into()), Mods::default());
