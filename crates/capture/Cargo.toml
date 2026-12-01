@@ -13,7 +13,7 @@ name = "capture"
 default = ["recorder", "wayland"]
 # The recording session (FFmpeg encoding, cpal audio). Off, only the platform capture backends
 # build, which lets them be checked for other targets without FFmpeg or audio libraries.
-recorder = ["dep:media", "dep:effects", "dep:cpal", "dep:png"]
+recorder = ["dep:media", "dep:effects", "dep:cpal", "dep:png", "dep:nokhwa", "dep:image"]
 # Wayland screen capture through the xdg-desktop-portal and PipeWire (Linux).
 wayland = ["dep:ashpd", "dep:pipewire", "dep:tokio"]
 
@@ -27,6 +27,8 @@ log.workspace = true
 serde_json.workspace = true
 png = { workspace = true, optional = true }
 cpal = { workspace = true, optional = true }
+nokhwa = { version = "0.10", default-features = false, features = ["input-native"], optional = true }
+image = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 screencapturekit = { version = "12", features = ["macos_13_0"] }
@@ -40,13 +42,29 @@ windows-capture = "2"
 windows = { version = "0.62", features = [
     "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_HiDpi", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_Graphics_Dwm",
+    # Windows.Graphics.Capture and the D3D11 device it delivers frames on.
+    "Foundation", "Graphics", "Graphics_Capture", "Graphics_DirectX", "Graphics_DirectX_Direct3D11",
+    "Security_Authorization_AppCapabilityAccess", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_WinRT", "Win32_System_WinRT_Direct3D11",
+    "Win32_System_WinRT_Graphics_Capture",
+    # Monitor names, privacy consent and opening Settings.
+    "Win32_Devices_Display", "Win32_System_Registry", "Win32_System_Com", "Win32_UI_Shell",
 ] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-x11rb = { version = "0.14", features = ["xfixes", "shm", "randr", "xinput"] }
+# X11 (pure-Rust connection): RandR monitors, MIT-SHM grabs, XFixes cursor images.
+x11rb = { version = "0.14", features = ["xfixes", "shm", "randr"] }
+# memfd + mmap for the MIT-SHM segment (already in the tree through x11rb and pipewire).
+rustix = { version = "1.1", default-features = false, features = ["std", "fs", "mm"] }
+# Cursor images captured on X11.
+png = { workspace = true }
+# Wayland: the ScreenCast portal hands over a PipeWire node.
 ashpd = { version = "0.14", default-features = false, features = ["tokio", "screencast"], optional = true }
 pipewire = { version = "0.10", optional = true }
-tokio = { version = "1", features = ["rt", "macros", "sync", "time"], optional = true }
+tokio = { version = "1", default-features = false, features = ["rt", "sync"], optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[lints]
+workspace = true

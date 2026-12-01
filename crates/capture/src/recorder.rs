@@ -23,6 +23,8 @@ pub struct RecordingRequest {
     /// Microphone device name (`Some("")` = default device; None = no microphone).
     pub mic: Option<String>,
     pub system_audio: bool,
+    /// Camera name (`Some("")` = the first camera; None = no camera).
+    pub camera: Option<String>,
     pub key_detail: KeyDetail,
     pub codec: Codec,
     pub dir: ProjectDir,
@@ -198,6 +200,7 @@ pub struct Recorder {
     input: Option<Arc<InputTracker>>,
     mic: Option<AudioCapture>,
     loopback: Option<AudioCapture>,
+    camera: Option<crate::camera::CameraCapture>,
     size: (u32, u32),
     display_scale: f64,
     created_at: String,
@@ -284,6 +287,16 @@ impl Recorder {
             None
         };
 
+        let camera = match &req.camera {
+            Some(name) => match crate::camera::CameraCapture::start(Some(name.as_str()), &dir.file("camera.mp4"), time.clone()) {
+                Ok(c) => Some(c),
+                Err(e) => {
+                    sink.error(format!("camera: {e}"));
+                    None
+                }
+            },
+            None => None,
+        };
         Ok(Self {
             req,
             time,
@@ -294,6 +307,7 @@ impl Recorder {
             input: Some(input),
             mic,
             loopback,
+            camera,
             size: (w, h),
             display_scale,
             created_at: RecordingMeta::now_rfc3339(),
@@ -331,7 +345,7 @@ impl Recorder {
         let _ = std::fs::remove_dir_all(dir.path());
     }
 
-    fn shutdown(&mut self) -> Result<(EncoderResult, InputLog, Option<AudioResult>, Option<AudioResult>, String)> {
+    fn shutdown(&mut self) -> Result<(EncoderResult, InputLog, Option<AudioResult>, Option<AudioResult>, String, Option<(u64, f64, u32, u32)>)> {
         let end = self.time.elapsed();
         let mut describe = String::new();
         if let Some(s) = self.stream.take() {
@@ -359,12 +373,13 @@ impl Recorder {
         } else {
             None
         };
-        Ok((enc, log, mic, system, describe))
+        let camera = self.camera.take().and_then(|c| c.finish().ok()).filter(|c| c.0 > 0);
+        Ok((enc, log, mic, system, describe, camera))
     }
 
     /// Stops and writes the finished project. Blocking (a second or two for long recordings).
     pub fn stop(mut self) -> Result<RecordingMeta> {
-        let (enc, log, mic, system, describe) = self.shutdown()?;
+        let (enc, log, mic, system, describe, camera) = self.shutdown()?;
         let dir = self.req.dir.clone();
         if enc.frames == 0 {
             return Err(CaptureError::Failed("no frames were captured".into()));
@@ -391,7 +406,16 @@ impl Recorder {
                 duration,
                 scale: self.display_scale,
             },
-            camera: None,
+            camera: camera.map(|(frames, offset, w, h)| VideoTrackMeta {
+                file: "camera.mp4".into(),
+                width: w,
+                height: h,
+                fps: 30.0,
+                codec: "h264".into(),
+                start_offset: offset,
+                duration: frames as f64 / 30.0,
+                scale: 1.0,
+            }),
             mic: mic.filter(|a| a.frames > 0).map(|a| AudioTrackMeta {
                 file: "mic.wav".into(),
                 sample_rate: a.rate,

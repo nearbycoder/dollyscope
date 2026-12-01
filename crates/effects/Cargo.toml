@@ -11,3 +11,6 @@ name = "effects"
 
 [dependencies]
 model.workspace = true
+
+[lints]
+workspace = true

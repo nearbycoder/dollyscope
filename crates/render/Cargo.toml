@@ -32,3 +32,6 @@ wgpu = { workspace = true, features = ["vulkan", "gles"] }
 
 [dev-dependencies]
 png.workspace = true
+
+[lints]
+workspace = true

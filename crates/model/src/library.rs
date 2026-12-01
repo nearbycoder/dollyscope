@@ -179,8 +179,7 @@ mod tests {
         let lib = Library::new(tmp.path());
         let a = lib.create_dir("aaaa").unwrap();
         a.save_recording(&meta("2026-11-01T10:00:00Z")).unwrap();
-        let mut p = Project::default();
-        p.title = "Older".into();
+        let p = Project { title: "Older".into(), ..Default::default() };
         a.save_project(&p).unwrap();
         let b = lib.create_dir("bbbb").unwrap();
         b.save_recording(&meta("2026-11-02T10:00:00Z")).unwrap();

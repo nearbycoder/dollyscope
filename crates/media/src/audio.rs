@@ -153,8 +153,8 @@ impl AudioReader {
         let cap = unsafe { sys::swr_get_out_samples(self.swr, in_samples) }.max(0) as usize + 32;
         let mut out = vec![0f32; cap * MIX_CHANNELS];
         let produced = unsafe {
-            let mut out_ptr = out.as_mut_ptr() as *mut u8;
-            sys::swr_convert(self.swr, &mut out_ptr, cap as i32, (*frame.as_ptr()).extended_data as *mut *const u8, in_samples)
+            let out_ptr = out.as_mut_ptr() as *mut u8;
+            sys::swr_convert(self.swr, &out_ptr, cap as i32, (*frame.as_ptr()).extended_data as *mut *const u8, in_samples)
         };
         if produced < 0 {
             return Err(MediaError::Other("audio conversion failed".into()));

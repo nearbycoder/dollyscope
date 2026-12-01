@@ -29,3 +29,6 @@ whisper-rs = { version = "0.16", optional = true, features = ["metal"] }
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -2,6 +2,7 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod autopilot;
 mod captioning;
 mod fixtures;
 mod license_store;
@@ -44,7 +45,7 @@ fn setup(s: &mut Ui, waker: rune::Waker) {
 
 fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     s.clock = clock;
-    let mut changed = false;
+    let mut changed = s.apply_jobs(tx);
     changed |= recording::poll_countdown(s, tx);
     changed |= recording::poll_recording(s, tx);
     if s.toasts.iter().any(|t| t.until <= clock) {
@@ -113,7 +114,7 @@ fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// `dollyscope://activate?key=…` from the purchase success page (or an email).
-fn on_open_url(s: &mut Ui, url: &str, tx: &mut Tx) {
+pub fn on_open_url(s: &mut Ui, url: &str, tx: &mut Tx) {
     let Some(rest) = url.strip_prefix("dollyscope://") else { return };
     if rest.starts_with("activate") {
         let key = rest.split_once("key=").map(|(_, k)| k.split('&').next().unwrap_or(k)).unwrap_or("");
@@ -251,6 +252,13 @@ fn open_sample(s: &mut Ui, t: f64, tab: crate::state::Tab) {
     }
 }
 
+pub fn spec() -> AppSpec<Ui> {
+    AppSpec { scenes: SCENES, setup: Some(setup), poll: Some(poll), on_key: Some(on_key), min_size: Some((980.0, 660.0)), ..AppSpec::new("Dollyscope", (1320.0, 860.0), init, ui::view) }
+}
+
+#[cfg(test)]
+mod tests;
+
 fn main() {
     let _ = env_logger_init();
     rune::url_schemes(["dollyscope"]);
@@ -263,8 +271,7 @@ fn main() {
     rune::prewarm_gpu();
 
     rune::run_windows(|displays| {
-        let spec = AppSpec { scenes: SCENES, setup: Some(setup), poll: Some(poll), on_key: Some(on_key), min_size: Some((980.0, 660.0)), ..AppSpec::new("Dollyscope", (1320.0, 860.0), init, ui::view) };
-        let mut app = App::new(spec)
+        let mut app = App::new(spec())
             .app_id(APP_ID)
             .keep_running()
             .on_open_url(on_open_url)
@@ -281,11 +288,8 @@ fn main() {
         let mut pickers = Vec::new();
         for d in displays {
             let target = d.id.clone().map_or(rune::DisplayTarget::Primary, rune::DisplayTarget::Id);
-            let [x, y, _, _] = d.native_bounds();
-            // Match the Rune display to the capture display by its origin in the shared global
-            // coordinate space.
-            let cap_id = capture::displays().ok().and_then(|cs| cs.into_iter().find(|c| (c.x - x).abs() < 2.0 && (c.y - y).abs() < 2.0).map(|c| c.id)).unwrap_or_default();
-            let mut picker = ui::hud::Picker::new(cap_id);
+            // Matched to a capture display by origin (same global coordinate space) when used.
+            let mut picker = ui::hud::Picker::new(d.native_bounds());
             picker.app = Some(handle.clone());
             let ov = app.overlay(
                 OverlaySpec { interactive: true, ..OverlaySpec::new("Dollyscope area", (800.0, 600.0), ui::hud::picker_view) }
@@ -315,7 +319,7 @@ fn main() {
             match Tray::new(spec, move |ev| match ev {
                 TrayEvent::Activate { .. } => h3.open(),
                 TrayEvent::Menu(id) => match id.as_str() {
-                    "record" => h3.update(|s, tx| recording::toggle(s, tx)),
+                    "record" => h3.update(recording::toggle),
                     "open" => h3.open(),
                     "quit" => h3.quit(),
                     _ => {}
@@ -328,6 +332,9 @@ fn main() {
                     }
                 }
                 Err(e) => log::warn!("tray unavailable: {e}"),
+            }
+            if let Ok(spec) = std::env::var("DOLLYSCOPE_AUTOPILOT") {
+                autopilot::start(h2.clone(), spec);
             }
             h2.update(|s, _| {
                 s.refresh_sources();

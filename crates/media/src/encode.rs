@@ -285,7 +285,7 @@ pub struct WriterOptions {
 impl Mp4Writer {
     pub fn create(path: &Path, video: &VideoConfig, audio: Option<AudioConfig>, options: WriterOptions) -> Result<Self> {
         init();
-        if video.width % 2 != 0 || video.height % 2 != 0 || video.width < 16 || video.height < 16 {
+        if !video.width.is_multiple_of(2) || !video.height.is_multiple_of(2) || video.width < 16 || video.height < 16 {
             return Err(MediaError::Other(format!("video size {}×{} must be even and at least 16", video.width, video.height)));
         }
         let mut last_err = None;
@@ -421,7 +421,7 @@ impl Mp4Writer {
                 .ctx("create colour converter")?;
             unsafe {
                 // RGB → BT.709 limited-range YUV, matching the stream's colour tags.
-                let coefs = sys::sws_getCoefficients(sys::SWS_CS_ITU709 as i32);
+                let coefs = sys::sws_getCoefficients(sys::SWS_CS_ITU709);
                 sys::sws_setColorspaceDetails(ctx.as_ptr() as *mut _, coefs, 1, coefs, 0, 0, 1 << 16, 1 << 16);
             }
             self.scaler = Some((ctx, fmt));

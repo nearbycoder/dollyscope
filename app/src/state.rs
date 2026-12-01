@@ -9,7 +9,7 @@ use std::time::Instant;
 use capture::{Display, Permissions, Window};
 use effects::Composition;
 use licensing::Entitlement;
-use model::{AppSettings, CaptureTarget, LibraryEntry, Project, ProjectDir};
+use model::{AppSettings, LibraryEntry, Project, ProjectDir};
 use parking_lot::Mutex;
 use pipeline::{ExportProgress, ExportResult, OpenProject, Playback, PreviewRenderer};
 use rune::{AppHandle, Pixels, TextEdit, Tx};
@@ -221,14 +221,20 @@ pub struct Ui {
     pub hevc_available: bool,
     /// Caption model download progress (0–1) while downloading.
     pub model_download: Option<f32>,
+    /// Finished background jobs waiting to be applied (headless runs and tests, whose runtime
+    /// doesn't drain the app handle); `poll` applies them.
+    pub jobs: Arc<parking_lot::Mutex<Vec<Job>>>,
 }
+
+/// A finished background job's effect on the state.
+pub type Job = Box<dyn FnOnce(&mut Ui, &mut Tx) + Send>;
 
 impl Ui {
     pub fn new(paths: Paths) -> Self {
         let settings = AppSettings::load(&paths.settings_file());
         let store = LicenseStore::new(paths.clone());
         let ent = store.entitlement();
-        let headless = rune::tooling::headless_run().is_some() || std::env::var_os("DOLLYSCOPE_HOME").is_some();
+        let headless = rune::tooling::headless_run().is_some() || paths.sandbox;
         let screen = if settings.onboarding_done { Screen::Home } else { Screen::Onboarding };
         let mut s = Self {
             paths,
@@ -266,6 +272,7 @@ impl Ui {
             clock: 0.0,
             hevc_available: false,
             model_download: None,
+            jobs: Arc::default(),
         };
         s.refresh_library();
         s
@@ -310,6 +317,14 @@ impl Ui {
 
     /// Runs `work` on a background thread and applies `done` to the state when it finishes.
     pub fn spawn<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(&mut Ui, T, &mut Tx) + Send + 'static) {
+        if self.headless {
+            let jobs = self.jobs.clone();
+            std::thread::spawn(move || {
+                let out = work();
+                jobs.lock().push(Box::new(move |s: &mut Ui, tx: &mut Tx| done(s, out, tx)));
+            });
+            return;
+        }
         match &self.handle {
             Some(h) => {
                 let h = h.clone();
@@ -320,6 +335,16 @@ impl Ui {
             }
             None => log::warn!("spawn before the app handle was set"),
         }
+    }
+
+    /// Applies finished background jobs queued by headless runs; true when any ran.
+    pub fn apply_jobs(&mut self, tx: &mut Tx) -> bool {
+        let jobs = std::mem::take(&mut *self.jobs.lock());
+        let any = !jobs.is_empty();
+        for job in jobs {
+            job(self, tx);
+        }
+        any
     }
 
     pub fn refresh_sources(&mut self) {
@@ -392,11 +417,10 @@ impl Ui {
     }
 
     pub fn close_editor(&mut self) {
-        if let Some(ed) = self.editor.take() {
-            if ed.dirty_since.is_some() {
+        if let Some(ed) = self.editor.take()
+            && ed.dirty_since.is_some() {
                 let _ = ed.op.save();
             }
-        }
         self.refresh_library();
         self.screen = Screen::Home;
     }
@@ -504,14 +528,6 @@ pub fn fit_size(aspect: f64, area: (u32, u32)) -> (u32, u32) {
     let (aw, ah) = (area.0.max(64) as f64, area.1.max(64) as f64);
     let (w, h) = if aw / ah > aspect { (ah * aspect, ah) } else { (aw, aw / aspect) };
     (((w as u32) & !1).max(2), ((h as u32) & !1).max(2))
-}
-
-pub fn capture_target_label(t: CaptureTarget) -> &'static str {
-    match t {
-        CaptureTarget::Display => "Display",
-        CaptureTarget::Window => "Window",
-        CaptureTarget::Area => "Area",
-    }
 }
 
 pub fn format_time(t: f64) -> String {

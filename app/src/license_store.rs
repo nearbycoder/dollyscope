@@ -27,7 +27,7 @@ pub struct LicenseStore {
 impl LicenseStore {
     pub fn new(paths: Paths) -> Self {
         // Tests and headless runs never touch the person's credential store.
-        let use_keychain = std::env::var_os("DOLLYSCOPE_HOME").is_none() && rune::tooling::headless_run().is_none();
+        let use_keychain = !paths.sandbox && rune::tooling::headless_run().is_none();
         Self { paths, use_keychain }
     }
 

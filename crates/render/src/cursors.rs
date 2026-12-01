@@ -65,7 +65,7 @@ fn shadow_of(rgba: &[u8], w: u32, h: u32, radius: u32) -> (u32, u32, Vec<u8>) {
                 if x < sw {
                     acc += a[(y * sw + x) as usize];
                 }
-                if x >= 2 * radius + 1 {
+                if x > 2 * radius {
                     acc -= a[(y * sw + x - 2 * radius - 1) as usize];
                 }
                 if x >= radius {
@@ -79,7 +79,7 @@ fn shadow_of(rgba: &[u8], w: u32, h: u32, radius: u32) -> (u32, u32, Vec<u8>) {
                 if y < sh {
                     acc += tmp[(y * sw + x) as usize];
                 }
-                if y >= 2 * radius + 1 {
+                if y > 2 * radius {
                     acc -= tmp[((y - 2 * radius - 1) * sw + x) as usize];
                 }
                 if y >= radius {
@@ -93,7 +93,7 @@ fn shadow_of(rgba: &[u8], w: u32, h: u32, radius: u32) -> (u32, u32, Vec<u8>) {
 }
 
 fn premultiply(rgba: &mut [u8]) {
-    for px in rgba.chunks_exact_mut(4) {
+    for px in rgba.as_chunks_mut::<4>().0 {
         let a = px[3] as u32;
         for c in &mut px[..3] {
             *c = ((*c as u32 * a + 127) / 255) as u8;
@@ -114,7 +114,7 @@ fn builtin_art(atlas: &mut Atlas, kind: CursorKind) -> Option<CursorArt> {
     let key = format!("cursor:builtin:{kind:?}");
     let rgba = rasterize(svg, ART_PX)?;
     let k = ART_PX as f32 / 32.0;
-    add(atlas, &key, ART_PX, ART_PX, rgba, [hot[0] * k, hot[1] * k], ART_PX as f32 / (32.0 / 32.0 * ART_POINTS))
+    add(atlas, &key, ART_PX, ART_PX, rgba, [hot[0] * k, hot[1] * k], ART_PX as f32 / ART_POINTS)
 }
 
 /// Loads one image per recorded cursor shape (index = shape id).
@@ -153,7 +153,7 @@ mod tests {
         for kind in [CursorKind::Arrow, CursorKind::Pointer, CursorKind::IBeam, CursorKind::Crosshair] {
             let (svg, _) = builtin(kind).unwrap();
             let px = rasterize(svg, ART_PX).unwrap();
-            let opaque = px.chunks_exact(4).filter(|p| p[3] > 200).count();
+            let opaque = px.as_chunks::<4>().0.iter().filter(|p| p[3] > 200).count();
             assert!(opaque > 300, "{kind:?} has ink ({opaque} px)");
         }
         let mut atlas = Atlas::new();

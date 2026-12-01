@@ -120,7 +120,7 @@ impl VideoDecoder {
         let mut decoded = ff::frame::Video::empty();
         loop {
             if self.dec.receive_frame(&mut decoded).is_ok() {
-                let frame = self.to_nv12(&decoded)?;
+                let frame = self.convert_nv12(&decoded)?;
                 self.position = frame.pts;
                 return Ok(Some(frame));
             }
@@ -189,7 +189,7 @@ impl VideoDecoder {
         Ok(self.current.clone().or_else(|| self.ahead.clone()))
     }
 
-    fn to_nv12(&mut self, src: &ff::frame::Video) -> Result<DecodedFrame> {
+    fn convert_nv12(&mut self, src: &ff::frame::Video) -> Result<DecodedFrame> {
         let pts_raw = src.timestamp().or(src.pts()).unwrap_or(0);
         let pts = pts_raw as f64 * self.tb - self.start;
         // Hardware frames come back to system memory first.
@@ -253,7 +253,7 @@ pub fn thumbnail_rgba(path: &Path, t: f64, max_w: u32, max_h: u32) -> Result<(u3
     let mut ctx = ff::software::scaling::Context::get(ff::format::Pixel::NV12, f.width, f.height, ff::format::Pixel::RGBA, tw, th, ff::software::scaling::Flags::AREA)
         .ctx("thumbnail scaler")?;
     unsafe {
-        let coefs = sys::sws_getCoefficients(sys::SWS_CS_ITU709 as i32);
+        let coefs = sys::sws_getCoefficients(sys::SWS_CS_ITU709);
         sys::sws_setColorspaceDetails(ctx.as_mut_ptr(), coefs, 0, coefs, 1, 0, 1 << 16, 1 << 16);
     }
     let mut dst = ff::frame::Video::new(ff::format::Pixel::RGBA, tw, th);

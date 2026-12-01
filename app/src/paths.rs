@@ -10,6 +10,8 @@ pub struct Paths {
     pub data: PathBuf,
     /// Default library location.
     pub default_library: PathBuf,
+    /// Tests and headless runs: never touch the OS credential store or start GPU threads.
+    pub sandbox: bool,
 }
 
 impl Paths {
@@ -17,16 +19,16 @@ impl Paths {
         // Tests and headless runs can redirect everything with DOLLYSCOPE_HOME.
         if let Some(home) = std::env::var_os("DOLLYSCOPE_HOME") {
             let home = PathBuf::from(home);
-            return Self { config: home.join("config"), data: home.join("data"), default_library: home.join("Library") };
+            return Self { config: home.join("config"), data: home.join("data"), default_library: home.join("Library"), sandbox: true };
         }
         let config = dirs::config_dir().unwrap_or_else(std::env::temp_dir).join("Dollyscope");
         let data = dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("Dollyscope");
         let videos = dirs::video_dir().or_else(dirs::home_dir).unwrap_or_else(std::env::temp_dir);
-        Self { config, data, default_library: videos.join("Dollyscope") }
+        Self { config, data, default_library: videos.join("Dollyscope"), sandbox: false }
     }
 
     pub fn under(root: &std::path::Path) -> Self {
-        Self { config: root.join("config"), data: root.join("data"), default_library: root.join("Library") }
+        Self { config: root.join("config"), data: root.join("data"), default_library: root.join("Library"), sandbox: true }
     }
 
     pub fn settings_file(&self) -> PathBuf {

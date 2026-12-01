@@ -140,6 +140,7 @@ fn request(s: &Ui) -> Option<RecordingRequest> {
         max_long_side: r.max_long_side,
         mic: r.record_mic.then(|| r.mic_device.clone()),
         system_audio: r.record_system_audio,
+        camera: r.record_camera.then(|| r.camera_device.clone()),
         key_detail: if r.record_all_keys { KeyDetail::Full } else { KeyDetail::Shortcuts },
         codec: Codec::H264,
         dir,

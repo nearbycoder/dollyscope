@@ -172,7 +172,7 @@ pub fn license_dialog(s: &Ui, k: &Kit, b: &Brand) -> El {
                 s.license_dialog = false;
                 s.license_error = None;
             }))
-            .child(button(b, "license-activate", "Activate", None, true, |s, tx| activate_from_field(s, tx))),
+            .child(button(b, "license-activate", "Activate", None, true, activate_from_field)),
     );
     let _ = k;
     el().key("license-dialog")

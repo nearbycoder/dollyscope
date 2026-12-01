@@ -154,7 +154,7 @@ fn bgra_input_converts() {
     let cfg = VideoConfig { width: W, height: H, fps: FPS, codec: Codec::H264, bitrate: 3_000_000, keyint_secs: 1.0, realtime: true };
     let mut w = Mp4Writer::create(&path, &cfg, None, WriterOptions::default()).unwrap();
     let mut bgra = vec![0u8; (W * H * 4) as usize];
-    for px in bgra.chunks_exact_mut(4) {
+    for px in bgra.as_chunks_mut::<4>().0 {
         px.copy_from_slice(&[255, 0, 0, 255]); // pure blue
     }
     for i in 0..10 {
@@ -198,12 +198,12 @@ fn gif_writer_stores_only_changes() {
     let mut frame = vec![255u8; (w * h * 4) as usize];
     for i in 0..10 {
         // A 10×10 square moves right; the rest stays white.
-        for px in frame.chunks_exact_mut(4) {
+        for px in frame.as_chunks_mut::<4>().0 {
             px.copy_from_slice(&[255, 255, 255, 255]);
         }
         for y in 30..40 {
             for x in (i * 10)..(i * 10 + 10) {
-                let k = ((y * w as usize + x) * 4) as usize;
+                let k = (y * w as usize + x) * 4;
                 frame[k..k + 4].copy_from_slice(&[200, 30, 30, 255]);
             }
         }

@@ -144,7 +144,7 @@ pub fn dialog(s: &Ui, k: &Kit, b: &Brand) -> El {
                     .child(txt("Your trial has ended, so this export carries a small watermark. Buy a license to remove it.", 12.0, 400.0, b.ink).wrap().grow(1.0).shrink()),
             );
         }
-        body = body.child(row().gap(8.0).justify_end().child(button(b, "export-cancel-dialog", "Cancel", None, false, |s, _| s.export.open = false)).child(button(b, "export-go", "Export…", Some(&icons::EXPORT), true, |s, tx| choose_destination(s, tx))));
+        body = body.child(row().gap(8.0).justify_end().child(button(b, "export-cancel-dialog", "Cancel", None, false, |s, _| s.export.open = false)).child(button(b, "export-go", "Export…", Some(&icons::EXPORT), true, choose_destination)));
     }
     el().key("export-dialog")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

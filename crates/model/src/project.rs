@@ -295,7 +295,7 @@ impl Default for CursorSettings {
     fn default() -> Self {
         Self {
             show: true,
-            size: 1.6,
+            size: 2.2,
             smoothing: 0.55,
             hide_when_idle: true,
             idle_seconds: 2.5,
@@ -526,7 +526,7 @@ impl Project {
         self.layout.radius = finite_or(self.layout.radius, 14.0).clamp(0.0, 80.0);
         self.layout.shadow = finite_or(self.layout.shadow, 0.6).clamp(0.0, 1.0);
         self.layout.inset = finite_or(self.layout.inset, 0.0).clamp(0.0, 200.0);
-        self.cursor.size = finite_or(self.cursor.size, 1.6).clamp(0.5, 4.0);
+        self.cursor.size = finite_or(self.cursor.size, 2.2).clamp(0.5, 4.0);
         self.cursor.smoothing = finite_or(self.cursor.smoothing, 0.55).clamp(0.0, 1.0);
         self.cursor.idle_seconds = finite_or(self.cursor.idle_seconds, 2.5).clamp(0.5, 30.0);
         self.camera.size = finite_or(self.camera.size, 0.24).clamp(0.08, 0.6);

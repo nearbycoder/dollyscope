@@ -22,3 +22,6 @@ cpal.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 capture.workspace = true
+
+[lints]
+workspace = true

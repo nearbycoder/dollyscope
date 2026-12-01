@@ -70,7 +70,7 @@ impl AudioCapture {
         let level = Arc::new(AtomicU32::new(0));
         let lvl = level.clone();
 
-        let stream_cfg: cpal::StreamConfig = config.clone().into();
+        let stream_cfg: cpal::StreamConfig = config.into();
         let tx2 = tx.clone();
         let err_fn = |e: cpal::Error| log::warn!("audio stream error: {e}");
         let push = move |data: &[f32]| {
@@ -98,11 +98,11 @@ impl AudioCapture {
             let _ = tx2.try_send(Msg::Samples(out, first));
         };
         let stream = match config.sample_format() {
-            cpal::SampleFormat::F32 => dev.build_input_stream(stream_cfg.clone(), move |d: &[f32], _: &_| push(d), err_fn, None),
+            cpal::SampleFormat::F32 => dev.build_input_stream(stream_cfg, move |d: &[f32], _: &_| push(d), err_fn, None),
             cpal::SampleFormat::I16 => {
                 let mut buf = Vec::new();
                 dev.build_input_stream(
-                    stream_cfg.clone(),
+                    stream_cfg,
                     move |d: &[i16], _: &_| {
                         buf.clear();
                         buf.extend(d.iter().map(|&s| s as f32 / 32768.0));
@@ -115,7 +115,7 @@ impl AudioCapture {
             cpal::SampleFormat::I32 => {
                 let mut buf = Vec::new();
                 dev.build_input_stream(
-                    stream_cfg.clone(),
+                    stream_cfg,
                     move |d: &[i32], _: &_| {
                         buf.clear();
                         buf.extend(d.iter().map(|&s| s as f32 / 2147483648.0));

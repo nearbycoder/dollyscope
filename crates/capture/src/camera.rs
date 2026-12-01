@@ -1,0 +1,175 @@
+//! Webcam capture (AVFoundation, Media Foundation or V4L2 through nokhwa) to `camera.mp4`, on the
+//! recording clock. Frames arrive as YUYV, NV12 or MJPEG and are converted to NV12 here.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::thread::JoinHandle;
+
+use media::encode::{Codec, Frame, Mp4Writer, VideoConfig, WriterOptions};
+use nokhwa::pixel_format::RgbFormat;
+use nokhwa::utils::{CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType, Resolution};
+
+use crate::input::TimeMap;
+use crate::{CaptureError, Result, clock};
+
+/// Names of the cameras the OS lists.
+pub fn cameras() -> Vec<String> {
+    nokhwa::query(nokhwa::utils::ApiBackend::Auto).map(|v| v.into_iter().map(|c| c.human_name()).collect()).unwrap_or_default()
+}
+
+/// YUYV (4:2:2 packed) → NV12. `w` and `h` must be even.
+pub fn yuyv_to_nv12(src: &[u8], w: usize, h: usize, y: &mut Vec<u8>, uv: &mut Vec<u8>) {
+    y.resize(w * h, 0);
+    uv.resize(w * h / 2, 0);
+    for row in 0..h {
+        let s = &src[row * w * 2..(row + 1) * w * 2];
+        for x in 0..w {
+            y[row * w + x] = s[x * 2];
+        }
+        if row % 2 == 0 {
+            let next = &src[(row + 1).min(h - 1) * w * 2..((row + 1).min(h - 1) + 1) * w * 2];
+            for x in (0..w).step_by(2) {
+                let u = (s[x * 2 + 1] as u16 + next[x * 2 + 1] as u16) / 2;
+                let v = (s[x * 2 + 3] as u16 + next[x * 2 + 3] as u16) / 2;
+                let i = (row / 2) * w + x;
+                uv[i] = u as u8;
+                uv[i + 1] = v as u8;
+            }
+        }
+    }
+}
+
+pub struct CameraCapture {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<Result<(u64, f64, u32, u32)>>>,
+    frames: Arc<AtomicU64>,
+    pub path: PathBuf,
+    pub name: String,
+}
+
+impl CameraCapture {
+    /// Opens the named camera (None/empty = the first) and starts writing `path`.
+    pub fn start(name: Option<&str>, path: &Path, time: Arc<TimeMap>) -> Result<Self> {
+        let index = match name.filter(|n| !n.is_empty()) {
+            Some(n) => nokhwa::query(nokhwa::utils::ApiBackend::Auto)
+                .ok()
+                .and_then(|v| v.into_iter().find(|c| c.human_name() == n))
+                .map(|c| c.index().clone())
+                .unwrap_or(CameraIndex::Index(0)),
+            None => CameraIndex::Index(0),
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        let frames = Arc::new(AtomicU64::new(0));
+        let (stop2, frames2, out) = (stop.clone(), frames.clone(), path.to_path_buf());
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let thread = std::thread::Builder::new()
+            .name("dollyscope-camera".into())
+            .spawn(move || run(index, &out, time, stop2, frames2, ready_tx))
+            .map_err(CaptureError::Io)?;
+        match ready_rx.recv_timeout(std::time::Duration::from_secs(8)) {
+            Ok(Ok(name)) => Ok(Self { stop, thread: Some(thread), frames, path: path.to_path_buf(), name }),
+            Ok(Err(e)) => {
+                let _ = thread.join();
+                Err(e)
+            }
+            Err(_) => Err(CaptureError::Unavailable("the camera didn't start".into())),
+        }
+    }
+
+    pub fn frames(&self) -> u64 {
+        self.frames.load(Ordering::Relaxed)
+    }
+
+    /// Stops; returns (frames, start offset in recording seconds, width, height).
+    pub fn finish(mut self) -> Result<(u64, f64, u32, u32)> {
+        self.stop.store(true, Ordering::Relaxed);
+        match self.thread.take() {
+            Some(t) => t.join().map_err(|_| CaptureError::Failed("camera thread panicked".into()))?,
+            None => Ok((0, 0.0, 0, 0)),
+        }
+    }
+}
+
+fn run(index: CameraIndex, path: &Path, time: Arc<TimeMap>, stop: Arc<AtomicBool>, frames: Arc<AtomicU64>, ready: std::sync::mpsc::Sender<Result<String>>) -> Result<(u64, f64, u32, u32)> {
+    let want = RequestedFormat::new::<RgbFormat>(RequestedFormatType::Closest(CameraFormat::new(Resolution::new(1280, 720), FrameFormat::YUYV, 30)));
+    let mut cam = match nokhwa::Camera::new(index, want).and_then(|mut c| c.open_stream().map(|_| c)) {
+        Ok(c) => c,
+        Err(e) => {
+            let err = CaptureError::Unavailable(format!("camera: {e}"));
+            let _ = ready.send(Err(CaptureError::Unavailable(format!("camera: {e}"))));
+            return Err(err);
+        }
+    };
+    let name = cam.info().human_name();
+    let fmt = cam.camera_format();
+    let (w, h) = ((fmt.width() & !1).max(2), (fmt.height() & !1).max(2));
+    let cfg = VideoConfig { width: w, height: h, fps: 30.0, codec: Codec::H264, bitrate: 4_000_000, keyint_secs: 1.0, realtime: true };
+    let rec = path.with_extension("rec.mp4");
+    let mut writer = Mp4Writer::create(&rec, &cfg, None, WriterOptions { fragmented: true })?;
+    let _ = ready.send(Ok(name));
+    let (mut y, mut uv) = (Vec::new(), Vec::new());
+    let mut start: Option<f64> = None;
+    let mut last = -1.0;
+    while !stop.load(Ordering::Relaxed) {
+        let Ok(buf) = cam.frame() else { continue };
+        let Some(t) = time.map(clock::now()) else { continue };
+        let res = buf.resolution();
+        let (bw, bh) = ((res.width() & !1) as usize, (res.height() & !1) as usize);
+        if bw as u32 != w || bh as u32 != h {
+            continue;
+        }
+        let data = buf.buffer();
+        match buf.source_frame_format() {
+            FrameFormat::YUYV => yuyv_to_nv12(data, bw, bh, &mut y, &mut uv),
+            FrameFormat::NV12 => {
+                y.clear();
+                y.extend_from_slice(&data[..bw * bh]);
+                uv.clear();
+                uv.extend_from_slice(&data[bw * bh..bw * bh + bw * bh / 2]);
+            }
+            _ => {
+                // MJPEG and others: decode to RGB(A) and let the encoder convert.
+                let Ok(img) = image::load_from_memory(data) else { continue };
+                let rgba = img.to_rgba8();
+                if t > last {
+                    writer.write_video(t, Frame::Rgba { data: rgba.as_raw(), stride: rgba.width() as usize * 4 })?;
+                    start.get_or_insert(t);
+                    last = t;
+                    frames.fetch_add(1, Ordering::Relaxed);
+                }
+                continue;
+            }
+        }
+        if t > last {
+            writer.write_video(t, Frame::Nv12 { y: &y, y_stride: bw, uv: &uv, uv_stride: bw })?;
+            start.get_or_insert(t);
+            last = t;
+            frames.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    let _ = cam.stop_stream();
+    let n = writer.frames_written();
+    writer.finish()?;
+    if n > 0 {
+        media::encode::remux_to_mp4(&rec, path)?;
+    }
+    let _ = std::fs::remove_file(&rec);
+    Ok((n, start.unwrap_or(0.0), w, h))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn yuyv_converts_luma_and_averages_chroma() {
+        // 4×2 image: Y ramps, U/V differ per row so averaging is visible.
+        let src = [10, 100, 20, 200, 30, 110, 40, 210, 50, 120, 60, 220, 70, 130, 80, 230];
+        let (mut y, mut uv) = (Vec::new(), Vec::new());
+        yuyv_to_nv12(&src, 4, 2, &mut y, &mut uv);
+        assert_eq!(y, vec![10, 20, 30, 40, 50, 60, 70, 80]);
+        assert_eq!(uv[0], 110, "U averaged over the two rows");
+        assert_eq!(uv[1], 210, "V averaged");
+    }
+}

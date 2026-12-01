@@ -106,6 +106,10 @@ fn record_panel(s: &Ui, k: &Kit, b: &Brand, layer: &mut Vec<El>) -> El {
             s.settings.recording.record_system_audio = !s.settings.recording.record_system_audio;
             s.save_settings();
         }))
+        .child(switch_row(k, b, "camera-toggle", "Camera", Some("A webcam bubble you can move and resize later."), r.record_camera, |s| {
+            s.settings.recording.record_camera = !s.settings.recording.record_camera;
+            s.save_settings();
+        }))
         .child(switch_row(k, b, "keys-toggle", "Show all typing", Some("Off: only shortcuts are recorded, so passwords never are."), r.record_all_keys, |s| {
             s.settings.recording.record_all_keys = !s.settings.recording.record_all_keys;
             s.save_settings();
@@ -125,7 +129,7 @@ fn record_panel(s: &Ui, k: &Kit, b: &Brand, layer: &mut Vec<El>) -> El {
     if s.recording.is_some() || s.countdown.is_some() {
         panel = panel.child(chip("Recording…", Color::WHITE, b.tally).key("recording-chip"));
     } else {
-        panel = panel.child(record_button(b, "record", "Record", &shortcut, |s, tx| recording::begin(s, tx)));
+        panel = panel.child(record_button(b, "record", "Record", &shortcut, recording::begin));
     }
     if s.perms.screen == capture::Permission::Unknown && cfg!(target_os = "macos") && !s.headless {
         panel = panel.child(

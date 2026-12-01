@@ -6,6 +6,8 @@
 //! captured frames with, so tracks line up without guesswork.
 
 pub mod activity;
+#[cfg(feature = "recorder")]
+pub mod camera;
 pub mod clock;
 pub mod input;
 #[cfg(feature = "recorder")]
@@ -22,11 +24,15 @@ use macos as platform;
 mod windows;
 #[cfg(target_os = "windows")]
 use windows as platform;
+#[cfg(any(windows, test))]
+mod win_logic;
 
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
 use linux as platform;
+#[cfg(any(target_os = "linux", test))]
+mod linux_logic;
 
 use std::sync::Arc;
 

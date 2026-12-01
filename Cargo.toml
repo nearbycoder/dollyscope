@@ -20,6 +20,12 @@ license = "LicenseRef-Proprietary"
 publish = false
 rust-version = "1.99"
 
+[workspace.lints.clippy]
+# Style lints this codebase opts out of: callback-heavy UI code and pixel loops read better as is.
+type_complexity = "allow"
+too_many_arguments = "allow"
+chunks_exact_to_as_chunks = "allow"
+
 [workspace.dependencies]
 # Rune: pinned to one `dev` rev; every patch below uses the same URL and rev (see Rune's README).
 rune = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }

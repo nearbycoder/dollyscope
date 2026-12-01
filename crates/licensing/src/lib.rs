@@ -27,8 +27,24 @@ fn decode_key_file(text: &str) -> Option<[u8; 32]> {
     bytes.try_into().ok()
 }
 
+static KEY_OVERRIDE: std::sync::RwLock<Option<[u8; 32]>> = std::sync::RwLock::new(None);
+
+/// Replaces the embedded license key (tests and debug builds only; release builds ignore it).
+pub fn override_public_key(key: Option<[u8; 32]>) {
+    if cfg!(debug_assertions)
+        && let Ok(mut k) = KEY_OVERRIDE.write()
+    {
+        *k = key;
+    }
+}
+
 /// Public key licenses are verified against.
 pub fn license_public_key() -> Option<[u8; 32]> {
+    if cfg!(debug_assertions)
+        && let Some(k) = KEY_OVERRIDE.read().ok().and_then(|k| *k)
+    {
+        return Some(k);
+    }
     decode_key_file(include_str!(concat!(env!("OUT_DIR"), "/license_pubkey.txt")))
 }
 

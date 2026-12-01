@@ -22,6 +22,7 @@ fn main() {
         max_long_side: 3840,
         mic: mic.then(String::new),
         system_audio: true,
+        camera: None,
         key_detail: KeyDetail::Shortcuts,
         codec: Codec::H264,
         dir: dir.clone(),

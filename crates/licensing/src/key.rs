@@ -46,6 +46,8 @@ pub enum LicenseError {
     WrongVersion(u32),
     #[error("This build can't verify licenses (no public key embedded).")]
     NoPublicKey,
+    #[error("This is a test-mode license; it only works in pre-release builds.")]
+    TestKey,
 }
 
 #[derive(Deserialize)]
@@ -122,6 +124,9 @@ pub fn verify_with(input: &str, public_key: &[u8; 32]) -> Result<License, Licens
     }
     if p.m < APP_MAJOR {
         return Err(LicenseError::WrongVersion(p.m));
+    }
+    if p.k == "test" && crate::production_keys() {
+        return Err(LicenseError::TestKey);
     }
     Ok(License { id: p.id, email: p.e, name: p.n, major: p.m, issued_at: p.t, kind: if p.k.is_empty() { "standard".into() } else { p.k }, key })
 }

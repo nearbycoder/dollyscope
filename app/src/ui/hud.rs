@@ -89,7 +89,7 @@ pub fn view(h: &Hud, _cx: &mut Cx<Hud>) -> El {
                 .child(hud_button("hud-pause", if paused { &icons::PLAY } else { &icons::PAUSE }, if paused { "Resume" } else { "Pause" }, Color::WHITE, |h, _| {
                     app_do(h, |s, _| recording::pause_resume(s))
                 }))
-                .child(hud_button("hud-stop", &icons::STOP, "Stop and edit", b.tally, |h, _| app_do(h, |s, tx| recording::stop(s, tx))))
+                .child(hud_button("hud-stop", &icons::STOP, "Stop and edit", b.tally, |h, _| app_do(h, recording::stop)))
                 .child(hud_button("hud-restart", &icons::RESTART, "Restart", Color::WHITE.alpha(0.8), |h, _| app_do(h, |s, tx| recording::discard(s, true, tx))))
                 .child(hud_button("hud-discard", &icons::TRASH, "Discard", Color::WHITE.alpha(0.8), |h, _| app_do(h, |s, tx| recording::discard(s, false, tx))))
                 .child(txt(h.shortcut.clone(), 11.0, 500.0, Color::WHITE.alpha(0.45)))
@@ -102,15 +102,17 @@ pub fn view(h: &Hud, _cx: &mut Cx<Hud>) -> El {
 /// Full-screen area picker for one display.
 pub struct Picker {
     pub app: Option<AppHandle<Ui>>,
-    pub display: String,
+    /// The display's bounds in the desktop's global coordinates (matched to a capture display
+    /// when the area is chosen).
+    pub bounds: [f64; 4],
     pub selection: Option<[f32; 4]>,
     pub at_press: Option<[f32; 4]>,
     pub handle: Option<OverlayHandle<Picker>>,
 }
 
 impl Picker {
-    pub fn new(display: String) -> Self {
-        Self { app: None, display, selection: None, at_press: None, handle: None }
+    pub fn new(bounds: [f64; 4]) -> Self {
+        Self { app: None, bounds, selection: None, at_press: None, handle: None }
     }
     pub fn reset(&mut self) {
         self.selection = None;
@@ -123,10 +125,20 @@ fn confirm(p: &mut Picker) {
     if w < 40.0 || h < 40.0 {
         return;
     }
-    let display = p.display.clone();
+    let bounds = p.bounds;
     let rect = [x as f64, y as f64, w as f64, h as f64];
     if let Some(app) = &p.app {
-        app.update(move |s, tx| recording::area_chosen(s, display, rect, tx));
+        app.update(move |s, tx| {
+            // The capture display whose origin matches this overlay's display.
+            let display = s
+                .displays
+                .iter()
+                .find(|d| (d.x - bounds[0]).abs() < 2.0 && (d.y - bounds[1]).abs() < 2.0)
+                .or_else(|| s.displays.first())
+                .map(|d| d.id.clone())
+                .unwrap_or_default();
+            recording::area_chosen(s, display, rect, tx)
+        });
     }
 }
 

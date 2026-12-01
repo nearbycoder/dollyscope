@@ -116,8 +116,7 @@ mod tests {
         assert_eq!(AppSettings::load(&path), AppSettings::default());
         std::fs::write(&path, b"{not json").unwrap();
         assert_eq!(AppSettings::load(&path), AppSettings::default());
-        let mut s = AppSettings::default();
-        s.onboarding_done = true;
+        let mut s = AppSettings { onboarding_done: true, ..Default::default() };
         s.recording.fps = 30;
         s.save(&path).unwrap();
         assert_eq!(AppSettings::load(&path), s);

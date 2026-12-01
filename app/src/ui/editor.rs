@@ -4,7 +4,7 @@ use model::{Range, SpeedRange, ZoomFocus, ZoomOrigin, ZoomSegment};
 use rune::{El, Key, KeyEvent, SurfaceFit, Tx, col, el, icon, row};
 use rune_kit::Kit;
 
-use crate::state::{Editor, Sel, ToastKind, Ui, format_time};
+use crate::state::{Editor, Sel, Ui, format_time};
 use crate::theme::{Brand, icons};
 use crate::ui::widgets::*;
 use crate::ui::{entitlement_badge, inspector, timeline};
@@ -216,8 +216,4 @@ pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
         _ => return false,
     }
     true
-}
-
-pub fn notify_saved(s: &mut Ui) {
-    s.toast(ToastKind::Success, "Saved", "Your edits are saved automatically.");
 }
