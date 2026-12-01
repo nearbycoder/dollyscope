@@ -42,7 +42,8 @@ cp "$ffmpeg"/bin/*.dll "$stage/"
 cp "$ffmpeg/COPYING.LGPLv2.1" "$stage/licenses/FFmpeg-COPYING.LGPLv2.1.txt"
 cp "$ffmpeg/BUILDINFO.txt" "$stage/licenses/FFmpeg-BUILDINFO.txt"
 [ -f THIRD_PARTY_NOTICES.md ] && cp THIRD_PARTY_NOTICES.md "$stage/licenses/THIRD_PARTY_NOTICES.txt"
-if [ -f EULA.md ]; then cp EULA.md "$stage/licenses/EULA.txt"; else echo "Dollyscope end-user license agreement: see https://nearbycoder.github.io/dollyscope-site/legal/eula/" > "$stage/licenses/EULA.txt"; fi
+# NSIS shows the license page as ANSI unless the text starts with a UTF-8 byte-order mark.
+{ printf '\xEF\xBB\xBF'; cat EULA.md; } > "$stage/licenses/EULA.txt"
 
 sign() {
   [ -n "${WINDOWS_SIGN_PFX:-}" ] || return 0
