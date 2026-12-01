@@ -69,7 +69,7 @@ jobs:
           full=false
           if [ "$EVENT" = workflow_dispatch ] || { [ "$EVENT" = push ] && { [ "$REF" = refs/heads/main ] || [[ "$REF" == refs/tags/v* ]]; }; }; then full=true; fi
           all='[{"name":"Linux x64","os":"ubuntu-22.04","ffmpeg":"linux-x86_64","key":"linux"},{"name":"Windows x64","os":"windows-2022","ffmpeg":"windows-x86_64","key":"windows"},{"name":"macOS","os":"macos-14","ffmpeg":"macos-universal","key":"macos"}]'
-          include=$(jq -c --arg only "${ONLY:-all}" '[.[] | select($only == "all" or (($only | split(",") | map(gsub(" "; ""))) | index(.key)))]' <<<"$all")
+          include=$(jq -c --arg only "${ONLY:-all}" '[.[] | .key as $k | select($only == "all" or ($only | gsub(" "; "") | split(",") | any(. == $k)))]' <<<"$all")
           echo "full=$full" >> "$GITHUB_OUTPUT"
           echo "matrix={\"include\":$include}" >> "$GITHUB_OUTPUT"
           echo "windows=$(jq 'any(.key == "windows")' <<<"$include")" >> "$GITHUB_OUTPUT"
