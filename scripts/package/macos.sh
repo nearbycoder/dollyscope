@@ -65,7 +65,9 @@ else
   cp "${bins[0]}" "$app/Contents/MacOS/Dollyscope"
 fi
 
-sed -e "s/@VERSION@/$version/" -e "s/@BUILD@/$build_number/" packaging/macos/Info.plist.in > "$app/Contents/Info.plist"
+# CFBundleShortVersionString must be numeric (1.0.0); the full version (1.0.0-beta.1) goes in the
+# Get Info string.
+sed -e "s/@VERSION@/${version%%-*}/" -e "s/@BUILD@/$build_number/" -e "s/@FULLVERSION@/$version/" packaging/macos/Info.plist.in > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist" >/dev/null
 cp packaging/icons/macos/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 printf 'APPL????' > "$app/Contents/PkgInfo"

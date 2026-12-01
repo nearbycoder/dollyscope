@@ -68,7 +68,7 @@ nsh="$root/packaging/windows/uninstall-files.nsh"
 
 if ! command -v makensis >/dev/null; then export PATH="/c/Program Files (x86)/NSIS:$PATH"; fi
 installer="$dist/Dollyscope-$version-windows-x64-setup.exe"
-makensis -V2 -DVERSION="$version" -DSRCDIR="$(cygpath -w "$stage")" -DOUTFILE="$(cygpath -w "$installer")" "$(cygpath -w "$root/packaging/windows/dollyscope.nsi")"
+makensis -V2 -DVERSION="$version" -DNUMVERSION="${version%%-*}" -DSRCDIR="$(cygpath -w "$stage")" -DOUTFILE="$(cygpath -w "$installer")" "$(cygpath -w "$root/packaging/windows/dollyscope.nsi")"
 sign "$installer"
 rm -f "$nsh"
 

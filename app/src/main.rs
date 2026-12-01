@@ -282,6 +282,21 @@ fn self_test(report: Option<std::path::PathBuf>) -> i32 {
     0
 }
 
+fn cli_activate(input: &str) -> i32 {
+    let key = licensing::key::normalize(input);
+    let store = license_store::LicenseStore::new(paths::Paths::system());
+    match store.activate(&key) {
+        Ok(lic) => {
+            println!("Activated Dollyscope for {} (license {}).", lic.email, lic.id);
+            0
+        }
+        Err(e) => {
+            eprintln!("Couldn't activate: {e}");
+            1
+        }
+    }
+}
+
 fn main() {
     let _ = env_logger_init();
     // `dollyscope --self-test <report-file>`: load the bundled libraries and report, then exit.
@@ -289,6 +304,11 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("--self-test") {
         std::process::exit(self_test(args.get(2).map(std::path::PathBuf::from)));
+    }
+    // `dollyscope --activate <key or dollyscope://activate link>`: the deep link's code path without
+    // the UI, for scripted installs and the end-to-end purchase test.
+    if args.get(1).map(String::as_str) == Some("--activate") {
+        std::process::exit(cli_activate(args.get(2).map(String::as_str).unwrap_or("")));
     }
     if args.get(1).map(String::as_str) == Some("--version") {
         println!("Dollyscope {}", env!("CARGO_PKG_VERSION"));

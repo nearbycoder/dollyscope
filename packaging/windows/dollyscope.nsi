@@ -10,6 +10,9 @@ ManifestDPIAware true
 !ifndef VERSION
   !error "pass -DVERSION=x.y.z"
 !endif
+!ifndef NUMVERSION
+  !define NUMVERSION "${VERSION}"
+!endif
 !ifndef SRCDIR
   !error "pass -DSRCDIR=<staged app folder>"
 !endif
@@ -28,7 +31,7 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 BrandingText "${APP} ${VERSION}"
 
-VIProductVersion "${VERSION}.0"
+VIProductVersion "${NUMVERSION}.0"
 VIAddVersionKey "ProductName" "${APP}"
 VIAddVersionKey "FileDescription" "${APP} installer"
 VIAddVersionKey "FileVersion" "${VERSION}"
