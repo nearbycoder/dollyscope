@@ -1,57 +1,57 @@
 {
   "entries": [
     {
+      "version": "1.0.0",
+      "date": "2026-12-01",
+      "title": "First stable open-source release (MIT)",
+      "summary": "Dollyscope is now completely free and open source under the MIT License for macOS, Windows and Linux — no account, no subscription, and no feature gates.",
+      "sections": [
+        {
+          "title": "Open source & releases",
+          "items": [
+            "Full source code published under the MIT License on GitHub.",
+            "Signed release manifests (Ed25519 + SHA-256) and automated cross-platform GitHub Releases with stable download URLs.",
+            "Upgrades from 1.0.0-beta.1 clean up obsolete beta files automatically and open straight into the full app."
+          ]
+        },
+        {
+          "title": "UI & visual polish",
+          "items": [
+            "Native integrated window titlebar with automatic macOS traffic-light clearance, Windows caption insets and draggable headers.",
+            "Refined dark obsidian and light studio-stone control palettes, crisp switch and slider knobs, and visible keyboard focus rings.",
+            "Balanced 12-tile cinema backdrop grid with two new presets (Cobalt and Noir), compact-window sidebar scrolling, and sharper timeline ruler labels.",
+            "Fixed live GPU preview and capture source enumeration when running with a custom DOLLYSCOPE_HOME directory."
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.1",
       "date": "2026-12-01",
-      "title": "First public beta",
-      "summary": "The first pre-release of Dollyscope for Windows, macOS and Linux. Installers are not code-signed yet; see the download page for how to open them.",
+      "title": "Initial public beta",
+      "summary": "The first pre-release of Dollyscope for macOS, Windows and Linux.",
       "sections": [
         {
           "title": "Recording",
           "items": [
-            "Record the full screen, a single window or a region, at 30 or 60 fps and up to 4K.",
-            "Microphone and system audio.",
-            "Webcam overlay, circle or rounded, draggable anywhere in the frame.",
-            "Cursor, clicks and keystrokes are recorded as separate tracks, so every effect stays editable after you stop recording."
+            "Record the full screen, a single window or a custom area at 30 or 60 fps and up to 4K.",
+            "Microphone, system audio and draggable webcam bubble (circle or rounded).",
+            "Cursor, clicks and keystrokes saved as separate tracks so every effect stays editable afterwards."
           ]
         },
         {
-          "title": "Automatic effects",
+          "title": "Automatic effects & editor",
           "items": [
-            "Auto-zoom toward clicks and typing with spring easing: a calm push-in that follows the action and eases back out.",
-            "Cursor smoothing, cursor size, hide the cursor when idle, and click ripples.",
-            "Optional keystroke overlay. Shortcuts only by default; plain typing is never shown unless you turn it on.",
-            "On Wayland desktops that hide clicks from apps, auto-zoom follows the pointer and what changes on screen."
+            "Auto-zoom toward clicks and typing with 120 Hz spring easing, plus inferred clicks on Wayland desktops.",
+            "Cursor smoothing, enlarged crisp vector cursors, idle fade, click ripples and optional shortcut-only keystroke chips.",
+            "Non-destructive timeline with trim, cut, speed-up and manual zoom segments, cinema backdrops, aspect presets (16:9, 9:16, 1:1, 4:5) and on-device Whisper captions."
           ]
         },
         {
-          "title": "Editor",
+          "title": "Export & native performance",
           "items": [
-            "Timeline with trim, cut, speed-up and manual zoom segments.",
-            "Layout: padding, background (gradients, built-in wallpapers, blur, solid colour or your own image), corner radius, shadow and inset.",
-            "Aspect presets: 16:9, 9:16, 1:1 and 4:5.",
-            "Optional captions from on-device speech-to-text. Whisper models download once, are checksum-verified, and run on your GPU where possible."
-          ]
-        },
-        {
-          "title": "Export",
-          "items": [
-            "MP4 (H.264, plus HEVC where available) and GIF.",
-            "Web and social presets.",
-            "Hardware encoding, with progress and cancel.",
-            "On computers without a hardware H.264 encoder, Dollyscope records with a built-in fallback and can download Cisco's free OpenH264 codec (only if you agree) for MP4 export."
-          ]
-        },
-        {
-          "title": "App",
-          "items": [
-            "Native app built in Rust (no Electron): small download, fast startup.",
-            "Lives in the tray or menu bar. Dark and light mode.",
-            "No account, no telemetry, works offline. The update check is optional and can be turned off.",
-            "14-day full-featured trial. After the trial, recording and editing keep working; exports carry a small watermark until you activate a license.",
-            "Updates download inside the app and are checked against the signed release manifest (Ed25519 signature and SHA-256) before they open.",
-            "Opening a .dollyscope project from Finder, Explorer or your file manager opens it in the editor.",
-            "Keyboard friendly: every control is reachable with Tab, Space and Return activate buttons, and every control has a screen-reader label."
+            "Hardware-accelerated MP4 (H.264 and HEVC) and animated GIF export, with optional Cisco OpenH264 download on systems without a hardware H.264 encoder.",
+            "Native Rust + wgpu desktop app with dark and light themes, tray/menu-bar controls and full keyboard/screen-reader accessibility."
           ]
         }
       ]

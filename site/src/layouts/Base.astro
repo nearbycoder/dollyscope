@@ -4,7 +4,7 @@ import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import displayFont from '../fonts/display.woff2?url';
 import sansFont from '../fonts/inter.woff2?url';
-import { url, absoluteUrl, API_BASE } from '../lib/site';
+import { url, absoluteUrl } from '../lib/site';
 
 interface Props {
   title: string;
@@ -16,41 +16,33 @@ interface Props {
   ogAlt?: string;
   noindex?: boolean;
   current?: string;
-  /** Extra CSP origins for this page, or false for no CSP (the buy page, which embeds Stripe). */
-  csp?: { script?: string[]; frame?: string[]; connect?: string[]; img?: string[] } | false;
 }
 const {
   title,
   description,
   path,
   og = 'og/home.png',
-  ogAlt = 'Dollyscope: Hit record. We’ll direct. Windows, Mac and Linux. Pay once.',
+  ogAlt = 'Dollyscope: Hit record. We’ll direct. Free, open-source screen recorder for macOS, Windows and Linux.',
   noindex = false,
   current,
-  csp = {},
 } = Astro.props;
 const canonical = absoluteUrl(path);
 const ogImage = absoluteUrl(og);
 
-// Content Security Policy (production only; the dev server injects its own scripts).
-// Its job here is the privacy promise: no third-party requests, except Stripe on /buy/.
-const apiOrigin = API_BASE ? new URL(API_BASE).origin : '';
-const extra = csp || {};
+// Strict zero-third-party Content Security Policy (production builds).
 const policy = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' ${(extra.script ?? []).join(' ')}`,
+  "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
-  `img-src 'self' data: ${(extra.img ?? []).join(' ')}`,
+  "img-src 'self' data:",
   "font-src 'self'",
   "media-src 'self'",
-  `connect-src 'self' ${apiOrigin} ${(extra.connect ?? []).join(' ')}`,
-  `frame-src ${(extra.frame ?? []).length ? (extra.frame ?? []).join(' ') : "'none'"}`,
+  "connect-src 'self'",
+  "frame-src 'none'",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
-]
-  .map((d) => d.replace(/\s+/g, ' ').trim())
-  .join('; ');
+].join('; ');
 ---
 
 <!doctype html>
@@ -58,7 +50,7 @@ const policy = [
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    {import.meta.env.PROD && csp !== false && <meta http-equiv="Content-Security-Policy" content={policy} />}
+    {import.meta.env.PROD && <meta http-equiv="Content-Security-Policy" content={policy} />}
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
@@ -107,7 +99,6 @@ const policy = [
       <slot />
     </main>
     <Footer />
-    <div class="grain" aria-hidden="true"></div>
     <script>
       import '../scripts/site';
     </script>

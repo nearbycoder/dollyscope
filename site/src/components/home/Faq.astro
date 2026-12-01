@@ -1,6 +1,6 @@
 ---
 import Slate from '../Slate.astro';
-import { url, TRIAL_DAYS, REFUND_DAYS, MAX_DEVICES, REQUIREMENTS } from '../../lib/site';
+import { url, REPO_URL, BUILDING_URL, TROUBLESHOOTING_URL, REQUIREMENTS } from '../../lib/site';
 ---
 
 <section class="section faq" id="faq" aria-labelledby="faq-title">
@@ -12,49 +12,34 @@ import { url, TRIAL_DAYS, REFUND_DAYS, MAX_DEVICES, REQUIREMENTS } from '../../l
         <span class="line" style="--i:1"><span class="amber">from the crew.</span></span>
       </h2>
       <p class="muted reveal" style="margin-top:20px">
-        Lost your license key? <a href={url('recover/')}>Recover it here</a>.
+        Need help with permissions or Linux desktops? Read the
+        <a href={TROUBLESHOOTING_URL} rel="noopener">troubleshooting guide</a>.
       </p>
     </div>
     <div class="faq__list">
       <details class="qa" name="faq">
-        <summary><span class="qa__no label" aria-hidden="true">01</span>How does the free trial work?</summary>
+        <summary><span class="qa__no label" aria-hidden="true">01</span>Is Dollyscope really free and open source?</summary>
         <div class="qa__a">
           <p>
-            Download Dollyscope and use every feature for {TRIAL_DAYS} days. No account, no card. When the trial ends,
-            recording and editing keep working; exports carry a small watermark until you activate a license.
+            Yes. Dollyscope is 100% free and released under the MIT License. There is no account, no watermark, no
+            recording time limit and no paid tier. You can browse the full source code or build it yourself on
+            <a href={REPO_URL} rel="noopener">GitHub</a>.
           </p>
         </div>
       </details>
       <details class="qa" name="faq">
-        <summary><span class="qa__no label" aria-hidden="true">02</span>What does a license cover?</summary>
+        <summary><span class="qa__no label" aria-hidden="true">02</span>Does Dollyscope collect any data?</summary>
         <div class="qa__a">
           <p>
-            One license is for one person, on up to {MAX_DEVICES} of your computers, in any mix of Windows, macOS and
-            Linux. It unlocks the app for good and includes every update in version 1.x.
+            No. There is no sign-in and no telemetry, nothing is uploaded and the app works completely offline. It only
+            connects to the internet for an optional update check (which you can switch off), a one-time Whisper model
+            download if you generate captions, or Cisco’s OpenH264 codec if your system lacks a hardware H.264 encoder.
+            <a href={url('privacy/')}>Read the privacy page</a>.
           </p>
         </div>
       </details>
       <details class="qa" name="faq">
-        <summary><span class="qa__no label" aria-hidden="true">03</span>Can I get a refund?</summary>
-        <div class="qa__a">
-          <p>
-            Yes. Within {REFUND_DAYS} days of purchase, for any reason, no questions asked.
-            <a href={url('refund/')}>Read the refund policy</a>.
-          </p>
-        </div>
-      </details>
-      <details class="qa" name="faq">
-        <summary><span class="qa__no label" aria-hidden="true">04</span>Does Dollyscope collect my data?</summary>
-        <div class="qa__a">
-          <p>
-            No. There’s no account and no telemetry, nothing is uploaded and it works offline. It only goes online for an
-            optional update check (which you can turn off) and a one-time caption model download if you use captions.
-            <a href={url('privacy/')}>Privacy policy</a>.
-          </p>
-        </div>
-      </details>
-      <details class="qa" name="faq">
-        <summary><span class="qa__no label" aria-hidden="true">05</span>What do I need to run it?</summary>
+        <summary><span class="qa__no label" aria-hidden="true">03</span>What do I need to run it?</summary>
         <div class="qa__a">
           <ul class="qa__reqs">
             <li><strong>macOS:</strong> {REQUIREMENTS.macos}</li>
@@ -64,38 +49,52 @@ import { url, TRIAL_DAYS, REFUND_DAYS, MAX_DEVICES, REQUIREMENTS } from '../../l
         </div>
       </details>
       <details class="qa" name="faq">
-        <summary><span class="qa__no label" aria-hidden="true">06</span>Why does my computer warn me when I open it?</summary>
+        <summary><span class="qa__no label" aria-hidden="true">04</span>Why does macOS or Windows warn me on first launch?</summary>
         <div class="qa__a">
           <p>
-            Dollyscope is in early pre-release and the installers aren’t code-signed yet, so macOS Gatekeeper and
-            Windows SmartScreen show a warning the first time. On macOS, right-click the app and choose Open (or use
-            System Settings → Privacy &amp; Security → Open Anyway). On Windows, choose More info → Run anyway.
-            <a href={url('download/#first-launch')}>Step-by-step instructions</a>.
+            Release installers are currently unsigned, so macOS Gatekeeper and Windows SmartScreen ask you to confirm
+            once. On macOS, open <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>. On Windows,
+            click <strong>More info → Run anyway</strong>. Every release is built in public CI with published SHA-256
+            checksums. <a href={url('download/#first-launch')}>Step-by-step instructions</a>.
           </p>
         </div>
       </details>
       <details class="qa" name="faq">
-        <summary><span class="qa__no label" aria-hidden="true">07</span>How do updates work?</summary>
+        <summary><span class="qa__no label" aria-hidden="true">05</span>How do updates work?</summary>
         <div class="qa__a">
           <p>
-            Every 1.x update is included with your license. Dollyscope can check GitHub for new versions; the check is
-            optional and you can switch it off. New releases are always listed in the <a href={url('changelog/')}>changelog</a>.
+            Dollyscope checks GitHub Releases once a day (optional — you can turn it off in Settings → About). Every
+            release manifest is Ed25519-signed and every downloaded installer is SHA-256 verified before opening. You
+            can also inspect every version in the <a href={url('changelog/')}>changelog</a>.
           </p>
         </div>
       </details>
       <details class="qa" name="faq">
-        <summary><span class="qa__no label" aria-hidden="true">08</span>Does auto-zoom work on Linux and Wayland?</summary>
+        <summary><span class="qa__no label" aria-hidden="true">06</span>Does auto-zoom work on Linux and Wayland?</summary>
         <div class="qa__a">
           <p>
-            Yes, on X11 and on Wayland with PipeWire. Some Wayland desktops hide clicks from apps; there, Dollyscope
-            still auto-zooms by following the pointer and what changes on screen.
+            Yes — on both X11 and Wayland with PipeWire. Because Wayland prevents apps from observing global clicks,
+            Dollyscope reads cursor coordinates from PipeWire metadata and infers clicks automatically from pointer
+            pauses near on-screen changes. You can also add or edit any zoom segment manually on the timeline.
           </p>
         </div>
       </details>
       <details class="qa" name="faq">
-        <summary><span class="qa__no label" aria-hidden="true">09</span>Is it an Electron app?</summary>
+        <summary><span class="qa__no label" aria-hidden="true">07</span>Is it an Electron app?</summary>
         <div class="qa__a">
-          <p>No. Dollyscope is a native app built in Rust: a small download that starts fast.</p>
+          <p>
+            No. Dollyscope is a native Rust desktop application built on Rune and wgpu — small download, instant startup
+            and hardware-accelerated compositing on Metal, Direct3D 12 and Vulkan.
+          </p>
+        </div>
+      </details>
+      <details class="qa" name="faq">
+        <summary><span class="qa__no label" aria-hidden="true">08</span>Can I build Dollyscope from source?</summary>
+        <div class="qa__a">
+          <p>
+            Yes. Clone the repository and follow the step-by-step instructions for macOS, Windows and Linux in
+            <a href={BUILDING_URL} rel="noopener">docs/BUILDING.md</a>.
+          </p>
         </div>
       </details>
     </div>
@@ -158,33 +157,35 @@ import { url, TRIAL_DAYS, REFUND_DAYS, MAX_DEVICES, REQUIREMENTS } from '../../l
     color: var(--amber-ink);
   }
   .qa__no {
-    flex: none;
     color: var(--amber-ink);
-    font-size: 0.75rem;
+    flex-shrink: 0;
   }
   .qa__a {
-    padding: 0 48px 24px 38px;
+    padding: 0 36px 22px 44px;
     color: var(--ink-2);
+    line-height: 1.65;
+  }
+  .qa__a a {
+    color: var(--amber-ink);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
   }
   .qa__reqs {
     display: grid;
-    gap: 6px;
-    padding-left: 1.1em;
+    gap: 8px;
+    padding-left: 18px;
+    list-style: disc;
   }
-  .qa__reqs strong {
-    color: var(--ink);
-  }
-  @media (max-width: 900px) {
+  @media (max-width: 820px) {
     .faq__grid {
       grid-template-columns: 1fr;
     }
     .faq__intro {
       position: static;
     }
-  }
-  @media (max-width: 480px) {
     .qa__a {
-      padding: 0 8px 22px 0;
+      padding-left: 0;
+      padding-right: 0;
     }
   }
 </style>

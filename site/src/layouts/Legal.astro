@@ -1,7 +1,6 @@
 ---
 import Base from './Base.astro';
 import Slate from '../components/Slate.astro';
-import { SUPPORT_EMAIL } from '../lib/site';
 
 interface Props {
   title: string;
@@ -19,16 +18,12 @@ const { title, heading, description, path, sc, note, updated, toc } = Astro.prop
 <Base title={title} description={description} path={path}>
   <section class="page-head" aria-labelledby="legal-title">
     <div class="wrap">
-      <Slate sc={sc} title={note} note="Draft" />
+      <Slate sc={sc} title={note} note="Local-first" />
       <h1 id="legal-title" class="display display--lg">{heading}<span class="amber">.</span></h1>
       <p class="lede">Last updated <time datetime={updated}>{new Date(`${updated}T12:00:00Z`).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' })}</time>.</p>
     </div>
   </section>
   <div class="wrap legal">
-    <div class="banner banner--tally legal__draft" role="note">
-      <strong>Draft — pending review</strong>
-      <span>This document is a draft and hasn’t been reviewed by a lawyer yet. It may change before Dollyscope’s stable release. Questions: {SUPPORT_EMAIL}.</span>
-    </div>
     <div class="legal__grid">
       <nav class="legal__toc" aria-label="On this page">
         <p class="label">On this page</p>
@@ -87,6 +82,8 @@ const { title, heading, description, path, sc, note, updated, toc } = Astro.prop
   }
   .legal__body {
     max-width: 46em;
+    min-width: 0;
+    overflow-wrap: anywhere;
     color: var(--ink-2);
   }
   .legal__body :global(h2) {

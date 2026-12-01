@@ -12,7 +12,7 @@ const outDir = path.resolve(here, '../lighthouse');
 const args = process.argv.slice(2);
 const arg = (n, d) => (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1] : d);
 const base = arg('base', 'http://localhost:4101/dollyscope-site/');
-const pages = arg('pages', '/,download/,buy/').split(',');
+const pages = arg('pages', '/,download/').split(',');
 const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 mkdirSync(outDir, { recursive: true });
 

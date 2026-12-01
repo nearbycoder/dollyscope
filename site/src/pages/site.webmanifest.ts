@@ -7,7 +7,7 @@ export const GET: APIRoute = () =>
       {
         name: 'Dollyscope',
         short_name: 'Dollyscope',
-        description: 'The pay-once screen recorder for Windows, macOS and Linux that edits like a pro, automatically.',
+        description: 'Free, open-source screen recorder for macOS, Windows and Linux that edits like a pro, automatically.',
         start_url: url(),
         scope: url(),
         display: 'browser',

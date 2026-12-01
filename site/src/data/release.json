@@ -1,38 +1,38 @@
 {
   "product": "dollyscope",
-  "version": "1.0.0-beta.1",
+  "version": "1.0.0",
   "date": "2026-12-01",
-  "notes": "**First public beta.** The first pre-release of Dollyscope for Windows, macOS and Linux. Installers are not code-signed yet; see the download page for how to open them.\n\n### Recording\n\n- Record the full screen, a single window or a region, at 30 or 60 fps and up to 4K.\n- Microphone and system audio.\n- Webcam overlay, circle or rounded, draggable anywhere in the frame.\n- Cursor, clicks and keystrokes are recorded as separate tracks, so every effect stays editable after you stop recording.\n\n### Automatic effects\n\n- Auto-zoom toward clicks and typing with spring easing: a calm push-in that follows the action and eases back out.\n- Cursor smoothing, cursor size, hide the cursor when idle, and click ripples.\n- Optional keystroke overlay. Shortcuts only by default; plain typing is never shown unless you turn it on.\n- On Wayland desktops that hide clicks from apps, auto-zoom follows the pointer and what changes on screen.\n\n### Editor\n\n- Timeline with trim, cut, speed-up and manual zoom segments.\n- Layout: padding, background (gradients, built-in wallpapers, blur, solid colour or your own image), corner radius, shadow and inset.\n- Aspect presets: 16:9, 9:16, 1:1 and 4:5.\n- Optional captions from on-device speech-to-text. Whisper models download once, are checksum-verified, and run on your GPU where possible.\n\n### Export\n\n- MP4 (H.264, plus HEVC where available) and GIF.\n- Web and social presets.\n- Hardware encoding, with progress and cancel.\n- On computers without a hardware H.264 encoder, Dollyscope records with a built-in fallback and can download Cisco's free OpenH264 codec (only if you agree) for MP4 export.\n\n### App\n\n- Native app built in Rust (no Electron): small download, fast startup.\n- Lives in the tray or menu bar. Dark and light mode.\n- No account, no telemetry, works offline. The update check is optional and can be turned off.\n- 14-day full-featured trial. After the trial, recording and editing keep working; exports carry a small watermark until you activate a license.\n- Updates download inside the app and are checked against the signed release manifest (Ed25519 signature and SHA-256) before they open.\n- Opening a .dollyscope project from Finder, Explorer or your file manager opens it in the editor.\n- Keyboard friendly: every control is reachable with Tab, Space and Return activate buttons, and every control has a screen-reader label.\n\n**Pre-release.** The installers aren't code-signed yet, so macOS and Windows ask you to confirm the first time you open Dollyscope. The download page explains each step: https://nearbycoder.github.io/dollyscope-site/download/",
+  "notes": "First stable open-source release (MIT) for macOS, Windows and Linux — native Rust + wgpu screen recorder with automatic click-following zoom, smooth cursor, cinema backdrops, draggable webcam bubble, on-device Whisper captions and hardware-accelerated MP4/GIF export.",
   "assets": {
     "macos": {
-      "name": "Dollyscope-1.0.0-beta.1-macos-universal.dmg",
-      "url": "https://github.com/nearbycoder/dollyscope-site/releases/download/v1.0.0-beta.1/Dollyscope-1.0.0-beta.1-macos-universal.dmg",
-      "sha256": "b3ebbeb240e09a9aa0bf450bb76be6266658a16b9c16263d4cad654809a75af0",
-      "size": 40672326
+      "name": "Dollyscope-macos-universal.dmg",
+      "url": "https://github.com/nearbycoder/dollyscope/releases/latest/download/Dollyscope-macos-universal.dmg",
+      "sha256": "",
+      "size": 0
     },
     "windows": {
-      "name": "Dollyscope-1.0.0-beta.1-windows-x64-setup.exe",
-      "url": "https://github.com/nearbycoder/dollyscope-site/releases/download/v1.0.0-beta.1/Dollyscope-1.0.0-beta.1-windows-x64-setup.exe",
-      "sha256": "b31e6beb6892a884425729e6b197cb01ba5952f62eb3e82feff37766805949e8",
-      "size": 14020551
+      "name": "Dollyscope-windows-x64-setup.exe",
+      "url": "https://github.com/nearbycoder/dollyscope/releases/latest/download/Dollyscope-windows-x64-setup.exe",
+      "sha256": "",
+      "size": 0
     },
     "windows_zip": {
-      "name": "Dollyscope-1.0.0-beta.1-windows-x64-portable.zip",
-      "url": "https://github.com/nearbycoder/dollyscope-site/releases/download/v1.0.0-beta.1/Dollyscope-1.0.0-beta.1-windows-x64-portable.zip",
-      "sha256": "30c93f7f02b13c7780c51bcf5bf191e74cd9b05afa164db3ca0a5254d024378e",
-      "size": 18766199
+      "name": "Dollyscope-windows-x64-portable.zip",
+      "url": "https://github.com/nearbycoder/dollyscope/releases/latest/download/Dollyscope-windows-x64-portable.zip",
+      "sha256": "",
+      "size": 0
     },
     "linux_appimage": {
-      "name": "Dollyscope-1.0.0-beta.1-x86_64.AppImage",
-      "url": "https://github.com/nearbycoder/dollyscope-site/releases/download/v1.0.0-beta.1/Dollyscope-1.0.0-beta.1-x86_64.AppImage",
-      "sha256": "bd78b9ee34267259957453a457ab86d8bbe7e9bcf8dbe63a84fe44d5379ff07d",
-      "size": 24394232
+      "name": "Dollyscope-linux-x86_64.AppImage",
+      "url": "https://github.com/nearbycoder/dollyscope/releases/latest/download/Dollyscope-linux-x86_64.AppImage",
+      "sha256": "",
+      "size": 0
     },
     "linux_deb": {
-      "name": "dollyscope_1.0.0-beta.1_amd64.deb",
-      "url": "https://github.com/nearbycoder/dollyscope-site/releases/download/v1.0.0-beta.1/dollyscope_1.0.0-beta.1_amd64.deb",
-      "sha256": "df2bfe90edc2e2bf412b5321f4bfa424ba41499c617c926afc057560fa06177e",
-      "size": 17783536
+      "name": "dollyscope-linux-amd64.deb",
+      "url": "https://github.com/nearbycoder/dollyscope/releases/latest/download/dollyscope-linux-amd64.deb",
+      "sha256": "",
+      "size": 0
     }
   }
 }

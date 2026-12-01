@@ -2,40 +2,43 @@
 import Base from '../layouts/Base.astro';
 import Hero from '../components/home/Hero.astro';
 import BeforeAfter from '../components/home/BeforeAfter.astro';
+import AppShowcase from '../components/home/AppShowcase.astro';
 import SceneTake from '../components/home/SceneTake.astro';
 import ScenePushIn from '../components/home/ScenePushIn.astro';
 import SceneGlide from '../components/home/SceneGlide.astro';
 import SceneKeys from '../components/home/SceneKeys.astro';
 import ContactSheet from '../components/home/ContactSheet.astro';
 import ClosedSet from '../components/home/ClosedSet.astro';
-import BoxOffice from '../components/home/BoxOffice.astro';
-import Pricing from '../components/home/Pricing.astro';
+import OpenSource from '../components/home/OpenSource.astro';
 import Faq from '../components/home/Faq.astro';
 import Wrap from '../components/home/Wrap.astro';
-import { absoluteUrl, url, PRICE } from '../lib/site';
+import { absoluteUrl, url, REPO_URL } from '../lib/site';
 
 const jsonLd = {
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',
   name: 'Dollyscope',
   applicationCategory: 'MultimediaApplication',
-  operatingSystem: 'Windows 10, Windows 11, macOS 13 or later, Linux',
+  operatingSystem: 'macOS 13 or later, Windows 10, Windows 11, Linux',
+  license: 'https://opensource.org/license/mit',
+  isAccessibleForFree: true,
   description:
-    'A desktop screen recorder that makes recordings look professionally edited automatically: auto-zoom, cursor smoothing, backgrounds and captions. One-time purchase.',
+    'A free, open-source native screen recorder for macOS, Windows and Linux that makes recordings look professionally edited automatically: auto-zoom, cursor smoothing, backdrops and local captions.',
   url: absoluteUrl(''),
+  downloadUrl: absoluteUrl('download/'),
+  codeRepository: REPO_URL,
   image: absoluteUrl('og/home.png'),
   offers: {
     '@type': 'Offer',
-    price: String(PRICE.launchPricing ? PRICE.launch : PRICE.regular),
-    priceCurrency: PRICE.currency,
-    url: absoluteUrl('buy/'),
+    price: '0',
+    priceCurrency: 'USD',
   },
 };
 ---
 
 <Base
-  title="Dollyscope: screen recordings that edit themselves. Windows, Mac and Linux. Pay once."
-  description="Hit record. We’ll direct. Dollyscope is a native screen recorder for Windows, macOS and Linux that adds smooth auto-zoom, a gliding cursor, backgrounds and captions automatically. No account, no subscription: $59 at launch."
+  title="Dollyscope: free, open-source screen recorder for macOS, Windows and Linux"
+  description="Hit record. We’ll direct. Free, open-source native screen recorder for macOS, Windows and Linux with automatic click-following zoom, cursor glide, backdrops and on-device captions. No account, no watermark."
   path=""
   og="og/home.png"
 >
@@ -43,17 +46,18 @@ const jsonLd = {
   <script slot="head" type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
   <Hero />
   <BeforeAfter />
+  <AppShowcase />
   <SceneTake />
   <ScenePushIn />
   <SceneGlide />
   <SceneKeys />
   <ContactSheet />
   <ClosedSet />
-  <BoxOffice />
-  <Pricing />
+  <OpenSource />
   <Faq />
   <Wrap />
   <script>
     import '../scripts/media';
+    import '../scripts/download';
   </script>
 </Base>

@@ -2,19 +2,35 @@
 import Base from '../../layouts/Base.astro';
 import Slate from '../../components/Slate.astro';
 import release from '../../data/release.json';
-import { url, RELEASES_URL, REQUIREMENTS, TRIAL_DAYS, formatBytes, formatDate } from '../../lib/site';
+import { url, REPO_URL, RELEASES_URL, REQUIREMENTS, STABLE_FILES, latestUrl, formatBytes, formatDate } from '../../lib/site';
 
 type Asset = { name: string; url: string; size: number; sha256?: string };
-const assets = release.assets as Record<string, Asset>;
-const prerelease = /-(alpha|beta|rc)/i.test(release.version);
+const assets = (release.assets ?? {}) as Record<string, Asset | undefined>;
+
+const fileInfo = (key: keyof typeof STABLE_FILES) => {
+  const stableName = STABLE_FILES[key];
+  const a = assets[key];
+  return {
+    name: stableName,
+    url: latestUrl(stableName),
+    size: a?.size ?? 0,
+    sha256: a?.sha256 ?? '',
+  };
+};
+
+const mac = fileInfo('macos');
+const winExe = fileInfo('windows');
+const winZip = fileInfo('windows_zip');
+const linuxAppImage = fileInfo('linux_appimage');
+const linuxDeb = fileInfo('linux_deb');
 
 const platforms = [
   {
     id: 'macos',
     name: 'macOS',
-    detail: 'Universal: Apple silicon and Intel',
+    detail: 'Universal · Apple Silicon & Intel',
     req: REQUIREMENTS.macos,
-    files: [{ asset: assets.macos, label: 'Download .dmg', kind: 'Disk image' }],
+    files: [{ asset: mac, label: 'Download .dmg', kind: 'Universal disk image' }],
   },
   {
     id: 'windows',
@@ -22,65 +38,61 @@ const platforms = [
     detail: '64-bit (x64)',
     req: REQUIREMENTS.windows,
     files: [
-      { asset: assets.windows, label: 'Download installer', kind: 'Installer (.exe)' },
-      { asset: assets.windows_zip, label: 'Portable .zip', kind: 'No install needed' },
+      { asset: winExe, label: 'Download installer', kind: 'NSIS installer (.exe)' },
+      { asset: winZip, label: 'Portable .zip', kind: 'No install needed' },
     ],
   },
   {
     id: 'linux',
     name: 'Linux',
-    detail: 'x86_64 · X11 or Wayland',
+    detail: 'x86_64 · Wayland & X11',
     req: REQUIREMENTS.linux,
     files: [
-      { asset: assets.linux_appimage, label: 'Download AppImage', kind: 'Any distribution' },
-      { asset: assets.linux_deb, label: 'Download .deb', kind: 'Debian, Ubuntu and derivatives' },
+      { asset: linuxAppImage, label: 'Download AppImage', kind: 'Any distribution' },
+      { asset: linuxDeb, label: 'Download .deb', kind: 'Debian, Ubuntu & derivatives' },
     ],
   },
 ];
 ---
 
 <Base
-  title="Download Dollyscope for Windows, macOS and Linux"
-  description={`Download Dollyscope ${release.version} for macOS, Windows or Linux. Free ${TRIAL_DAYS}-day trial with every feature, no account. How to open the pre-release installers, system requirements and checksums.`}
+  title="Download Dollyscope for macOS, Windows and Linux"
+  description={`Download Dollyscope ${release.version} for macOS, Windows or Linux. Free, open source (MIT), no account and no watermark. Includes checksums and unsigned first-launch steps.`}
   path="download/"
   og="og/download.png"
-  ogAlt={`Download Dollyscope ${release.version}: free for ${TRIAL_DAYS} days on Windows, macOS and Linux.`}
+  ogAlt={`Download Dollyscope ${release.version}: free and open source for macOS, Windows and Linux.`}
   current="download"
 >
   <section class="page-head dl-head" aria-labelledby="dl-title">
     <div class="leak leak--amber dl-head__leak" aria-hidden="true"></div>
     <div class="wrap">
-      <Slate sc="15" title="Download" note={`v${release.version}`} />
+      <Slate sc="15" title="Download" note={`v${release.version} · MIT License`} />
       <h1 id="dl-title" class="display display--lg">Roll camera<span class="amber">.</span></h1>
       <p class="lede">
-        Download Dollyscope for macOS, Windows or Linux. Free for {TRIAL_DAYS} days with every feature, no account, no
-        card. After the trial, recording and editing keep working; exports carry a small watermark until you activate a
-        license.
+        Free, open source and local-first on macOS, Windows and Linux. No account, no subscription and no watermark —
+        just download and start recording.
       </p>
       <div class="dl-hero" data-dl-hero>
         <a class="btn btn--primary btn--lg" href="#platforms" data-primary>
           <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 2.5v9m0 0L5.2 7.7M9 11.5l3.8-3.8M3 15.5h12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"></path></svg>
           <span data-primary-label>Choose your platform</span>
         </a>
+        <a class="btn btn--lg" href={REPO_URL} rel="noopener">View source on GitHub</a>
         <p class="fine dl-hero__meta">
-          <span data-primary-meta>Version {release.version} · {formatDate(release.date)}</span>{prerelease && ' · Pre-release'}
+          <span data-primary-meta>Version {release.version} · {formatDate(release.date)} · MIT License</span>
         </p>
       </div>
     </div>
   </section>
 
   <div class="wrap dl">
-    {
-      prerelease && (
-        <div class="banner banner--tally dl__warn">
-          <strong>Pre-release</strong>
-          <span>
-            These early builds aren’t code-signed yet, so macOS and Windows will warn you the first time you open
-            Dollyscope. <a href="#first-launch">Here’s exactly how to open them.</a>
-          </span>
-        </div>
-      )
-    }
+    <div class="banner dl__note">
+      <strong>Unsigned builds</strong>
+      <span>
+        Release installers are built on GitHub Actions from public source and aren’t code-signed yet, so macOS and
+        Windows ask you to confirm once on first launch. <a href="#first-launch">See the 10-second steps below.</a>
+      </span>
+    </div>
 
     <section id="platforms" class="dl__platforms" aria-labelledby="platforms-title">
       <h2 id="platforms-title" class="visually-hidden">Downloads by platform</h2>
@@ -129,38 +141,35 @@ const platforms = [
     </p>
 
     <section id="first-launch" class="dl__first" aria-labelledby="first-title">
-      <Slate sc="15A" title="First launch" note="Unsigned pre-release" />
-      <h2 id="first-title" class="display display--md">Opening a pre-release build</h2>
+      <Slate sc="15A" title="First launch" note="Unsigned builds" />
+      <h2 id="first-title" class="display display--md">Opening an unsigned build</h2>
       <p class="lede">
-        Code signing comes before the stable release. Until then your operating system can’t verify who built the
-        installer, so it asks you to confirm once. After that, Dollyscope opens like any other app.
+        Because this open-source build isn’t notarized with a paid certificate yet, macOS Gatekeeper and Windows
+        SmartScreen ask you to confirm once. After that, Dollyscope opens like any other app.
       </p>
       <div class="steps">
         <article class="steps__os" id="first-launch-macos" aria-labelledby="fl-mac">
           <h3 id="fl-mac" class="steps__title">macOS <span class="label">Gatekeeper</span></h3>
           <ol>
-            <li>Open the <code>.dmg</code> and drag <strong>Dollyscope</strong> into <strong>Applications</strong>.</li>
+            <li>Open <code>{mac.name}</code> and drag <strong>Dollyscope.app</strong> into <strong>Applications</strong>.</li>
+            <li>Double-click Dollyscope once and click <strong>Done</strong> on the Gatekeeper alert.</li>
             <li>
-              In Applications, <strong>right-click</strong> (or Control-click) Dollyscope and choose <strong>Open</strong>, then
-              click <strong>Open</strong> in the dialog.
-            </li>
-            <li>
-              No Open button (macOS 15 and later)? Double-click Dollyscope once and close the warning. Then open
-              <strong>System Settings → Privacy &amp; Security</strong>, scroll to <em>Security</em> and click
-              <strong>Open Anyway</strong>. Confirm with your password or Touch ID.
+              Open <strong>System Settings → Privacy &amp; Security</strong>, scroll to <em>Security</em> and click
+              <strong>Open Anyway</strong>, then confirm with Touch ID or your password.
             </li>
           </ol>
         </article>
         <article class="steps__os" id="first-launch-windows" aria-labelledby="fl-win">
           <h3 id="fl-win" class="steps__title">Windows <span class="label">SmartScreen</span></h3>
           <ol>
-            <li>Run the installer, or unzip the portable build and run <code>Dollyscope.exe</code>.</li>
+            <li>Run <code>{winExe.name}</code> (or unzip <code>{winZip.name}</code> and run <code>dollyscope.exe</code>).</li>
             <li>
-              If you see <em>“Windows protected your PC”</em>, click <strong>More info</strong>, then <strong>Run anyway</strong>.
+              On the <em>“Windows protected your PC”</em> dialog, click <strong>More info</strong>, then click
+              <strong>Run anyway</strong>.
             </li>
             <li>
-              If your browser says the file isn’t commonly downloaded, choose <strong>Keep</strong> (in Edge: the
-              <strong>…</strong> menu → Keep → Show more → Keep anyway).
+              If your browser warns that the download isn’t commonly downloaded, choose <strong>Keep</strong> (in Edge:
+              <strong>… → Keep → Show more → Keep anyway</strong>).
             </li>
           </ol>
         </article>
@@ -168,22 +177,49 @@ const platforms = [
           <h3 id="fl-linux" class="steps__title">Linux <span class="label">AppImage · .deb</span></h3>
           <ol>
             <li>
-              <strong>AppImage:</strong> make it executable, then run it:
-              <pre><code>chmod +x {assets.linux_appimage.name}
-./{assets.linux_appimage.name}</code></pre>
-              Or right-click it → Properties → Permissions → <em>Allow executing file as program</em>. Some distributions
-              need FUSE 2 for AppImages (Ubuntu 24.04: <code>sudo apt install libfuse2t64</code>).
+              <strong>AppImage:</strong> mark executable and run:
+              <pre><code>chmod +x {linuxAppImage.name}
+./{linuxAppImage.name}</code></pre>
+              On Ubuntu 24.04 without FUSE 2: install <code>libfuse2t64</code> or run with
+              <code>APPIMAGE_EXTRACT_AND_RUN=1</code>.
             </li>
             <li>
-              <strong>.deb:</strong> install it with apt:
-              <pre><code>sudo apt install ./{assets.linux_deb.name}</code></pre>
+              <strong>.deb (Debian/Ubuntu):</strong>
+              <pre><code>sudo apt install ./{linuxDeb.name}</code></pre>
             </li>
             <li>
-              On Wayland, your desktop asks you to pick a screen or window the first time you record. That’s how Wayland
-              keeps screen capture private.
+              On Wayland, your desktop portal asks you to pick a screen or window when recording starts. On GNOME, install
+              the AppIndicator extension if you want the top-bar tray icon.
             </li>
           </ol>
         </article>
+      </div>
+    </section>
+
+    <section class="dl__preview" aria-labelledby="dl-preview-title">
+      <div class="dl__preview-head">
+        <h2 id="dl-preview-title" class="dl__h2">Ready in seconds</h2>
+        <p class="muted">Pick a display, window or custom area, toggle audio or webcam, and hit Record (⇧⌘2 / Ctrl+Shift+2).</p>
+      </div>
+      <div class="dl__preview-frame">
+        <img
+          class="shot-img shot-img--dark"
+          src={url('images/home-dark.png')}
+          alt="Dollyscope Home screen with New recording controls on the left and saved recordings library on the right."
+          width="1600"
+          height="1042"
+          loading="lazy"
+          decoding="async"
+        />
+        <img
+          class="shot-img shot-img--light"
+          src={url('images/home-light.png')}
+          alt="Dollyscope Home screen in light theme with New recording controls on the left and saved recordings library on the right."
+          width="1600"
+          height="1042"
+          loading="lazy"
+          decoding="async"
+        />
       </div>
     </section>
 
@@ -195,18 +231,18 @@ const platforms = [
           <div><dt>Windows</dt><dd>{REQUIREMENTS.windows}</dd></div>
           <div><dt>Linux</dt><dd>{REQUIREMENTS.linux}</dd></div>
         </dl>
-        <p class="fine">On-device captions use your GPU where possible.</p>
+        <p class="fine">Hardware GPU (Metal / D3D12 / Vulkan) recommended; falls back automatically to software rendering when needed.</p>
       </div>
       <div class="dl__card" id="checksums">
         <h2 class="dl__h2">Verify a download</h2>
         <p class="muted">
-          Optional. Each file on the <a href={RELEASES_URL} rel="noopener">GitHub release page</a> lists its SHA-256
-          checksum. Compute yours and compare:
+          Every release publishes <a href={latestUrl('SHA256SUMS.txt')} rel="noopener"><code>SHA256SUMS.txt</code></a>
+          and an Ed25519-signed manifest on <a href={RELEASES_URL} rel="noopener">GitHub Releases</a>.
         </p>
         <dl class="reqs reqs--code">
-          <div><dt>macOS</dt><dd><code>shasum -a 256 ~/Downloads/{assets.macos.name}</code></dd></div>
-          <div><dt>Windows</dt><dd><code>Get-FileHash .\{assets.windows.name} -Algorithm SHA256</code></dd></div>
-          <div><dt>Linux</dt><dd><code>sha256sum {assets.linux_appimage.name}</code></dd></div>
+          <div><dt>macOS</dt><dd><code>shasum -a 256 ~/Downloads/{mac.name}</code></dd></div>
+          <div><dt>Windows</dt><dd><code>Get-FileHash .\{winExe.name} -Algorithm SHA256</code></dd></div>
+          <div><dt>Linux</dt><dd><code>sha256sum {linuxAppImage.name}</code></dd></div>
         </dl>
       </div>
     </section>
@@ -217,7 +253,7 @@ const platforms = [
       <p class="dl__links">
         <a href={url('changelog/')}>Full changelog</a>
         <a href={RELEASES_URL} rel="noopener">All releases on GitHub</a>
-        <a href={url('buy/')}>Buy a license</a>
+        <a href={REPO_URL} rel="noopener">View source on GitHub</a>
       </p>
     </section>
   </div>
@@ -228,6 +264,10 @@ const platforms = [
 </Base>
 
 <style>
+  .dl-head {
+    position: relative;
+    overflow: clip;
+  }
   .dl-head__leak {
     width: min(900px, 120vw);
     aspect-ratio: 1;
@@ -239,18 +279,25 @@ const platforms = [
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 12px 22px;
+    gap: 12px 16px;
     margin-top: 32px;
   }
   .dl-hero .btn {
-    min-width: 280px;
+    min-width: 240px;
+  }
+  .dl-hero__meta {
+    flex-basis: 100%;
+    color: var(--ink-3);
   }
   .dl {
     padding-bottom: clamp(72px, 10vw, 140px);
     display: grid;
     gap: clamp(40px, 6vw, 80px);
   }
-  .dl__warn {
+  .dl > * {
+    min-width: 0;
+  }
+  .dl__note {
     margin-bottom: calc(clamp(40px, 6vw, 80px) * -0.5);
   }
   .dl__platforms {
@@ -308,103 +355,126 @@ const platforms = [
   }
   .plat__files li {
     display: grid;
-    gap: 6px;
+    gap: 4px;
   }
   .plat__btn {
     width: 100%;
+    justify-content: center;
   }
-  .plat__file {
-    font-size: 0.75rem;
-    color: var(--ink-3);
-    overflow-wrap: anywhere;
+  .plat__meta {
+    color: var(--ink-2);
   }
+  .plat__file,
   .plat__sha {
-    font-size: 0.6875rem;
+    font-size: 0.72rem;
     color: var(--ink-3);
     overflow-wrap: anywhere;
   }
   .plat__req {
     margin-top: auto;
-    padding-top: 14px;
+    padding-top: 12px;
     border-top: 1px solid var(--line);
-  }
-  .plat__req strong {
     color: var(--ink-2);
   }
   .plat__help {
-    font-size: 0.9375rem;
+    color: var(--amber-ink);
+    font-size: 0.875rem;
+    font-weight: 550;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  .dl__mobile {
     color: var(--ink-2);
+    margin-top: -24px;
   }
   .dl__first {
-    display: grid;
-    gap: 22px;
     scroll-margin-top: 90px;
+    display: grid;
+    gap: 20px;
   }
   .steps {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 16px;
-    margin-top: 10px;
+    min-width: 0;
   }
   .steps__os {
-    padding: clamp(20px, 2.6vw, 28px);
+    min-width: 0;
+    overflow: hidden;
+    padding: 22px;
     border-radius: var(--radius-lg);
     border: 1px solid var(--line);
     background: var(--stage-2);
-    scroll-margin-top: 100px;
+    display: grid;
+    gap: 14px;
+    align-content: start;
+    scroll-margin-top: 90px;
+  }
+  .steps__os ol,
+  .steps__os li {
+    min-width: 0;
+  }
+  .steps__os code {
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
   .steps__title {
     display: flex;
-    align-items: baseline;
     justify-content: space-between;
-    gap: 10px;
-    font-family: var(--font-display);
-    font-weight: 780;
-    font-size: 1.9rem;
-    line-height: 1;
-    text-transform: uppercase;
-    margin-bottom: 14px;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 1.2rem;
+    font-weight: 660;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--line);
   }
   .steps__title .label {
     color: var(--ink-3);
-    font-size: 0.6875rem;
   }
   .steps__os ol {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-    padding-left: 1.2em;
+    gap: 10px;
+    padding-left: 18px;
     color: var(--ink-2);
+    font-size: 0.93rem;
+    line-height: 1.55;
   }
-  .steps__os li::marker {
-    color: var(--amber-ink);
-    font-weight: 650;
-  }
-  .steps__os strong {
-    color: var(--ink);
-  }
-  code {
-    font-family: var(--font-mono);
-    font-size: 0.875em;
-    padding: 1px 5px;
-    border-radius: 5px;
-    background: var(--stage-4);
-    overflow-wrap: anywhere;
-  }
-  pre {
-    margin: 8px 0;
-    padding: 12px 14px;
-    border-radius: 10px;
-    background: var(--stage);
+  .steps__os pre {
+    margin-top: 8px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--stage-3);
     border: 1px solid var(--line);
     overflow-x: auto;
-    font-size: 0.875rem;
+    max-width: 100%;
+    font-size: 0.78rem;
   }
-  pre code {
-    padding: 0;
-    background: none;
+  .steps__os pre code {
+    word-break: normal;
     overflow-wrap: normal;
-    white-space: pre;
+  }
+  .dl__preview {
+    display: grid;
+    gap: 18px;
+  }
+  .dl__preview-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px 24px;
+  }
+  .dl__preview-frame {
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    border: 1px solid var(--line-strong);
+    background: var(--stage-2);
+    aspect-ratio: 1320 / 860;
+  }
+  .dl__preview-frame img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
   .dl__grid2 {
     display: grid;
@@ -412,75 +482,78 @@ const platforms = [
     gap: 16px;
   }
   .dl__card {
-    display: grid;
-    gap: 14px;
-    align-content: start;
-    padding: clamp(20px, 2.6vw, 30px);
+    padding: 24px;
     border-radius: var(--radius-lg);
     border: 1px solid var(--line);
     background: var(--stage-2);
+    display: grid;
+    gap: 14px;
+    align-content: start;
+    scroll-margin-top: 90px;
   }
   .dl__h2 {
-    font-family: var(--font-display);
-    font-weight: 780;
-    font-size: clamp(1.8rem, 2.6vw, 2.3rem);
-    line-height: 1;
-    text-transform: uppercase;
+    font-size: 1.35rem;
+    font-weight: 660;
+    letter-spacing: -0.02em;
   }
   .reqs {
     display: grid;
     gap: 10px;
   }
-  .reqs div {
+  .reqs > div {
     display: grid;
-    grid-template-columns: 90px 1fr;
-    gap: 12px;
+    grid-template-columns: 88px minmax(0, 1fr);
+    gap: 8px 14px;
     align-items: baseline;
+    font-size: 0.92rem;
   }
   .reqs dt {
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--ink-3);
+    font-weight: 600;
+    color: var(--ink);
   }
-  .reqs--code dd {
-    min-width: 0;
+  .reqs dd {
+    color: var(--ink-2);
+    overflow-wrap: anywhere;
   }
   .reqs--code code {
-    display: block;
-    padding: 8px 10px;
-    white-space: pre;
-    overflow-x: auto;
-    overflow-wrap: normal;
+    font-size: 0.8rem;
+    word-break: break-all;
   }
   .dl__notes {
+    padding-top: 24px;
+    border-top: 1px solid var(--line);
     display: grid;
-    gap: 12px;
-    max-width: 52em;
+    gap: 10px;
   }
   .dl__links {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px 22px;
+    gap: 18px;
+    margin-top: 4px;
   }
-  @media (max-width: 980px) {
+  .dl__links a {
+    color: var(--amber-ink);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  @media (max-width: 960px) {
     .dl__platforms,
     .steps {
       grid-template-columns: 1fr;
     }
+  }
+  @media (max-width: 720px) {
     .dl__grid2 {
+      grid-template-columns: 1fr;
+    }
+    .reqs > div {
       grid-template-columns: 1fr;
     }
   }
   @media (max-width: 520px) {
     .dl-hero .btn {
-      width: 100%;
+      flex: 1 1 100%;
       min-width: 0;
-    }
-    .reqs div {
-      grid-template-columns: 1fr;
-      gap: 2px;
     }
   }
 </style>

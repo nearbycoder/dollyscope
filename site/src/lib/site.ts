@@ -1,5 +1,4 @@
-// Shared constants and helpers. Everything user-facing that's a fact lives here so the pages
-// can't drift apart.
+// Shared constants and helpers for the Dollyscope website.
 
 const BASE = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`;
 
@@ -14,36 +13,34 @@ export function absoluteUrl(path = ''): string {
 }
 
 export const PRODUCT = 'Dollyscope';
-export const TAGLINE = 'Windows, Mac and Linux. Pay once.';
+export const TAGLINE = 'Free. Open source. No account.';
 
-export const PRICE = {
-  launch: 59,
-  regular: 89,
-  currency: 'USD',
-  /** Launch pricing is on: show $59 with $89 struck through. */
-  launchPricing: true,
+export const REPO = 'nearbycoder/dollyscope';
+export const REPO_URL = `https://github.com/${REPO}`;
+export const RELEASES_URL = `${REPO_URL}/releases`;
+export const LATEST_DOWNLOAD = `${RELEASES_URL}/latest/download`;
+export const ISSUES_URL = `${REPO_URL}/issues`;
+export const DOCS_URL = `${REPO_URL}/blob/main/docs/USER-GUIDE.md`;
+export const BUILDING_URL = `${REPO_URL}/blob/main/docs/BUILDING.md`;
+export const TROUBLESHOOTING_URL = `${REPO_URL}/blob/main/docs/TROUBLESHOOTING.md`;
+
+export const STABLE_FILES = {
+  macos: 'Dollyscope-macos-universal.dmg',
+  windows: 'Dollyscope-windows-x64-setup.exe',
+  windows_zip: 'Dollyscope-windows-x64-portable.zip',
+  linux_appimage: 'Dollyscope-linux-x86_64.AppImage',
+  linux_deb: 'dollyscope-linux-amd64.deb',
 } as const;
 
-export const TRIAL_DAYS = 14;
-export const REFUND_DAYS = 14;
-export const MAX_DEVICES = 3;
-
-export const SELLER = '[Seller legal name]';
-export const SUPPORT_EMAIL = '[support email]';
-
-export const RELEASES_REPO = 'nearbycoder/dollyscope-site';
-export const RELEASES_URL = `https://github.com/${RELEASES_REPO}/releases`;
+export function latestUrl(file: string): string {
+  return `${LATEST_DOWNLOAD}/${file}`;
+}
 
 export const REQUIREMENTS = {
-  macos: 'macOS 13 Ventura or later, Apple silicon or Intel',
-  windows: 'Windows 10 (version 1903 or later) or Windows 11, x64',
-  linux: 'Linux x86_64 with X11, or Wayland with PipeWire',
+  macos: 'macOS 13 Ventura or later · Apple Silicon or Intel (universal)',
+  windows: 'Windows 10 (version 2004+) or Windows 11 · 64-bit (x64)',
+  linux: 'Linux x86_64 · Wayland (PipeWire + xdg-desktop-portal) or X11',
 } as const;
-
-/** Checkout API base. Dev defaults to the local service; production builds without
- *  PUBLIC_API_BASE have no checkout (the buy page says "Checkout opens at launch"). */
-const rawApi = import.meta.env.PUBLIC_API_BASE as string | undefined;
-export const API_BASE = (rawApi ?? (import.meta.env.DEV ? 'http://localhost:4110' : '')).trim().replace(/\/+$/, '');
 
 export function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '';

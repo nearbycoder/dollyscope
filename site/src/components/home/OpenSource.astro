@@ -1,0 +1,153 @@
+---
+import Slate from '../Slate.astro';
+import { url, REPO_URL, BUILDING_URL, DOCS_URL } from '../../lib/site';
+
+const pillars = [
+  {
+    no: '01',
+    title: 'MIT Licensed',
+    body: 'Read every line of the capture engine, compositor and updater. Fork it, audit it, package it or contribute upstream.',
+  },
+  {
+    no: '02',
+    title: 'Native Rust + wgpu',
+    body: 'No Electron, no bundled Chromium, no gigabyte download. Starts in a fraction of a second and renders on Metal, Direct3D 12 and Vulkan.',
+  },
+  {
+    no: '03',
+    title: 'Zero accounts or limits',
+    body: 'No login screen, no watermark, no recording cap, no cloud upload and no subscription tier hiding 4K or 60 fps.',
+  },
+  {
+    no: '04',
+    title: 'Verified releases',
+    body: 'Built on GitHub Actions from public source. Every release includes SHA-256 checksums and an Ed25519-signed update manifest.',
+  },
+];
+---
+
+<section class="section foss" id="open-source" aria-labelledby="foss-title">
+  <div class="leak leak--amber foss__leak" aria-hidden="true"></div>
+  <div class="wrap">
+    <Slate sc="12" title="Open source" note="MIT License · Free forever" />
+    <div class="foss__grid">
+      <div class="foss__lead cq">
+        <h2 id="foss-title" class="display display--fit lines" style="--fit:15.5;--fit-max:6.75rem">
+          <span class="line"><span>Free forever.</span></span>
+          <span class="line" style="--i:1"><span class="amber">Own the camera.</span></span>
+        </h2>
+        <p class="lede reveal" style="margin-top:22px">
+          Studio-grade demo recordings shouldn’t be locked behind monthly subscriptions or OS silos. Dollyscope is
+          completely free and open source on macOS, Windows and Linux.
+        </p>
+        <div class="foss__actions reveal" style="--i:1">
+          <a class="btn btn--primary btn--lg" href={url('download/')}>Download Dollyscope</a>
+          <a class="btn btn--lg" href={REPO_URL} rel="noopener">View source on GitHub</a>
+        </div>
+        <p class="fine foss__links reveal" style="--i:2">
+          <a href={BUILDING_URL} rel="noopener">Build from source guide</a>
+          <span aria-hidden="true">·</span>
+          <a href={DOCS_URL} rel="noopener">Read the user manual</a>
+          <span aria-hidden="true">·</span>
+          <a href={`${REPO_URL}/blob/main/LICENSE`} rel="noopener">MIT License</a>
+        </p>
+      </div>
+
+      <ol class="foss__pillars" role="list">
+        {
+          pillars.map((p, i) => (
+            <li class="foss__card reveal" style={`--i:${i}`}>
+              <span class="label foss__no" aria-hidden="true">{p.no}</span>
+              <h3>{p.title}</h3>
+              <p>{p.body}</p>
+            </li>
+          ))
+        }
+      </ol>
+    </div>
+  </div>
+</section>
+
+<style>
+  .foss {
+    position: relative;
+    overflow: clip;
+    isolation: isolate;
+    border-top: 1px solid var(--line);
+  }
+  .foss__leak {
+    width: min(920px, 110vw);
+    aspect-ratio: 1;
+    right: -25%;
+    bottom: -35%;
+    z-index: -1;
+  }
+  .foss__grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    gap: clamp(32px, 5vw, 80px);
+    align-items: start;
+    margin-top: clamp(26px, 3.5vw, 44px);
+  }
+  .foss__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 28px;
+  }
+  .foss__links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 18px;
+    color: var(--ink-3);
+  }
+  .foss__links a {
+    color: var(--ink-2);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  .foss__links a:hover {
+    color: var(--amber-ink);
+  }
+  .foss__pillars {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .foss__card {
+    padding: 22px;
+    border-radius: 16px;
+    border: 1px solid var(--line-strong);
+    background: var(--stage-2);
+    display: grid;
+    gap: 10px;
+    align-content: start;
+  }
+  .foss__no {
+    color: var(--amber-ink);
+  }
+  .foss__card h3 {
+    font-size: 1.15rem;
+    font-weight: 660;
+    letter-spacing: -0.015em;
+  }
+  .foss__card p {
+    color: var(--ink-2);
+    font-size: 0.94rem;
+    line-height: 1.55;
+  }
+  @media (max-width: 900px) {
+    .foss__grid {
+      grid-template-columns: 1fr;
+    }
+  }
+  @media (max-width: 560px) {
+    .foss__pillars {
+      grid-template-columns: 1fr;
+    }
+    .foss__actions .btn {
+      flex: 1 1 100%;
+    }
+  }
+</style>

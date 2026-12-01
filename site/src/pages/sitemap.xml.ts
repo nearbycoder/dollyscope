@@ -2,16 +2,11 @@ import type { APIRoute } from 'astro';
 import { absoluteUrl } from '../lib/site';
 import release from '../data/release.json';
 
-// Indexable pages only (the success page and 404 are noindex).
 const pages = [
   { path: '', priority: '1.0' },
   { path: 'download/', priority: '0.9' },
-  { path: 'buy/', priority: '0.9' },
   { path: 'changelog/', priority: '0.6' },
-  { path: 'recover/', priority: '0.3' },
-  { path: 'privacy/', priority: '0.3' },
-  { path: 'terms/', priority: '0.3' },
-  { path: 'refund/', priority: '0.3' },
+  { path: 'privacy/', priority: '0.4' },
 ];
 
 export const GET: APIRoute = () => {

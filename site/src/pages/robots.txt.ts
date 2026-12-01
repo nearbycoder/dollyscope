@@ -1,11 +1,10 @@
 import type { APIRoute } from 'astro';
-import { absoluteUrl, url } from '../lib/site';
+import { absoluteUrl } from '../lib/site';
 
 export const GET: APIRoute = () =>
   new Response(
     `User-agent: *
 Allow: /
-Disallow: ${url('buy/success/')}
 
 Sitemap: ${absoluteUrl('sitemap.xml')}
 `,

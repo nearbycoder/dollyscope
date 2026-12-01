@@ -1,45 +1,51 @@
 # Changelog
 
-All notable changes to Dollyscope. Versions follow semantic versioning; every 1.x release is included with a license. The website’s changelog page is generated from `site/src/data/changelog.json`, which mirrors this file.
+All notable changes to Dollyscope. Versions follow semantic versioning. The website's changelog page is generated from `site/src/data/changelog.json`, which mirrors this file.
 
-## 1.0.0-beta.1 — 2026-12-01
+## [1.0.0] — 2026-12-01
 
-**First public beta.** The first pre-release of Dollyscope for Windows, macOS and Linux. Installers are not code-signed yet; see the download page for how to open them.
+**First stable open-source release (MIT).** Dollyscope is now completely free and open source for macOS, Windows, and Linux — no account, no subscription, and no feature gates.
+
+### Open source & releases
+
+- Published the full source code under the MIT License at `https://github.com/nearbycoder/dollyscope`.
+- Replaced the beta licensing code with `crates/updates`, keeping offline Ed25519-signed release manifests and SHA-256 verification.
+- Automatically cleans up leftover `1.0.0-beta.1` config files on upgrade so existing beta installs open straight into the full app.
+- Added automated cross-platform CI and tag-based GitHub Releases with stable download URLs for macOS (universal DMG), Windows (NSIS installer and portable ZIP), and Linux (AppImage and Debian package).
+
+### UI & visual polish
+
+- Integrated native window titlebar (`Titlebar::new(52.0)`) with automatic macOS traffic-light clearance, Windows caption insets, and draggable header bars across Home, Editor, Settings, and Onboarding.
+- Fixed light-mode switch and slider knob contrast and refined dark/light obsidian and studio-stone control palettes.
+- Fixed compact-window (`980×660`) recording sidebar scrolling so the Record button stays pinned and accessible.
+- Fixed library card height and middle-truncated folder paths so **Show in Folder** never clips.
+- Added two additional cinema backdrop presets (`Cobalt` and `Noir`) for a balanced 3×4 backdrop grid.
+- Fixed rightmost timeline ruler clipping and positioned the playhead cap cleanly beneath time labels.
+- Added visible amber focus rings across custom buttons, cards, timeline blocks, and swatches, plus scrollbars on inspector and settings panels.
+- Fixed live GPU preview and capture source loading when running with a custom `DOLLYSCOPE_HOME` directory.
+
+## [1.0.0-beta.1] — 2026-12-01
+
+**Initial public beta.** First pre-release of Dollyscope for macOS, Windows, and Linux.
 
 ### Recording
 
-- Record the full screen, a single window or a region, at 30 or 60 fps and up to 4K.
-- Microphone and system audio.
+- Record the full screen, a single window, or a region at 30 or 60 fps and up to 4K.
+- Microphone and system audio capture.
 - Webcam overlay, circle or rounded, draggable anywhere in the frame.
-- Cursor, clicks and keystrokes are recorded as separate tracks, so every effect stays editable after you stop recording.
+- Cursor, clicks, and keystrokes recorded as separate tracks so every effect stays editable afterwards.
 
 ### Automatic effects
 
-- Auto-zoom toward clicks and typing with spring easing: a calm push-in that follows the action and eases back out.
-- Cursor smoothing, cursor size, hide the cursor when idle, and click ripples.
-- Optional keystroke overlay. Shortcuts only by default; plain typing is never shown unless you turn it on.
-- On Wayland desktops that hide clicks from apps, auto-zoom follows the pointer and what changes on screen.
+- Auto-zoom toward clicks and typing with critically damped spring easing.
+- Cursor smoothing, enlarged vector cursors, hide when idle, and click ripples.
+- Optional keystroke overlay (shortcuts only by default so passwords stay private).
+- Inferred clicks on Wayland desktops that hide global click events from applications.
 
-### Editor
+### Editor & Export
 
-- Timeline with trim, cut, speed-up and manual zoom segments.
-- Layout: padding, background (gradients, built-in wallpapers, blur, solid colour or your own image), corner radius, shadow and inset.
-- Aspect presets: 16:9, 9:16, 1:1 and 4:5.
-- Optional captions from on-device speech-to-text. Whisper models download once, are checksum-verified, and run on your GPU where possible.
-
-### Export
-
-- MP4 (H.264, plus HEVC where available) and GIF.
-- Web and social presets.
-- Hardware encoding, with progress and cancel.
-- On computers without a hardware H.264 encoder, Dollyscope records with a built-in fallback and can download Cisco's free OpenH264 codec (only if you agree) for MP4 export.
-
-### App
-
-- Native app built in Rust (no Electron): small download, fast startup.
-- Lives in the tray or menu bar. Dark and light mode.
-- No account, no telemetry, works offline. The update check is optional and can be turned off.
-- 14-day full-featured trial. After the trial, recording and editing keep working; exports carry a small watermark until you activate a license.
-- Updates download inside the app and are checked against the signed release manifest (Ed25519 signature and SHA-256) before they open.
-- Opening a .dollyscope project from Finder, Explorer or your file manager opens it in the editor.
-- Keyboard friendly: every control is reachable with Tab, Space and Return activate buttons, and every control has a screen-reader label.
+- Timeline with trim, cut, speed-up, and manual zoom segments.
+- Layout controls: padding, cinema backdrops, gradients, blurred recording, solid colours, custom image, corner radius, shadow, and inset.
+- Aspect presets: 16:9, 9:16, 1:1, and 4:5.
+- On-device speech-to-text captions via Whisper (`whisper.cpp`) with checksum-verified models.
+- Hardware-accelerated MP4 (H.264 / HEVC) and GIF export, with optional Cisco OpenH264 download when no hardware H.264 encoder is present.

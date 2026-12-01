@@ -17,8 +17,8 @@ const arg = (name, fallback) => {
   return i >= 0 ? args[i + 1] : fallback;
 };
 const base = arg('base', 'http://localhost:4101/dollyscope-site/');
-const pages = arg('pages', '/,buy/').split(',');
-const widths = arg('widths', '1440,390').split(',').map(Number);
+const pages = arg('pages', '/,download/').split(',');
+const widths = arg('widths', '1440,768,390').split(',').map(Number);
 const themes = arg('themes', 'dark,light').split(',');
 const motion = arg('motion', 'no-preference');
 const fullPage = arg('full', 'true') !== 'false';

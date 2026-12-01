@@ -1,5 +1,5 @@
 # Lychee link-checker configuration for Markdown documentation in CI.
-include_fragments = true
+include_fragments = "full"
 max_retries = 3
 retry_wait_time = 2
 timeout = 20
@@ -10,7 +10,9 @@ exclude = [
 ]
 exclude_path = [
   "target",
+  "dist",
   "site/node_modules",
   "third_party",
   "THIRD_PARTY_NOTICES.md",
+  "packaging/notices/header.md",
 ]

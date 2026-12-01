@@ -1,115 +1,92 @@
 # Releasing Dollyscope
 
-Source lives in the private `nearbycoder/dollyscope` repo. Installers, the signed update manifest
-and the built website live in the public `nearbycoder/dollyscope-site` repo (GitHub Releases +
-GitHub Pages). Releases stay **pre-releases** until the installers are code-signed.
+Dollyscope builds and publishes cross-platform releases automatically on GitHub's free public-repository runners when a `v*` tag is pushed to `nearbycoder/dollyscope`.
 
-## Versions
+## Stable release assets
 
-- One version for the whole workspace: `[workspace.package] version` in `Cargo.toml`
-  (semantic versioning, e.g. `1.0.0-beta.1`). Tags are `v<version>`.
-- License keys cover a major version (`APP_MAJOR` in `crates/licensing`): every 1.x is included.
-- `CHANGELOG.md` has a `## <version> — <date>` section per release; the publish script uses it as the
-  release notes, and the site's changelog page lists it.
+Every release publishes the same five installer filenames so `https://github.com/nearbycoder/dollyscope/releases/latest/download/<file>` always resolves to the current release:
 
-## CI (`.github/workflows/ci.yml`)
+| Platform | Asset filename | Checksum |
+| --- | --- | --- |
+| macOS (Apple Silicon & Intel) | `Dollyscope-macos-universal.dmg` | `Dollyscope-macos-universal.dmg.sha256` |
+| Windows (x64 installer) | `Dollyscope-windows-x64-setup.exe` | `Dollyscope-windows-x64-setup.exe.sha256` |
+| Windows (x64 portable) | `Dollyscope-windows-x64-portable.zip` | `Dollyscope-windows-x64-portable.zip.sha256` |
+| Linux (x86_64 AppImage) | `Dollyscope-linux-x86_64.AppImage` | `Dollyscope-linux-x86_64.AppImage.sha256` |
+| Linux (amd64 Debian/Ubuntu) | `dollyscope-linux-amd64.deb` | `dollyscope-linux-amd64.deb.sha256` |
 
-| Trigger | Runs |
-|---|---|
-| Any push / pull request touching code | Quick checks on Linux: rustfmt, clippy and tests of the core crates, compile checks of the Windows and Linux capture backends |
-| Push to `main`, tag `v*`, manual run | Plus the full matrix — Linux (Ubuntu 22.04), Windows (2022), macOS (latest, Apple silicon): cached LGPL FFmpeg (Windows' is cross-built on Linux), all tests, headless renders of every screen, release builds, installers, and a smoke test that installs each package and runs `dollyscope --self-test` |
+Alongside the installers, the release includes:
 
-`service.yml` (license service: types, vitest against stripe-mock with signed webhooks, Workers
-bundle, wrangler dry-run deploy) and `site.yml` (site build) run on changes to their folders.
+- `SHA256SUMS.txt` — combined SHA-256 checksums for all five files
+- `latest.json` — update manifest consumed by Dollyscope's built-in updater (`crates/updates`)
+- `latest.json.sig` — base64 Ed25519 signature over the exact bytes of `latest.json`
 
-Manual runs take `only` (e.g. `linux,windows`) to save minutes; macOS minutes cost 10×, so main pushes
-build Apple silicon only and tags build the universal app. Artifacts are kept 7 days.
+## Secrets and keys
+
+### Update signing key (required for releases)
+
+| File / secret | Purpose |
+| --- | --- |
+| `keys/update.pub` (committed) | 32-byte base64 Ed25519 public key embedded into every release binary by `crates/updates/build.rs`. |
+| `UPDATE_SIGNING_KEY` (GitHub Actions secret) | Base64 PKCS#8 Ed25519 private key used by `scripts/release/manifest.mjs` in the `release` CI job to sign `latest.json`. |
+
+To generate a fresh update keypair (only if rotating keys):
+
+```bash
+node scripts/update-keygen.mjs
+```
+
+`scripts/release/manifest.mjs` refuses to sign unless the derived public key matches `keys/update.pub`, preventing accidental key mismatches.
+
+### Optional OS code signing secrets
+
+Builds work cleanly without signing secrets (installers are unsigned / ad-hoc signed on macOS). When certificates are added to GitHub Actions repository secrets, CI picks them up automatically on pushes and tags (never on pull requests):
+
+- **macOS Developer ID & notarization:**
+  - `MACOS_CERT_P12` — base64-encoded `.p12` containing the `Developer ID Application` certificate and private key
+  - `MACOS_CERT_PASSWORD` — password for the `.p12`
+  - `MACOS_SIGN_IDENTITY` — identity string, e.g. `Developer ID Application: Name (TEAMID)`
+  - `MACOS_NOTARY_KEY_P8` — contents of the App Store Connect API `.p8` key
+  - `MACOS_NOTARY_KEY_ID` — API key ID
+  - `MACOS_NOTARY_ISSUER` — API issuer UUID
+- **Windows Authenticode:**
+  - `WINDOWS_CERT_PFX` — base64-encoded `.pfx` code-signing certificate
+  - `WINDOWS_CERT_PASSWORD` — password for the `.pfx`
 
 ## Cutting a release
 
-1. Update `version` in `Cargo.toml`, run `cargo check` (updates `Cargo.lock`), add the
-   `CHANGELOG.md` section, commit to `main`.
-2. Tag and push: `git tag v1.0.0-beta.1 && git push origin main v1.0.0-beta.1`. Wait for CI to pass.
-   GitHub doesn't start CI for a tag whose commit message contains `[skip ci]`; then run it by hand:
-   `gh workflow run ci.yml --ref v1.0.0-beta.1`.
-3. Publish: `scripts/release/publish.sh 1.0.0-beta.1`. It downloads the tag's installer artifacts,
-   writes `latest.json` and signs it (`latest.json.sig`), refreshes `site/src/data/release.json`, and
-   creates the GitHub release on `nearbycoder/dollyscope-site` (pre-release by default; `--final` once
-   the builds are signed). `--dry-run` shows what it would upload.
-4. Publish the site so the download page points at the new files: `scripts/site/publish.sh`.
-5. Commit the updated `site/src/data/release.json`.
+1. **Update version and notes:**
+   - Bump `version` in the workspace `[workspace.package]` section of `Cargo.toml`.
+   - Run `cargo check --workspace` so `Cargo.lock` updates cleanly.
+   - Add a `## [<version>] — YYYY-MM-DD` section at the top of `CHANGELOG.md`.
+   - Regenerate `THIRD_PARTY_NOTICES.md` if dependencies changed (`scripts/notices.sh`).
+2. **Verify locally and push `main`:**
+   ```bash
+   scripts/ci/test.sh
+   git add -A
+   git commit -m "Release v1.0.0"
+   git push origin main
+   ```
+   Confirm the CI workflow on `main` is green across Linux, Windows, macOS, and Docs link check.
+3. **Tag and push:**
+   ```bash
+   git tag -a v1.0.0 -m "Dollyscope 1.0.0"
+   git push origin v1.0.0
+   ```
+   Tags without a `-` suffix (such as `v1.0.0`) publish as a **normal** (latest) GitHub Release. Tags containing `-` (such as `v1.1.0-rc.1`) publish as a pre-release.
+4. **What CI does automatically on the tag:**
+   - Runs `lint` (`cargo fmt`, `clippy`, core tests, cross-target capture checks) and `docs-links` (`lychee`).
+   - Runs the full `build` matrix across `ubuntu-22.04`, `windows-2022`, and `macos-latest` (`--universal`), running `scripts/ci/test.sh`, headless screen renders (`scripts/ci/render-screens.sh`), packaging (`scripts/package/*.sh`), and installer smoke tests (`scripts/package/smoke-test.sh`).
+   - Runs the `release` job: downloads all three platform artifacts, verifies all five expected files exist, extracts the matching section from `CHANGELOG.md`, signs `latest.json` with `UPDATE_SIGNING_KEY`, writes `SHA256SUMS.txt`, and creates/updates the GitHub Release on `nearbycoder/dollyscope`.
+5. **Update the website:**
+   Download `latest.json` from the new release into `site/src/data/release.json` (or run `scripts/release/manifest.mjs --site-data site/src/data/release.json`), mirror the changelog entry in `site/src/data/changelog.json`, verify locally (`cd site && npm run build`), and publish with:
+   ```bash
+   scripts/site/publish.sh
+   ```
 
-The macOS app can also be built and checked locally: `scripts/package/macos.sh --universal &&
-scripts/package/smoke-test.sh`, then `scripts/release/publish.sh <version> --dir dist` to publish
-packages you built yourself.
+## Manual release publishing (fallback)
 
-## Keys
+If you ever need to assemble and publish a release from locally downloaded CI artifacts in `dist/`, `scripts/release/publish.sh` runs the same manifest signing and `gh release create` flow:
 
-| Key | Private half | Public half (compiled into the app) | Used for |
-|---|---|---|---|
-| License (production) | the checkout service's secret `LICENSE_PRIVATE_KEY` | `keys/license.pub` (or env `DOLLYSCOPE_LICENSE_PUBKEY`) | signing license keys |
-| License (test) | `.dev-keys/license-test.private.b64` (gitignored) | `keys/license-test.pub` | development, tests, test-mode checkout |
-| Update (production) | `UPDATE_SIGNING_KEY` (password manager) | `keys/update.pub` (or env `DOLLYSCOPE_UPDATE_PUBKEY`) | signing `latest.json` |
-| Update (test) | `.dev-keys/update-test.private.b64` (gitignored) | `keys/update-test.pub` | development and pre-releases until production keys exist |
-
-**Private keys never go in the repository.** The test keys are throwaway and only for development.
-
-Generate production keys once, on a trusted machine:
-
-```sh
-node scripts/license-keygen.mjs --out ~/secure/dollyscope-license.private.b64 --pub-out keys/license.pub
-node scripts/license-keygen.mjs --out ~/secure/dollyscope-update.private.b64  --pub-out keys/update.pub
+```bash
+scripts/release/publish.sh 1.0.0 --dir dist
 ```
-
-Store the private files in a password manager or hardware-backed vault, set the license key as the
-service's `LICENSE_PRIVATE_KEY` secret (see [PAYMENTS.md](PAYMENTS.md)) and the update key as the
-`UPDATE_SIGNING_KEY` environment variable when running `publish.sh`. With `keys/license.pub` present,
-`crates/licensing/build.rs` embeds it and release builds reject test keys. Losing the license key means
-existing customers' keys can't be re-issued under it (old keys keep working in apps that embed the old
-public key); losing the update key means shipping a new app version that trusts a new update key,
-installed manually by users.
-
-Switching from the test update key to a production one: apps already installed trust the key they were
-built with, so sign the first release built with `keys/update.pub` using the **previous** key
-(`UPDATE_SIGNING_KEY=$(cat .dev-keys/update-test.private.b64) scripts/release/publish.sh …`) so they
-can see it; every release after that is signed with the production key.
-
-## Code signing (placeholders wired, needs certificates)
-
-Set these as repository secrets in `nearbycoder/dollyscope` → Settings → Secrets and variables → Actions:
-
-| Secret | What |
-|---|---|
-| `MACOS_CERT_P12` | base64 of the "Developer ID Application" certificate + private key (.p12) |
-| `MACOS_CERT_PASSWORD` | its password |
-| `MACOS_SIGN_IDENTITY` | e.g. `Developer ID Application: Your Name (TEAMID)` |
-| `MACOS_NOTARY_KEY_P8`, `MACOS_NOTARY_KEY_ID`, `MACOS_NOTARY_ISSUER` | App Store Connect API key for `notarytool` |
-| `WINDOWS_CERT_PFX`, `WINDOWS_CERT_PASSWORD` | base64 of an Authenticode code-signing certificate (.pfx) and its password (an EV/OV certificate, or adapt `sign()` in `scripts/package/windows.sh` for Azure Trusted Signing) |
-
-With the macOS secrets, `scripts/package/macos.sh` signs with the hardened runtime and
-`packaging/macos/entitlements.plist`, notarizes the DMG and staples the ticket. With the Windows
-secrets, `scripts/package/windows.sh` signs the exe, the FFmpeg DLLs and the installer. Without them
-the builds are ad-hoc signed (macOS) or unsigned (Windows) and the download page explains the first-run
-prompts. Linux packages aren't signed; their SHA-256 checksums are published with each release.
-
-## Unsigned pre-releases: what people see
-
-- **macOS:** "Dollyscope can't be opened because Apple cannot check it for malicious software." Right-click
-  (Control-click) the app → Open → Open, or System Settings → Privacy & Security → Open Anyway.
-- **Windows:** SmartScreen "Windows protected your PC" → More info → Run anyway.
-- **Linux:** AppImage: `chmod +x Dollyscope-*.AppImage` then run it; .deb: `sudo apt install ./dollyscope_*.deb`.
-
-## Website
-
-`site/` builds with Astro to static files. `scripts/site/publish.sh` builds it and pushes `site/dist`
-to `public/` in `nearbycoder/dollyscope-site`, whose `pages.yml` workflow deploys it to
-https://nearbycoder.github.io/dollyscope-site/. Set `PUBLIC_API_BASE` (the deployed checkout service
-URL) at build time to turn on checkout; without it the buy page says checkout opens at launch. For a
-custom domain, add it in the site repo's Pages settings and set `site`/`base` in `site/astro.config.mjs`.
-
-## Third-party notices
-
-Regenerate the Rust crate list before each release: `scripts/notices.sh` (uses `cargo about`) updates
-the generated section of `THIRD_PARTY_NOTICES.md`. FFmpeg's build configuration (`BUILDINFO.txt`)
-and license ship inside every package; keep the FFmpeg source offer in `THIRD_PARTY_NOTICES.md` valid
-for at least three years after the last release that included that build.

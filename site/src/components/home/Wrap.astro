@@ -1,5 +1,5 @@
 ---
-import { url, PRICE, TAGLINE, TRIAL_DAYS } from '../../lib/site';
+import { url, REPO_URL, TAGLINE, STABLE_FILES, latestUrl } from '../../lib/site';
 ---
 
 <section class="wrapup" aria-labelledby="wrap-title">
@@ -10,14 +10,20 @@ import { url, PRICE, TAGLINE, TRIAL_DAYS } from '../../lib/site';
       <span class="line"><span>That’s a wrap.</span></span>
     </h2>
     <p class="wrapup__tagline reveal">{TAGLINE}</p>
-    <div class="wrapup__cta reveal" style="--i:1">
-      <a class="btn btn--primary btn--lg" href={url('download/')}>Download the free trial</a>
-      <a class="btn btn--lg" href={url('buy/')}>
-        Buy for ${PRICE.launchPricing ? PRICE.launch : PRICE.regular}
-        {PRICE.launchPricing && <s class="strike"><span class="visually-hidden">regular price </span>${PRICE.regular}</s>}
+    <div
+      class="wrapup__cta reveal"
+      style="--i:1"
+      data-os-cta
+      data-macos={latestUrl(STABLE_FILES.macos)}
+      data-windows={latestUrl(STABLE_FILES.windows)}
+      data-linux={latestUrl(STABLE_FILES.linux_appimage)}
+    >
+      <a class="btn btn--primary btn--lg" href={url('download/')} data-os-download>
+        <span data-os-label>Download Dollyscope</span>
       </a>
+      <a class="btn btn--lg" href={REPO_URL} rel="noopener">View source on GitHub</a>
     </div>
-    <p class="fine reveal" style="--i:2">{TRIAL_DAYS}-day full-featured trial · Windows 10+, macOS 13+, Linux x86_64</p>
+    <p class="fine reveal" style="--i:2">MIT License · macOS 13+, Windows 10/11, Linux x86_64</p>
   </div>
 </section>
 

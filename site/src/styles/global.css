@@ -651,7 +651,7 @@ strong {
   .menu {
     display: block;
   }
-  .header-download {
+  .header-github {
     display: none;
   }
 }
@@ -662,8 +662,35 @@ strong {
   .site-header__inner {
     gap: 8px;
   }
-  .header-buy .btn__price .strike {
+  .header-download {
+    padding-inline: 12px;
+  }
+}
+@media (max-width: 380px) {
+  .header-download {
     display: none;
+  }
+}
+
+/* Theme-aware real app screenshots (follow both OS preference and manual ThemeToggle). */
+.shot-img {
+  display: block;
+}
+.shot-img--light {
+  display: none;
+}
+html[data-theme='light'] .shot-img--dark {
+  display: none;
+}
+html[data-theme='light'] .shot-img--light {
+  display: block;
+}
+@media (prefers-color-scheme: light) {
+  html:not([data-theme='dark']) .shot-img--dark {
+    display: none;
+  }
+  html:not([data-theme='dark']) .shot-img--light {
+    display: block;
   }
 }
 

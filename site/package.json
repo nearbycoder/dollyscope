@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Marketing site for Dollyscope, the pay-once screen recorder for Windows, macOS and Linux.",
+  "description": "Website for Dollyscope, a free and open-source screen recorder for macOS, Windows and Linux.",
   "scripts": {
     "dev": "astro dev --port 4100",
     "build": "astro build",

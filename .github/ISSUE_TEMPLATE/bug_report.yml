@@ -1,0 +1,68 @@
+name: Bug report
+description: Report a crash, recording/export problem, or visual bug in Dollyscope
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please check [docs/TROUBLESHOOTING.md](https://github.com/nearbycoder/dollyscope/blob/main/docs/TROUBLESHOOTING.md) first for common permission, codec, and Linux desktop issues.
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Windows 11 (x64)
+        - Windows 10 (x64)
+        - Linux (Wayland)
+        - Linux (X11)
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: OS version and desktop environment
+      description: e.g. macOS 15.2, Windows 11 24H2, or Ubuntu 24.04 (GNOME 46 / Wayland)
+      placeholder: "macOS 15.2 / Ubuntu 24.04 GNOME Wayland"
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: Dollyscope version
+      description: Found in Settings → About, or run `dollyscope --self-test`
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact steps to trigger the issue
+      placeholder: |
+        1. Open Dollyscope
+        2. Select Window capture and click Record
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected-vs-actual
+    attributes:
+      label: Expected vs. actual behavior
+      description: What you expected to happen and what happened instead
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Self-test output and logs
+      description: |
+        Run `dollyscope --self-test` and (if reproducible from a terminal) `DOLLYSCOPE_LOG=1 dollyscope`. Paste the output below — make sure no personal paths or sensitive details are included.
+      render: text
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or screen recordings
+      description: Drag and drop screenshots here if the issue is visual (optional).

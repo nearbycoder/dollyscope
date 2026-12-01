@@ -1,0 +1,293 @@
+---
+import Slate from '../Slate.astro';
+import { url } from '../../lib/site';
+
+const views = [
+  {
+    id: 'editor',
+    no: '01',
+    label: 'Editor & Backdrops',
+    title: 'Twelve cinema backdrops, live GPU preview.',
+    desc: 'Every edit runs through the exact same wgpu compositor used for export — switch backdrops, gradients, blurred recording, corner radius and shadows in real time.',
+    dark: url('images/editor-dark.png'),
+    light: url('images/editor-light.png'),
+    alt: 'Dollyscope Editor displaying a Fernwork recording over a Nightfall cinema backdrop with the Background inspector and timeline.',
+  },
+  {
+    id: 'zoom',
+    no: '02',
+    label: 'Auto-Zoom',
+    title: 'Critically damped springs that follow your work.',
+    desc: 'Auto-zoom detects click and typing bursts automatically. Drag edges, change depth from 1.2× to 3.0×, switch Follow vs. Center, or drop manual zooms anywhere.',
+    dark: url('images/editor-zoom-dark.png'),
+    light: url('images/editor-zoom-light.png'),
+    alt: 'Dollyscope Editor zoomed 1.8x onto the Fernwork New task dialog with the Zoom inspector and selected timeline segment.',
+  },
+  {
+    id: 'cursor',
+    no: '03',
+    label: 'Cursor & Ripples',
+    title: 'Vector-crisp pointers and clean click rings.',
+    desc: 'Enlarge the cursor without pixelation, smooth out shaky hand paths, fade when idle, and highlight clicks with subtle ripples.',
+    dark: url('images/editor-cursor-dark.png'),
+    light: url('images/editor-cursor-light.png'),
+    alt: 'Dollyscope Cursor inspector showing an enlarged vector hand cursor and click ripple ring on the New task button.',
+  },
+  {
+    id: 'camera',
+    no: '04',
+    label: 'Webcam Bubble',
+    title: 'Drag your webcam anywhere on stage.',
+    desc: 'Recorded as a separate track so you can switch between Circle and Rounded shapes, resize, mirror, snap to any corner, or hide it completely after recording.',
+    dark: url('images/editor-camera-dark.png'),
+    light: url('images/editor-camera-light.png'),
+    alt: 'Dollyscope Camera inspector with a circular webcam bubble positioned in the lower right corner of the preview.',
+  },
+  {
+    id: 'captions',
+    no: '05',
+    label: 'Local Captions',
+    title: 'On-device Whisper speech-to-text.',
+    desc: 'Generate word-timed subtitles right on your computer with whisper.cpp — verified models download once and your audio never leaves disk.',
+    dark: url('images/editor-captions-dark.png'),
+    light: url('images/editor-captions-light.png'),
+    alt: 'Dollyscope Overlays and Captions inspector showing keystroke chips and local Whisper caption generation.',
+  },
+  {
+    id: 'export',
+    no: '06',
+    label: 'GPU Export',
+    title: 'MP4 (H.264 / HEVC) and compact GIFs.',
+    desc: 'Pick 1080p, 4K, 720p, vertical 9:16 or animated GIF with live size estimates and hardware-accelerated encoding across macOS, Windows and Linux.',
+    dark: url('images/export-dark.png'),
+    light: url('images/export-light.png'),
+    alt: 'Dollyscope Export dialog showing 1080p, 4K, 720p, 9:16 and GIF presets, frame rate, quality slider and estimated file size.',
+  },
+];
+---
+
+<section class="section studio" id="studio" aria-labelledby="studio-title">
+  <div class="wrap">
+    <Slate sc="01B" title="Inside the studio" note="Real app · light & dark" />
+    <div class="studio__head">
+      <div class="cq">
+        <h2 id="studio-title" class="display display--fit lines" style="--fit:13.5;--fit-max:5.75rem">
+          <span class="line"><span>Every take stays</span></span>
+          <span class="line" style="--i:1"><span class="amber">completely editable.</span></span>
+        </h2>
+      </div>
+      <p class="lede reveal">
+        No baked-in zoom mistakes. Because Dollyscope records screen, audio, webcam, pointer and clicks on separate
+        tracks, you can restyle an entire demo in seconds.
+      </p>
+    </div>
+
+    <div class="studio__bay reveal" data-studio>
+      <div class="studio__tabs" role="tablist" aria-label="Dollyscope screens">
+        {
+          views.map((v, i) => (
+            <button
+              type="button"
+              role="tab"
+              class:list={['studio__tab', { 'is-active': i === 0 }]}
+              id={`tab-${v.id}`}
+              aria-selected={i === 0 ? 'true' : 'false'}
+              aria-controls={`panel-${v.id}`}
+              tabindex={i === 0 ? 0 : -1}
+              data-studio-tab={v.id}
+            >
+              <span class="studio__no label" aria-hidden="true">{v.no}</span>
+              <span>{v.label}</span>
+            </button>
+          ))
+        }
+      </div>
+
+      <div class="studio__monitor">
+        {
+          views.map((v, i) => (
+            <div
+              role="tabpanel"
+              id={`panel-${v.id}`}
+              aria-labelledby={`tab-${v.id}`}
+              class:list={['studio__panel', { 'is-active': i === 0 }]}
+              hidden={i !== 0}
+              data-studio-panel={v.id}
+            >
+              <div class="studio__frame">
+                <img
+                  class="shot-img shot-img--dark"
+                  src={v.dark}
+                  alt={v.alt}
+                  width="1600"
+                  height="1042"
+                  loading={i === 0 ? 'eager' : 'lazy'}
+                  decoding="async"
+                />
+                <img
+                  class="shot-img shot-img--light"
+                  src={v.light}
+                  alt={v.alt}
+                  width="1600"
+                  height="1042"
+                  loading={i === 0 ? 'eager' : 'lazy'}
+                  decoding="async"
+                />
+              </div>
+              <div class="studio__caption">
+                <h3>{v.title}</h3>
+                <p>{v.desc}</p>
+              </div>
+            </div>
+          ))
+        }
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  document.querySelectorAll<HTMLElement>('[data-studio]').forEach((root) => {
+    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-studio-tab]'));
+    const panels = Array.from(root.querySelectorAll<HTMLElement>('[data-studio-panel]'));
+    const select = (id: string, focus = false) => {
+      tabs.forEach((t) => {
+        const active = t.dataset.studioTab === id;
+        t.classList.toggle('is-active', active);
+        t.setAttribute('aria-selected', String(active));
+        t.tabIndex = active ? 0 : -1;
+        if (active && focus) t.focus();
+      });
+      panels.forEach((p) => {
+        const active = p.dataset.studioPanel === id;
+        p.classList.toggle('is-active', active);
+        p.hidden = !active;
+      });
+    };
+    tabs.forEach((tab, idx) => {
+      tab.addEventListener('click', () => select(tab.dataset.studioTab!));
+      tab.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          select(tabs[(idx + 1) % tabs.length].dataset.studioTab!, true);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          select(tabs[(idx - 1 + tabs.length) % tabs.length].dataset.studioTab!, true);
+        } else if (e.key === 'Home') {
+          e.preventDefault();
+          select(tabs[0].dataset.studioTab!, true);
+        } else if (e.key === 'End') {
+          e.preventDefault();
+          select(tabs[tabs.length - 1].dataset.studioTab!, true);
+        }
+      });
+    });
+  });
+</script>
+
+<style>
+  .studio {
+    border-top: 1px solid var(--line);
+    background:
+      radial-gradient(65% 50% at 80% 10%, color-mix(in srgb, var(--amber) 9%, transparent), transparent 70%),
+      transparent;
+  }
+  .studio__head {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.9fr);
+    gap: clamp(20px, 4vw, 64px);
+    align-items: end;
+    margin-top: clamp(24px, 3.2vw, 40px);
+  }
+  .studio__bay {
+    margin-top: clamp(28px, 3.8vw, 48px);
+    display: grid;
+    gap: 20px;
+  }
+  .studio__tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .studio__tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    min-height: 44px;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    background: var(--stage-2);
+    color: var(--ink-2);
+    font-size: 0.9rem;
+    font-weight: 580;
+    cursor: pointer;
+    transition:
+      border-color 0.2s var(--ease),
+      background 0.2s var(--ease),
+      color 0.2s var(--ease),
+      transform 0.2s var(--ease);
+  }
+  .studio__tab:hover {
+    border-color: color-mix(in srgb, var(--amber) 45%, var(--line-strong));
+    color: var(--ink);
+  }
+  .studio__tab.is-active {
+    background: var(--amber);
+    border-color: var(--amber);
+    color: var(--on-amber);
+  }
+  .studio__tab.is-active .studio__no {
+    color: var(--on-amber);
+    opacity: 0.78;
+  }
+  .studio__no {
+    font-size: 0.68rem;
+    color: var(--ink-3);
+  }
+  .studio__monitor {
+    border-radius: 20px;
+    border: 1px solid var(--line-strong);
+    background: var(--stage-2);
+    padding: clamp(12px, 1.8vw, 22px);
+    box-shadow:
+      0 32px 80px -24px rgb(0 0 0 / 0.5),
+      inset 0 1px 0 color-mix(in srgb, var(--ink) 7%, transparent);
+  }
+  .studio__frame {
+    position: relative;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    background: var(--stage-3);
+    aspect-ratio: 1320 / 860;
+  }
+  .studio__frame img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .studio__caption {
+    display: grid;
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.35fr);
+    gap: 12px 32px;
+    align-items: baseline;
+    padding: 18px 8px 4px;
+  }
+  .studio__caption h3 {
+    font-size: clamp(1.1rem, 1rem + 0.45vw, 1.35rem);
+    font-weight: 660;
+    letter-spacing: -0.02em;
+  }
+  .studio__caption p {
+    color: var(--ink-2);
+    font-size: 0.96rem;
+    line-height: 1.55;
+  }
+  @media (max-width: 820px) {
+    .studio__head,
+    .studio__caption {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

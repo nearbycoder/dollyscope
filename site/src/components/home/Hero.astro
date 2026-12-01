@@ -1,5 +1,6 @@
 ---
-import { url, PRICE, TRIAL_DAYS } from '../../lib/site';
+import { url, REPO_URL, STABLE_FILES, latestUrl } from '../../lib/site';
+import release from '../../data/release.json';
 import DemoVideo from '../DemoVideo.astro';
 ---
 
@@ -9,8 +10,8 @@ import DemoVideo from '../DemoVideo.astro';
 
   <div class="wrap hero__inner">
     <div class="hero__credit label" aria-hidden="true">
-      <span class="hero__credit-a">Dollyscope presents</span>
-      <span class="hero__credit-b">A pay-once production</span>
+      <span class="hero__credit-a">Dollyscope · v{release.version}</span>
+      <span class="hero__credit-b">Free &amp; open source · MIT License</span>
     </div>
 
     <h1 id="hero-title" class="display display--xl hero__title">
@@ -19,23 +20,39 @@ import DemoVideo from '../DemoVideo.astro';
     </h1>
 
     <div class="hero__deck">
-      <p class="hero__tagline">Windows, Mac and Linux. <span class="hero__pay">Pay once.</span></p>
+      <div class="hero__left">
+        <p class="hero__tagline">
+          Free. Open source. <span class="hero__pay">No account.</span>
+        </p>
+        <p class="label hero__plats">macOS · Windows · Linux · Native Rust</p>
+      </div>
       <div class="hero__copy">
         <p class="lede">
-          Dollyscope records your screen and edits it like a pro, on its own. It pushes in on your clicks and typing,
-          glides your cursor and frames every shot. Everything stays editable after you stop recording.
+          Dollyscope records your screen and edits it like a pro, automatically. It pushes in on clicks and typing,
+          glides your cursor, frames every shot, and transcribes captions on your device. Every effect stays editable.
         </p>
-        <div class="hero__cta">
-          <a class="btn btn--primary btn--lg" href={url('download/')}>
+        <div
+          class="hero__cta"
+          data-os-cta
+          data-macos={latestUrl(STABLE_FILES.macos)}
+          data-windows={latestUrl(STABLE_FILES.windows)}
+          data-linux={latestUrl(STABLE_FILES.linux_appimage)}
+        >
+          <a class="btn btn--primary btn--lg" href={url('download/')} data-os-download>
             <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 2.5v9m0 0L5.2 7.7M9 11.5l3.8-3.8M3 15.5h12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-            Download free trial
+            <span data-os-label>Download Dollyscope</span>
           </a>
-          <a class="btn btn--lg" href={url('buy/')}>
-            Buy for ${PRICE.launch}
-            {PRICE.launchPricing && <s class="strike"><span class="visually-hidden">regular price </span>${PRICE.regular}</s>}
+          <a class="btn btn--lg" href={REPO_URL} rel="noopener">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.07.78 2.16 0 1.56-.01 2.82-.01 3.2 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
+            </svg>
+            View source on GitHub
           </a>
         </div>
-        <p class="fine hero__fine">{TRIAL_DAYS}-day full-featured trial · No account · One-time launch price</p>
+        <p class="fine hero__fine">
+          v{release.version} · MIT licensed · No watermark ·
+          <a href={url('download/')}>All platforms, checksums &amp; first-launch guide</a>
+        </p>
       </div>
     </div>
   </div>
@@ -52,13 +69,13 @@ import DemoVideo from '../DemoVideo.astro';
     />
     <p class="billing">
       <span class="b-sm">Dollyscope</span> <span class="b-sm">presents</span>
-      <span class="b-lg">a pay-once production</span>
+      <span class="b-lg">a free &amp; open-source production</span>
       <span class="b-sm">starring</span>
       <span class="b-lg">auto-zoom</span> <span class="b-dot">·</span> <span class="b-lg">cursor glide</span>
       <span class="b-dot">·</span> <span class="b-lg">click ripples</span>
-      <span class="b-sm">with</span> keystroke overlay · on-device captions · 4K at 60 fps · MP4 · GIF
-      <span class="b-sm">filmed on</span> <span class="b-lg">Windows · macOS · Linux</span>
-      <span class="b-sm">no account · no telemetry · no subscription</span>
+      <span class="b-sm">with</span> keystroke overlay · on-device Whisper captions · 4K at 60 fps · MP4 · GIF
+      <span class="b-sm">filmed on</span> <span class="b-lg">macOS · Windows · Linux</span>
+      <span class="b-sm">MIT license · no account · no telemetry · no watermark</span>
     </p>
   </div>
 </section>
@@ -72,7 +89,6 @@ import DemoVideo from '../DemoVideo.astro';
     isolation: isolate;
   }
   .hero::after {
-    /* vignette */
     content: '';
     position: absolute;
     inset: 0;
@@ -109,7 +125,7 @@ import DemoVideo from '../DemoVideo.astro';
     margin-bottom: clamp(20px, 2.6vw, 34px);
   }
   .hero__credit-b {
-    color: var(--ink-2);
+    color: var(--amber-ink);
   }
   .hero__title {
     margin-left: -0.04em;
@@ -118,99 +134,128 @@ import DemoVideo from '../DemoVideo.astro';
     display: block;
     overflow: hidden;
     padding-block: 0.05em;
-    margin-block: -0.05em;
-    white-space: nowrap;
   }
   .hero__line > span {
-    display: block;
-    animation: hero-rise 1.05s var(--spring) both;
-  }
-  .hero__line + .hero__line > span {
-    animation-delay: 0.12s;
+    display: inline-block;
   }
   .hero__line--amber {
-    color: var(--amber-display);
+    color: var(--amber);
+  }
+  html[data-theme='light'] .hero__line--amber {
+    color: var(--amber-ink);
+  }
+  @media (prefers-color-scheme: light) {
+    html:not([data-theme='dark']) .hero__line--amber {
+      color: var(--amber-ink);
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    html.js .hero__line > span {
+      animation: hero-rise 0.9s var(--spring) both;
+    }
+    html.js .hero__line--amber > span {
+      animation-delay: 0.1s;
+    }
+    html.js .hero__deck {
+      animation: hero-fade 0.8s var(--ease) 0.2s both;
+    }
+    html.js .hero__stage {
+      animation: hero-fade 0.9s var(--ease) 0.3s both;
+    }
   }
   @keyframes hero-rise {
     from {
-      transform: translate3d(0, 104%, 0);
+      transform: translateY(108%);
+    }
+  }
+  @keyframes hero-fade {
+    from {
+      opacity: 0;
+      transform: translateY(18px);
     }
   }
   .hero__deck {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
     gap: clamp(20px, 4vw, 64px);
     align-items: start;
-    margin-top: clamp(24px, 3.4vw, 44px);
+    margin-top: clamp(22px, 3.2vw, 44px);
+    padding-top: clamp(18px, 2.4vw, 30px);
+    border-top: 1px solid var(--line);
+  }
+  .hero__left {
+    display: grid;
+    gap: 14px;
   }
   .hero__tagline {
     font-weight: 650;
-    font-size: clamp(1.6rem, 1.1rem + 2.1vw, 2.9rem);
-    line-height: 1.08;
-    letter-spacing: -0.02em;
-    text-wrap: balance;
-    animation: fade-up 0.9s 0.35s var(--spring) both;
+    font-size: clamp(1.35rem, 1rem + 1.6vw, 2.25rem);
+    line-height: 1.15;
+    letter-spacing: -0.025em;
   }
   .hero__pay {
-    color: var(--amber-display);
+    color: var(--amber-ink);
     white-space: nowrap;
   }
-  .hero__copy {
-    animation: fade-up 0.9s 0.45s var(--spring) both;
+  .hero__plats {
+    color: var(--ink-3);
   }
-  @keyframes fade-up {
-    from {
-      opacity: 0;
-      transform: translate3d(0, 18px, 0);
-    }
+  .hero__copy {
+    display: grid;
+    gap: 18px;
   }
   .hero__cta {
     display: flex;
     flex-wrap: wrap;
     gap: 12px;
-    margin-top: 26px;
+    align-items: center;
   }
   .hero__fine {
-    margin-top: 14px;
-  }
-  .hero__stage {
-    position: relative;
-    margin-top: clamp(36px, 4.4vw, 60px);
-  }
-  .billing {
-    margin: clamp(28px, 4vw, 44px) auto 0;
-    max-width: 980px;
-    text-align: center;
-    font-family: var(--font-display);
-    font-weight: 600;
-    text-transform: uppercase;
-    font-size: clamp(1rem, 0.9rem + 0.45vw, 1.3rem);
-    line-height: 1.25;
-    letter-spacing: 0.04em;
     color: var(--ink-3);
-    text-wrap: balance;
   }
-  .billing .b-sm {
-    font-size: 0.68em;
-    letter-spacing: 0.12em;
-    vertical-align: 0.18em;
-  }
-  .billing .b-lg {
+  .hero__fine a {
     color: var(--ink-2);
-    font-weight: 750;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
   }
-  .billing .b-dot {
+  .hero__fine a:hover {
     color: var(--amber-ink);
   }
-  @media (max-width: 860px) {
+  .hero__stage {
+    margin-top: clamp(32px, 4.6vw, 60px);
+  }
+  .billing {
+    margin-top: 18px;
+    text-align: center;
+    font-family: var(--font-display);
+    font-size: clamp(0.88rem, 0.8rem + 0.35vw, 1.05rem);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+    line-height: 1.75;
+  }
+  .b-sm {
+    font-size: 0.76em;
+    opacity: 0.78;
+    margin-inline: 0.2em;
+  }
+  .b-lg {
+    color: var(--ink-2);
+    font-weight: 760;
+  }
+  .b-dot {
+    color: var(--amber-ink);
+    margin-inline: 0.25em;
+  }
+  @media (max-width: 820px) {
     .hero__deck {
       grid-template-columns: 1fr;
     }
-  }
-  @media (max-width: 520px) {
-    .hero__credit-a {
-      display: none;
+    .hero__credit {
+      flex-wrap: wrap;
     }
+  }
+  @media (max-width: 480px) {
     .hero__cta .btn {
       flex: 1 1 100%;
     }

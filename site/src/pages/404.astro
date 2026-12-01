@@ -1,6 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
-import { url } from '../lib/site';
+import { url, REPO_URL } from '../lib/site';
 ---
 
 <Base title="Scene not found | Dollyscope" description="This page isn’t in the final cut." path="404/" noindex>
@@ -18,8 +18,8 @@ import { url } from '../lib/site';
         <ul class="nf__links" role="list">
           <li><a class="btn btn--primary" href={url()}>Back to the opening titles</a></li>
           <li><a class="btn" href={url('download/')}>Download</a></li>
-          <li><a class="btn" href={url('buy/')}>Buy</a></li>
           <li><a class="btn" href={url('changelog/')}>Changelog</a></li>
+          <li><a class="btn" href={REPO_URL} rel="noopener">View source on GitHub</a></li>
         </ul>
       </div>
     </div>
@@ -61,40 +61,40 @@ import { url } from '../lib/site';
     position: absolute;
     inset: 0;
     background:
-      linear-gradient(var(--line-strong), var(--line-strong)) center / 1px 100% no-repeat,
-      linear-gradient(var(--line-strong), var(--line-strong)) center / 100% 1px no-repeat;
+      linear-gradient(var(--line-strong), var(--line-strong)) center / 100% 1px no-repeat,
+      linear-gradient(var(--line-strong), var(--line-strong)) center / 1px 100% no-repeat;
   }
   .nf__num {
     position: relative;
     font-family: var(--font-display);
-    font-weight: 900;
-    font-size: clamp(3.4rem, 6vw, 5.4rem);
+    font-weight: 800;
+    font-size: clamp(4rem, 7vw, 6.5rem);
     line-height: 1;
-    padding: 0 0.12em;
-    text-shadow: 0 0 18px var(--stage), 0 0 4px var(--stage);
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .nf__leader {
-      animation: nf-sweep 2.4s linear infinite;
-    }
-  }
-  @keyframes nf-sweep {
-    to {
-      --nf-sweep: 360deg;
-    }
+    color: var(--amber);
   }
   .nf__kicker {
     color: var(--ink-3);
-    margin-bottom: 18px;
+    margin-bottom: 14px;
   }
   .nf__lede {
-    margin-top: 22px;
+    margin-top: 20px;
+    max-width: 44ch;
   }
   .nf__links {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: 12px;
     margin-top: 28px;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .nf__leader {
+      animation: nf-spin 4s linear infinite;
+    }
+  }
+  @keyframes nf-spin {
+    to {
+      --nf-sweep: 360deg;
+    }
   }
   @media (max-width: 720px) {
     .nf__inner {

@@ -1,13 +1,14 @@
 ---
 import Mark from './Mark.astro';
-import { url, RELEASES_URL, SELLER, SUPPORT_EMAIL, TAGLINE } from '../lib/site';
-const year = 2026;
+import { url, REPO_URL, RELEASES_URL, ISSUES_URL, DOCS_URL, BUILDING_URL, TROUBLESHOOTING_URL, TAGLINE } from '../lib/site';
+
 const roll = [
   ['Directed by', 'You'],
   ['Camera work', 'Auto-zoom'],
   ['Steadicam', 'Cursor glide'],
-  ['Built in', 'Rust, natively'],
-  ['Filmed on', 'Windows · macOS · Linux'],
+  ['Built in', 'Rust & wgpu'],
+  ['License', 'MIT · Free forever'],
+  ['Filmed on', 'macOS · Windows · Linux'],
 ];
 ---
 
@@ -31,7 +32,8 @@ const roll = [
         <h2>Product</h2>
         <ul>
           <li><a href={url('#scenes')}>Features</a></li>
-          <li><a href={url('#pricing')}>Pricing</a></li>
+          <li><a href={url('#studio')}>Inside the app</a></li>
+          <li><a href={url('#open-source')}>Open source</a></li>
           <li><a href={url('changelog/')}>Changelog</a></li>
           <li><a href={url('#faq')}>FAQ</a></li>
         </ul>
@@ -40,29 +42,32 @@ const roll = [
         <h2>Get it</h2>
         <ul>
           <li><a href={url('download/')}>Download</a></li>
-          <li><a href={url('buy/')}>Buy a license</a></li>
-          <li><a href={url('recover/')}>Recover a license key</a></li>
           <li><a href={RELEASES_URL} rel="noopener">All releases</a></li>
+          <li><a href={url('download/#first-launch')}>First launch help</a></li>
+          <li><a href={url('download/#checksums')}>Verify checksums</a></li>
         </ul>
       </div>
       <div>
-        <h2>Legal</h2>
+        <h2>Documentation</h2>
         <ul>
+          <li><a href={DOCS_URL} rel="noopener">User guide</a></li>
+          <li><a href={BUILDING_URL} rel="noopener">Build from source</a></li>
+          <li><a href={TROUBLESHOOTING_URL} rel="noopener">Troubleshooting</a></li>
           <li><a href={url('privacy/')}>Privacy</a></li>
-          <li><a href={url('terms/')}>Terms (EULA)</a></li>
-          <li><a href={url('refund/')}>Refunds</a></li>
         </ul>
       </div>
       <div>
-        <h2>Contact</h2>
+        <h2>Community</h2>
         <ul>
-          <li><span class="muted">{SUPPORT_EMAIL}</span></li>
+          <li><a href={REPO_URL} rel="noopener">GitHub source</a></li>
+          <li><a href={ISSUES_URL} rel="noopener">Report a bug</a></li>
+          <li><a href={`${REPO_URL}/blob/main/LICENSE`} rel="noopener">MIT License</a></li>
         </ul>
       </div>
     </nav>
     <div class="credits__fin">
       <p class="label">No telemetry was collected in the making of this film.</p>
-      <p>© {year} {SELLER}. Dollyscope is a pre-release product.</p>
+      <p>Free and open-source software (MIT License) · nearbycoder and contributors.</p>
     </div>
   </div>
 </footer>

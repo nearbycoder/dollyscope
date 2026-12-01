@@ -122,18 +122,13 @@ const S = (x, y, size, fill, text, extra = '') =>
 const cards = {
   home: card({
     kicker: 'DOLLYSCOPE PRESENTS',
-    rightNote: 'PAY ONCE',
-    body: `${D(56, 316, 168, '#F4F1EA', 'HIT RECORD.')}${D(56, 470, 168, '#FFB13B', 'WE’LL DIRECT.')}${S(62, 538, 38, '#F4F1EA', 'Windows, Mac and Linux. Pay once.')}`,
+    rightNote: 'FREE & OPEN SOURCE · MIT',
+    body: `${D(56, 316, 168, '#F4F1EA', 'HIT RECORD.')}${D(56, 470, 168, '#FFB13B', 'WE’LL DIRECT.')}${S(62, 538, 36, '#F4F1EA', 'Free. Open source. No account.')}`,
   }),
   download: card({
     kicker: 'SC. 15 — DOWNLOAD',
     rightNote: `V${release.version.toUpperCase()}`,
-    body: `${D(56, 330, 188, '#F4F1EA', 'DOWNLOAD.')}${D(60, 448, 96, '#FFB13B', 'FREE FOR 14 DAYS.')}${S(62, 528, 36, '#F4F1EA', `Windows · macOS · Linux — v${release.version}`)}`,
-  }),
-  buy: card({
-    kicker: 'BOX OFFICE — ADMIT ONE',
-    rightNote: 'ONE-TIME PURCHASE',
-    body: `${D(56, 226, 92, '#F4F1EA', 'ADMIT ONE.')}${D(50, 486, 250, '#FFB13B', '$59')}${D(420, 470, 112, '#948D82', '$89')}<rect x="414" y="418" width="150" height="8" rx="4" fill="#FF453A" transform="rotate(-9 489 422)"/>${S(62, 540, 36, '#F4F1EA', 'Launch price. Pay once, keep it forever.')}`,
+    body: `${D(56, 330, 188, '#F4F1EA', 'DOWNLOAD.')}${D(60, 448, 96, '#FFB13B', 'FREE & OPEN SOURCE.')}${S(62, 528, 36, '#F4F1EA', `macOS · Windows · Linux — v${release.version}`)}`,
   }),
   changelog: card({
     kicker: 'REEL NOTES',
