@@ -199,7 +199,10 @@ impl View {
 fn bounds_for(canvas: &Canvas, zoom: f64) -> Rect {
     let fit = (canvas.width / canvas.card.w).max(1.0 / canvas.card.h);
     let s = if fit <= 1.0 + 1e-6 { 1.0 } else { smoothstep(1.0, fit, zoom) };
-    canvas.bounds().lerp(&canvas.card, s)
+    // Stay a little inside the card so its rounded corners don't peek into a zoomed view.
+    let inset = canvas.radius * 0.35;
+    let card = Rect::new(canvas.card.x + inset, canvas.card.y + inset, canvas.card.w - 2.0 * inset, canvas.card.h - 2.0 * inset);
+    canvas.bounds().lerp(&card, s)
 }
 
 /// Clamps a view centre so the view stays inside [`bounds_for`].

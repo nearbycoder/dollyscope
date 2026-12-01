@@ -1,5 +1,6 @@
 [package]
 name = "dollyscope-render"
+description = "GPU compositor (wgpu): background, zoomed card, cursor, ripples, webcam, captions, watermark."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,3 +10,25 @@ publish.workspace = true
 name = "render"
 
 [dependencies]
+model.workspace = true
+effects.workspace = true
+wgpu.workspace = true
+pollster.workspace = true
+bytemuck.workspace = true
+log.workspace = true
+thiserror.workspace = true
+image.workspace = true
+fontdue.workspace = true
+resvg = { version = "0.45", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { workspace = true, features = ["metal"] }
+
+[target.'cfg(windows)'.dependencies]
+wgpu = { workspace = true, features = ["dx12"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+wgpu = { workspace = true, features = ["vulkan", "gles"] }
+
+[dev-dependencies]
+png.workspace = true

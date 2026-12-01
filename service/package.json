@@ -1,0 +1,28 @@
+{
+  "name": "dollyscope-license-service",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Checkout + license service for Dollyscope (Cloudflare Workers compatible, plain fetch handler).",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "node scripts/serve-local.mjs",
+    "test": "node scripts/fetch-stripe-mock.mjs && vitest run",
+    "test:watch": "node scripts/fetch-stripe-mock.mjs && vitest",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "build": "node scripts/build.mjs",
+    "vectors": "node scripts/make-vectors.mjs",
+    "stripe-mock:install": "node scripts/fetch-stripe-mock.mjs",
+    "deploy:dry-run": "wrangler deploy --dry-run --outdir dist/wrangler",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2",
+    "vitest": "5.1.0",
+    "wrangler": "4.162.0"
+  }
+}

@@ -46,7 +46,7 @@ wgpu = { version = "~30.0.1", default-features = false, features = ["std", "park
 pollster = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 png = "0.18"
-ed25519-dalek = { version = "3", default-features = false, features = ["std", "fast"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["alloc", "fast", "zeroize"] }
 sha2 = "0.10"
 base64 = "0.22"
 uuid = { version = "1", features = ["v4", "serde"] }

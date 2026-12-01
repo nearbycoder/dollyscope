@@ -13,3 +13,4 @@ node_modules/
 /service/.env*
 /site/dist/
 /site/.astro/
+.dev-keys/
