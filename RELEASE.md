@@ -17,7 +17,7 @@ GitHub Pages). Releases stay **pre-releases** until the installers are code-sign
 | Trigger | Runs |
 |---|---|
 | Any push / pull request touching code | Quick checks on Linux: rustfmt, clippy and tests of the core crates, compile checks of the Windows and Linux capture backends |
-| Push to `main`, tag `v*`, manual run | Plus the full matrix — Linux (Ubuntu 22.04), Windows (2022), macOS 14: cached LGPL FFmpeg (Windows' is cross-built on Linux), all tests, headless renders of every screen, release builds, installers, and a smoke test that installs each package and runs `dollyscope --self-test` |
+| Push to `main`, tag `v*`, manual run | Plus the full matrix — Linux (Ubuntu 22.04), Windows (2022), macOS (latest, Apple silicon): cached LGPL FFmpeg (Windows' is cross-built on Linux), all tests, headless renders of every screen, release builds, installers, and a smoke test that installs each package and runs `dollyscope --self-test` |
 
 Manual runs take `only` (e.g. `linux,windows`) to save minutes; macOS minutes cost 10×, so main pushes
 build Apple silicon only and tags build the universal app. Artifacts are kept 7 days.
