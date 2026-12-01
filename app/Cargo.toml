@@ -1,13 +1,45 @@
 [package]
 name = "dollyscope-app"
+description = "Dollyscope — screen recordings that look professionally edited."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+build = "build.rs"
 
 [[bin]]
 name = "dollyscope"
 path = "src/main.rs"
 
+[features]
+default = []
+# Rune's headless tooling (--snap, --tree, --script) in release builds too (debug builds always
+# have it). CI and the site's screenshots use it.
+tooling = ["rune/tooling"]
+
 [dependencies]
-rune.workspace = true
+rune = { workspace = true, features = ["native-file-dialog"] }
+rune-kit.workspace = true
+rune-notify.workspace = true
+model.workspace = true
+effects.workspace = true
+render.workspace = true
+media.workspace = true
+capture.workspace = true
+licensing.workspace = true
+pipeline.workspace = true
+captions.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+parking_lot.workspace = true
+log.workspace = true
+dirs.workspace = true
+ureq.workspace = true
+base64.workspace = true
+time.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+rune-mac.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

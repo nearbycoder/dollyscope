@@ -1,0 +1,223 @@
+//! The editor: preview, transport, inspector and timeline.
+
+use model::{Range, SpeedRange, ZoomFocus, ZoomOrigin, ZoomSegment};
+use rune::{El, Key, KeyEvent, SurfaceFit, Tx, col, el, icon, row};
+use rune_kit::Kit;
+
+use crate::state::{Editor, Sel, ToastKind, Ui, format_time};
+use crate::theme::{Brand, icons};
+use crate::ui::widgets::*;
+use crate::ui::{entitlement_badge, inspector, timeline};
+
+pub fn view(s: &Ui, k: &Kit, b: &Brand, layer: &mut Vec<El>) -> El {
+    let Some(ed) = &s.editor else { return el() };
+    col().key("editor").w_full().h_full().child(header(s, ed, b)).child(
+        row()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .child(col().grow(1.0).min_w(0.0).h_full().child(preview(ed, b).grow(1.0).min_h(0.0)).child(transport(ed, b)))
+            .child(inspector::view(s, ed, k, b, layer)),
+    )
+    .child(timeline::view(s, ed, b))
+}
+
+fn header(s: &Ui, ed: &Editor, b: &Brand) -> El {
+    let title = rune::text_input(&ed.title, style(14.0, 650.0))
+        .key("title-input")
+        .label("Recording title")
+        .color(b.ink)
+        .on_edit(|s: &mut Ui| &mut s.editor.as_mut().expect("editor").title)
+        .on_input_change(|s: &mut Ui, _tx| {
+            if let Some(ed) = s.editor.as_mut() {
+                ed.op.project.title = ed.title.text.to_string();
+                ed.dirty_since.get_or_insert_with(std::time::Instant::now);
+            }
+        });
+    let left = row()
+        .gap(8.0)
+        .items_center()
+        .grow(1.0)
+        .min_w(0.0)
+        .child(icon_button(b, "editor-back", &icons::BACK, "Back to recordings", false, |s, _| s.close_editor()))
+        .child(el().w(320.0).h(30.0).px(8.0).center_y().radius(7.0).hover_fill(b.ink.alpha(0.05)).child(title.truncate()));
+    let right = row()
+        .gap(6.0)
+        .items_center()
+        .child(entitlement_badge(s, b))
+        .child(icon_button(b, "undo", &icons::UNDO, "Undo (⌘Z)", false, |s, _| {
+            if let Some(ed) = s.editor.as_mut() {
+                ed.undo();
+            }
+        }))
+        .child(icon_button(b, "redo", &icons::REDO, "Redo (⇧⌘Z)", false, |s, _| {
+            if let Some(ed) = s.editor.as_mut() {
+                ed.redo();
+            }
+        }))
+        .child(button(b, "export", "Export", Some(&icons::EXPORT), true, |s, _| s.export.open = true));
+    row().key("editor-header").w_full().h(52.0).px(12.0).gap(12.0).items_center().border_sides([0.0, 0.0, 1.0, 0.0], b.line).child(left).child(right)
+}
+
+fn preview(ed: &Editor, b: &Brand) -> El {
+    let aspect = ed.comp.canvas.width as f32;
+    el().key("preview-area")
+        .w_full()
+        .padding(18.0)
+        .center()
+        .on_layout_tx(|s: &mut Ui, r: [f32; 4], tx: &mut Tx| {
+            let scale = tx.scale();
+            if let Some(ed) = s.editor.as_mut() {
+                let px = (((r[2] - 36.0).max(64.0) * scale) as u32, ((r[3] - 36.0).max(64.0) * scale) as u32);
+                if px != ed.preview_px {
+                    ed.preview_px = px;
+                }
+            }
+        })
+        .child(
+            el().key("preview")
+                .role("img")
+                .label("Preview")
+                .aspect_fit(aspect)
+                .radius(6.0)
+                .fill(b.raised)
+                .shadow(10.0, 40.0, rune::Color::BLACK.alpha(0.35))
+                .pixels_fit(&ed.pixels, SurfaceFit::Fit),
+        )
+}
+
+fn transport(ed: &Editor, b: &Brand) -> El {
+    let playing = ed.playback.is_some();
+    row()
+        .key("transport")
+        .w_full()
+        .h(48.0)
+        .px(16.0)
+        .gap(10.0)
+        .items_center()
+        .justify_center()
+        .child(icon_button(b, "skip-start", &icons::BACK, "Go to start", false, |s, _| {
+            if let Some(ed) = s.editor.as_mut() {
+                ed.seek(0.0);
+            }
+        }))
+        .child(
+            el().key("play")
+                .role("button")
+                .label(if playing { "Pause" } else { "Play" })
+                .focusable(true)
+                .size(40.0, 40.0)
+                .center()
+                .radius(20.0)
+                .fill(b.ink)
+                .hover_fill(b.ink.alpha(0.88))
+                .cursor(rune::Cursor::Pointer)
+                .on_press(|s: &mut Ui| {
+                    if let Some(ed) = s.editor.as_mut() {
+                        ed.toggle_play();
+                    }
+                })
+                .child(icon(if playing { &icons::PAUSE } else { &icons::PLAY }, 18.0).color(b.stage)),
+        )
+        .child(txt(format!("{} / {}", format_time(ed.playhead), format_time(ed.duration())), 12.5, 600.0, b.muted).key("time-readout"))
+}
+
+// ---- edit actions shared by the timeline, inspector and keyboard ----
+
+/// The span actions apply to: the timeline selection, else two seconds from the playhead (in
+/// source time).
+pub fn action_span(ed: &Editor) -> (f64, f64) {
+    let src = ed.comp.edit.out_to_src(ed.playhead);
+    (src, (src + 2.0).min(ed.op.meta.duration))
+}
+
+pub fn add_zoom(s: &mut Ui) {
+    let Some(ed) = s.editor.as_mut() else { return };
+    let (a, b) = action_span(ed);
+    let level = ed.op.project.zoom.level.max(1.5);
+    let mut id = 0;
+    ed.edit("add-zoom", |p| {
+        id = p.zoom.add(ZoomSegment { id: 0, start: a, end: b.max(a + 0.5), level, focus: ZoomFocus::Follow, origin: ZoomOrigin::Manual, enabled: true });
+    });
+    ed.selected = Some(Sel::Zoom(id));
+    ed.tab = crate::state::Tab::Zoom;
+}
+
+pub fn add_cut(s: &mut Ui) {
+    let Some(ed) = s.editor.as_mut() else { return };
+    let (a, b) = action_span(ed);
+    ed.edit("add-cut", |p| p.timeline.cuts.push(Range::new(a, b)));
+    let idx = ed.op.project.timeline.cuts.len().saturating_sub(1);
+    ed.selected = Some(Sel::Cut(idx));
+}
+
+pub fn add_speed(s: &mut Ui) {
+    let Some(ed) = s.editor.as_mut() else { return };
+    let (a, b) = action_span(ed);
+    ed.edit("add-speed", |p| p.timeline.speed.push(SpeedRange { start: a, end: b, factor: 2.0 }));
+    let idx = ed.op.project.timeline.speed.len().saturating_sub(1);
+    ed.selected = Some(Sel::Speed(idx));
+}
+
+pub fn delete_selected(s: &mut Ui) {
+    let Some(ed) = s.editor.as_mut() else { return };
+    let Some(sel) = ed.selected.take() else { return };
+    ed.edit("delete", |p| match sel {
+        Sel::Zoom(id) => p.zoom.segments.retain(|z| z.id != id),
+        Sel::Cut(i) => {
+            if i < p.timeline.cuts.len() {
+                p.timeline.cuts.remove(i);
+            }
+        }
+        Sel::Speed(i) => {
+            if i < p.timeline.speed.len() {
+                p.timeline.speed.remove(i);
+            }
+        }
+    });
+}
+
+/// Editor keyboard shortcuts. Returns true when handled.
+pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if tx.text_focused() {
+        return false;
+    }
+    let Some(ed) = s.editor.as_mut() else { return false };
+    let fps = ed.op.meta.screen.fps.max(1.0);
+    match &ev.key {
+        Key::Text(t) if t == " " => ed.toggle_play(),
+        Key::Left => {
+            let step = if ev.mods.shift { 1.0 } else { 1.0 / fps };
+            ed.seek(ed.playhead - step);
+        }
+        Key::Right => {
+            let step = if ev.mods.shift { 1.0 } else { 1.0 / fps };
+            ed.seek(ed.playhead + step);
+        }
+        Key::Home => ed.seek(0.0),
+        Key::End => {
+            let d = ed.duration();
+            ed.seek(d);
+        }
+        Key::Backspace | Key::Delete => delete_selected(s),
+        Key::Command('z') if ev.mods.shift => ed.redo(),
+        Key::Command('z') => ed.undo(),
+        Key::Command('e') => s.export.open = true,
+        Key::Text(t) if t == "z" => add_zoom(s),
+        Key::Text(t) if t == "c" => add_cut(s),
+        Key::Text(t) if t == "s" => add_speed(s),
+        Key::Escape => {
+            if s.export.open && s.export.progress.is_none() {
+                s.export.open = false;
+            } else if let Some(ed) = s.editor.as_mut() {
+                ed.selected = None;
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+pub fn notify_saved(s: &mut Ui) {
+    s.toast(ToastKind::Success, "Saved", "Your edits are saved automatically.");
+}

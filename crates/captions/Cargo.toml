@@ -1,5 +1,6 @@
 [package]
 name = "dollyscope-captions"
+description = "On-device captions: Whisper model management (checksum-verified downloads) and transcription."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,4 +9,23 @@ publish.workspace = true
 [lib]
 name = "captions"
 
+[features]
+default = ["whisper"]
+# whisper.cpp via whisper-rs. GPU: Metal on macOS (built in); `vulkan` for Windows/Linux GPUs.
+whisper = ["dep:whisper-rs"]
+vulkan = ["whisper-rs?/vulkan"]
+
 [dependencies]
+model.workspace = true
+media.workspace = true
+thiserror.workspace = true
+log.workspace = true
+sha2.workspace = true
+ureq.workspace = true
+whisper-rs = { version = "0.16", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+whisper-rs = { version = "0.16", optional = true, features = ["metal"] }
+
+[dev-dependencies]
+tempfile.workspace = true

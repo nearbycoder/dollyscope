@@ -1,0 +1,54 @@
+{
+  "public_key": "dpPUUcS/pLhxNMasxCkeylJhAssM4KE6hOna+AXJbtM=",
+  "valid": [
+    {
+      "key": "DS1.eyJ2IjoxLCJwIjoiZG9sbHlzY29wZSIsImlkIjoibGljXzQ5ODYxYjQxYjYzOGMxMjdjNjFlIiwiZSI6ImFkYUBleGFtcGxlLmNvbSIsIm4iOiJBZGEgTG92ZWxhY2UiLCJtIjoxLCJ0IjoxNzY0NTQ3MjAwLCJrIjoic3RhbmRhcmQifQ.Dh-VOeMtGv5N0e6vegMrd-_nRo7WQg69CLt2Krpgp25ZImMFr3LmwGP87LNxDY4IcWqBoi7o4wqBk8e5aRD3Ag",
+      "id": "lic_49861b41b638c127c61e",
+      "email": "ada@example.com",
+      "name": "Ada Lovelace",
+      "major": 1,
+      "issued_at": 1764547200,
+      "kind": "standard"
+    },
+    {
+      "key": "DS1.eyJ2IjoxLCJwIjoiZG9sbHlzY29wZSIsImlkIjoibGljX2MwMjVhYThlNjQyNmJhOGE5N2UzIiwiZSI6ImdyYWNlLmhvcHBlckBleGFtcGxlLm9yZyIsIm4iOiIiLCJtIjoxLCJ0IjoxNzY3MjI1NjAwLCJrIjoic3RhbmRhcmQifQ.wv-HvZlJMSJi-95k1WjOqNNIKFV_-uYRz66BcrC_0TaD5iLzy_yw6JqOC4v6YfU4qon2WMRWdlyFHOIwXvzKDQ",
+      "id": "lic_c025aa8e6426ba8a97e3",
+      "email": "grace.hopper@example.org",
+      "name": "",
+      "major": 1,
+      "issued_at": 1767225600,
+      "kind": "standard"
+    },
+    {
+      "key": "DS1.eyJ2IjoxLCJwIjoiZG9sbHlzY29wZSIsImlkIjoibGljX2U5ZmMxMWE0ZjRkNWRkOWYyZjY2IiwiZSI6InpvZUBleGFtcGxlLmRlIiwibiI6Ilpvw6sgw4VuZ3N0csO2bSDmnY7lsI_pvo0g8J-OrCIsIm0iOjEsInQiOjE3ODAyNzIwMDAsImsiOiJzdGFuZGFyZCJ9.6nQ-rV_g6kQAwTGcKR__rnTBDYZC3rNOjrew2vSyB6Ej2pGxPVPjt2pmwLri2u4t9LXrFBF1tZ6ENa8I9JJHDA",
+      "id": "lic_e9fc11a4f4d5dd9f2f66",
+      "email": "zoe@example.de",
+      "name": "Zoë Ångström 李小龍 🎬",
+      "major": 1,
+      "issued_at": 1780272000,
+      "kind": "standard"
+    }
+  ],
+  "invalid": [
+    {
+      "key": "DS1.eyJ2IjoxLCJwIjoiZG9sbHlzY29wZSIsImlkIjoibGljXzQ5ODYxYjQxYjYzOGMxMjdjNjFlIiwiZSI6ImV2ZUBleGFtcGxlLmNvbSIsIm4iOiJBZGEgTG92ZWxhY2UiLCJtIjoxLCJ0IjoxNzY0NTQ3MjAwLCJrIjoic3RhbmRhcmQifQ.Dh-VOeMtGv5N0e6vegMrd-_nRo7WQg69CLt2Krpgp25ZImMFr3LmwGP87LNxDY4IcWqBoi7o4wqBk8e5aRD3Ag",
+      "why": "tampered payload"
+    },
+    {
+      "key": "DS1.eyJ2IjoxLCJwIjoib3RoZXJhcHAiLCJpZCI6ImxpY180OTg2MWI0MWI2MzhjMTI3YzYxZSIsImUiOiJhZGFAZXhhbXBsZS5jb20iLCJuIjoiQWRhIExvdmVsYWNlIiwibSI6MSwidCI6MTc2NDU0NzIwMCwiayI6InN0YW5kYXJkIn0.IntnTDFNj2ilgxWyjq6mInGjwkMkXFRmJbKrrayjl-dgv8yqHbfRqMK7JrCeTh_atW3hbLPqPFbw1MQ-e06iDw",
+      "why": "wrong product"
+    },
+    {
+      "key": "DS1.eyJ2IjoxLCJwIjoiZG9sbHlzY29wZSIsImlkIjoibGljXzQ5ODYxYjQxYjYzOGMxMjdjNjFlIiwiZSI6ImFkYUBleGFtcGxlLmNvbSIsIm4iOiJBZGEgTG92ZWxhY2UiLCJtIjoxLCJ0IjoxNzY0NTQ3MjAwLCJrIjoic3RhbmRhcmQifQ.YbEz6Df_-zrpKFFQM6TAS4lzpQkqwrCSx-QTm-mCtd1WFW_2kDH9dcG3CeorDymt12EKvekwYWtbkLxJDOr9BQ",
+      "why": "signature from another key"
+    },
+    {
+      "key": "DS1.eyJ2IjoxLCJwIjoiZG9sbHlzY29wZSIsImlkIjoibGljXzQ5ODYxYjQxYjYzOGMxMjdjNjFlIiwiZSI6ImFkYUBleGFtcGxlLmNvbSIsIm4iOiJBZGEgTG92ZWxhY2UiLCJtIjoxLCJ0IjoxNzY0NTQ3MjAwLCJrIjoic3RhbmRhcmQifQ.Dh-VOeMtGv5N0e6vegMrd-_nRo7WQg69CLt2Krpgp25ZImMFr3LmwGP87LNxDY4IcWqBoi7o4wqB",
+      "why": "truncated"
+    },
+    {
+      "key": "DS2.eyJ2IjoxLCJwIjoiZG9sbHlzY29wZSIsImlkIjoibGljXzQ5ODYxYjQxYjYzOGMxMjdjNjFlIiwiZSI6ImFkYUBleGFtcGxlLmNvbSIsIm4iOiJBZGEgTG92ZWxhY2UiLCJtIjoxLCJ0IjoxNzY0NTQ3MjAwLCJrIjoic3RhbmRhcmQifQ.KCoornPuhqMdZuJ6BpUK_Nxgv36GphQ2Uc37tytYrGKbqto_-3veegRke9p5xD23ixlkkAsAJVNXAHDW_7jKBQ",
+      "why": "bad prefix"
+    }
+  ]
+}

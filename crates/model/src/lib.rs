@@ -17,7 +17,7 @@ pub use input::{ActivityRegion, Click, CursorKind, CursorSample, CursorShape, In
 pub use library::{Library, LibraryEntry, ProjectDir};
 pub use project::*;
 pub use recording::{AudioTrackMeta, RecordingMeta, SourceKind, VideoTrackMeta};
-pub use settings::{AppSettings, RecordingDefaults};
+pub use settings::{AppSettings, CaptureTarget, RecordingDefaults, ThemePreference};
 pub use timeline::{EditMap, Piece};
 
 /// Current on-disk format versions. Bump when a breaking change lands; loaders migrate older ones.
