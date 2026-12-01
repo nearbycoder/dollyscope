@@ -69,7 +69,14 @@ shortcuts (Z/C/S, ⌘Z/⇧⌘Z, Space, arrows, Delete) mirror the toolbar.
 `pipeline::export` walks output frames on the edited timeline (cuts removed, speed-ups applied),
 decodes the needed source frames (hardware decode where available), composites each on the GPU,
 reads back NV12, and encodes with the best working hardware encoder (probed once at startup:
-VideoToolbox; NVENC / AMF / Media Foundation; VA-API / NVENC). Audio is mixed from mic and system
+VideoToolbox; NVENC / AMF / Media Foundation; VA-API / NVENC). If an encoder rejects its tuned
+settings it is reopened once with its defaults.
+
+Computers without any OS/GPU H.264 encoder (Linux without VA-API H.264, VMs, Windows N) still
+work: recordings fall back to Motion JPEG in the same MP4 container (decoded with an exact
+full-range BT.601 → limited BT.709 conversion), and MP4 export can use Cisco's prebuilt OpenH264,
+downloaded only when the person asks, verified against pinned SHA-256s and re-checked on every load
+(see [docs/openh264.md](docs/openh264.md)). GIF export never needs an H.264 encoder. Audio is mixed from mic and system
 tracks through the same edits and encoded as AAC. GIF export stores only the changed rectangle of each frame, with its own palette. When the
 trial has ended and no license is active, the compositor draws a small watermark. Progress and cancel
 are lock-free counters the UI polls.
