@@ -97,9 +97,9 @@ fn oklab_to_srgb(lab: vec3<f32>) -> vec3<f32> {
 
 // BT.709 limited-range YUV -> sRGB-encoded RGB.
 fn yuv_to_rgb(y: f32, uv: vec2<f32>) -> vec3<f32> {
-    let Y = (y * 255.0 - 16.0) / 219.0;
-    let cb = (uv.x * 255.0 - 128.0) / 224.0;
-    let cr = (uv.y * 255.0 - 128.0) / 224.0;
+    let Y = y * 1.16438356 - 0.07305936;
+    let cb = uv.x * 1.13839286 - 0.57142857;
+    let cr = uv.y * 1.13839286 - 0.57142857;
     return clamp(vec3(Y + 1.5748 * cr, Y - 0.1873 * cb - 0.4681 * cr, Y + 1.8556 * cb), vec3(0.0), vec3(1.0));
 }
 
@@ -170,13 +170,10 @@ fn erf2(x: vec2<f32>) -> vec2<f32> {
     y = y * y;
     return s - s / (y * y);
 }
-fn gauss(x: f32, sigma: f32) -> f32 {
-    return exp(-(x * x) / (2.0 * sigma * sigma)) / (2.5066282746 * sigma);
-}
-fn shadow_x(x: f32, y: f32, sigma: f32, corner: f32, half: vec2<f32>) -> f32 {
+fn shadow_x(x: f32, y: f32, inv_sigma_sqrt2: f32, corner: f32, half: vec2<f32>) -> f32 {
     let delta = min(half.y - corner - abs(y), 0.0);
     let curved = half.x - corner + sqrt(max(0.0, corner * corner - delta * delta));
-    let integral = 0.5 + 0.5 * erf2((x + vec2(-curved, curved)) * (0.70710678 / sigma));
+    let integral = 0.5 + 0.5 * erf2((x + vec2(-curved, curved)) * inv_sigma_sqrt2);
     return integral.y - integral.x;
 }
 fn rounded_box_shadow(lower: vec2<f32>, upper: vec2<f32>, point: vec2<f32>, sigma: f32, corner: f32) -> f32 {
@@ -187,19 +184,30 @@ fn rounded_box_shadow(lower: vec2<f32>, upper: vec2<f32>, point: vec2<f32>, sigm
     let high = p.y + half.y;
     let start = clamp(-3.0 * sigma, low, high);
     let end = clamp(3.0 * sigma, low, high);
-    let step = (end - start) / 4.0;
+    if (end <= start) {
+        return 0.0;
+    }
+    let step = (end - start) * 0.25;
+    let inv_sigma_sqrt2 = 0.70710678 / sigma;
+    let inv_2s2 = -0.5 / (sigma * sigma);
+    let norm = step / (2.5066282746 * sigma);
     var y = start + step * 0.5;
     var v = 0.0;
     for (var i = 0; i < 4; i = i + 1) {
-        v = v + shadow_x(p.x, p.y - y, sigma, corner, half) * gauss(y, sigma) * step;
+        v = v + shadow_x(p.x, p.y - y, inv_sigma_sqrt2, corner, half) * exp((y * y) * inv_2s2);
         y = y + step;
     }
-    return v;
+    return v * norm;
 }
 
 // Samples an NV12 texture pair, averaging over the pixel's footprint when shrinking so small
 // text doesn't shimmer.
 fn sample_nv12(ty: texture_2d<f32>, tuv: texture_2d<f32>, uv: vec2<f32>, texels_per_px: vec2<f32>, tex_size: vec2<f32>) -> vec3<f32> {
+    if (texels_per_px.x <= 2.0 && texels_per_px.y <= 2.0) {
+        let y = textureSampleLevel(ty, samp, uv, 0.0).r;
+        let c = textureSampleLevel(tuv, samp, uv, 0.0).rg;
+        return yuv_to_rgb(y, c);
+    }
     let n = vec2<i32>(clamp(ceil(texels_per_px * 0.5), vec2(1.0), vec2(4.0)));
     var y = 0.0;
     var c = vec2(0.0);
@@ -212,8 +220,8 @@ fn sample_nv12(ty: texture_2d<f32>, tuv: texture_2d<f32>, uv: vec2<f32>, texels_
             c = c + textureSampleLevel(tuv, samp, s, 0.0).rg;
         }
     }
-    let k = f32(n.x * n.y);
-    return yuv_to_rgb(y / k, c / k);
+    let k = 1.0 / f32(n.x * n.y);
+    return yuv_to_rgb(y * k, c * k);
 }
 
 @fragment

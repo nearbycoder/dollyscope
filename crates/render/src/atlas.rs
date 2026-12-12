@@ -31,6 +31,7 @@ pub struct Atlas {
     shelves: Vec<Shelf>,
     next_y: u32,
     slots: HashMap<String, Slot>,
+    generation: u64,
     pub pending: Vec<(Slot, Vec<u8>)>,
 }
 
@@ -42,7 +43,12 @@ impl Default for Atlas {
 
 impl Atlas {
     pub fn new() -> Self {
-        Self { shelves: Vec::new(), next_y: 0, slots: HashMap::new(), pending: Vec::new() }
+        Self { shelves: Vec::new(), next_y: 0, slots: HashMap::new(), generation: 0, pending: Vec::new() }
+    }
+
+    /// Incremented whenever the atlas is cleared so downstream glyph/layout caches invalidate.
+    pub fn generation(&self) -> u64 {
+        self.generation
     }
 
     pub fn get(&self, key: &str) -> Option<Slot> {
@@ -87,6 +93,7 @@ impl Atlas {
         self.next_y = 0;
         self.slots.clear();
         self.pending.clear();
+        self.generation = self.generation.wrapping_add(1);
     }
 }
 

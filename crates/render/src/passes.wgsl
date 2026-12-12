@@ -27,9 +27,9 @@ fn vs(@builtin(vertex_index) vi: u32) -> VOut {
 }
 
 fn yuv_to_rgb(y: f32, uv: vec2<f32>) -> vec3<f32> {
-    let Y = (y * 255.0 - 16.0) / 219.0;
-    let cb = (uv.x * 255.0 - 128.0) / 224.0;
-    let cr = (uv.y * 255.0 - 128.0) / 224.0;
+    let Y = y * 1.16438356 - 0.07305936;
+    let cb = uv.x * 1.13839286 - 0.57142857;
+    let cr = uv.y * 1.13839286 - 0.57142857;
     return clamp(vec3(Y + 1.5748 * cr, Y - 0.1873 * cb - 0.4681 * cr, Y + 1.8556 * cb), vec3(0.0), vec3(1.0));
 }
 
@@ -53,14 +53,16 @@ fn fs_cover(v: VOut) -> @location(0) vec4<f32> {
 fn fs_blur(v: VOut) -> @location(0) vec4<f32> {
     let dir = pr.a.xy;
     let sigma = max(pr.a.z, 0.5);
-    var acc = vec4(0.0);
-    var wsum = 0.0;
-    // Linear-sampled taps: 9 fetches cover ±16 texels.
-    for (var i = -8; i <= 8; i = i + 1) {
+    let inv_2s2 = -0.5 / (sigma * sigma);
+    var acc = textureSampleLevel(src, samp, v.uv, 0.0);
+    var wsum = 1.0;
+    // Symmetric linear-sampled taps: 8 exp() evaluations cover ±16 texels.
+    for (var i = 1; i <= 8; i = i + 1) {
         let x = f32(i) * 2.0;
-        let w = exp(-(x * x) / (2.0 * sigma * sigma));
-        acc = acc + textureSampleLevel(src, samp, v.uv + dir * x, 0.0) * w;
-        wsum = wsum + w;
+        let w = exp((x * x) * inv_2s2);
+        let off = dir * x;
+        acc = acc + (textureSampleLevel(src, samp, v.uv + off, 0.0) + textureSampleLevel(src, samp, v.uv - off, 0.0)) * w;
+        wsum = wsum + 2.0 * w;
     }
     return acc / wsum;
 }
@@ -72,7 +74,7 @@ fn luma(c: vec3<f32>) -> f32 {
 @fragment
 fn fs_y(v: VOut) -> @location(0) vec4<f32> {
     let c = textureSampleLevel(src, samp, v.uv, 0.0).rgb;
-    return vec4((16.0 + 219.0 * luma(c)) / 255.0, 0.0, 0.0, 1.0);
+    return vec4(0.06274510 + 0.85882353 * luma(c), 0.0, 0.0, 1.0);
 }
 
 @fragment
@@ -80,7 +82,5 @@ fn fs_uv(v: VOut) -> @location(0) vec4<f32> {
     // The target is half size, so a bilinear tap at this texel's centre averages a 2×2 block.
     let c = textureSampleLevel(src, samp, v.uv, 0.0).rgb;
     let y = luma(c);
-    let cb = (c.b - y) / 1.8556;
-    let cr = (c.r - y) / 1.5748;
-    return vec4((128.0 + 224.0 * cb) / 255.0, (128.0 + 224.0 * cr) / 255.0, 0.0, 1.0);
+    return vec4(0.50196078 + 0.47339006 * (c.b - y), 0.50196078 + 0.55780199 * (c.r - y), 0.0, 1.0);
 }

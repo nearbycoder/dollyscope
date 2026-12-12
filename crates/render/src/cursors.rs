@@ -50,45 +50,53 @@ fn rasterize(svg: &str, px: u32) -> Option<Vec<u8>> {
 fn shadow_of(rgba: &[u8], w: u32, h: u32, radius: u32) -> (u32, u32, Vec<u8>) {
     let pad = radius * 2;
     let (sw, sh) = (w + pad * 2, h + pad * 2);
-    let mut a = vec![0f32; (sw * sh) as usize];
-    for y in 0..h {
-        for x in 0..w {
-            a[((y + pad) * sw + x + pad) as usize] = rgba[((y * w + x) * 4 + 3) as usize] as f32 / 255.0;
+    let (sw_u, sh_u, r_u, diam_u) = (sw as usize, sh as usize, radius as usize, (2 * radius) as usize);
+    let mut a = vec![0f32; sw_u * sh_u];
+    for y in 0..h as usize {
+        let dst_row = (y + pad as usize) * sw_u + pad as usize;
+        let src_row = y * w as usize * 4;
+        for x in 0..w as usize {
+            a[dst_row + x] = rgba[src_row + x * 4 + 3] as f32 * (1.0 / 255.0);
         }
     }
     // Three box blurs approximate a Gaussian.
+    let inv_k = 1.0 / (2 * radius + 1) as f32;
     let mut tmp = vec![0f32; a.len()];
     for _ in 0..3 {
-        for y in 0..sh {
-            let mut acc = 0.0;
-            for x in 0..(sw + radius) {
-                if x < sw {
-                    acc += a[(y * sw + x) as usize];
+        for y in 0..sh_u {
+            let row = y * sw_u;
+            let mut acc = 0.0f32;
+            for x in 0..(sw_u + r_u) {
+                if x < sw_u {
+                    acc += a[row + x];
                 }
-                if x > 2 * radius {
-                    acc -= a[(y * sw + x - 2 * radius - 1) as usize];
+                if x > diam_u {
+                    acc -= a[row + x - diam_u - 1];
                 }
-                if x >= radius {
-                    tmp[(y * sw + x - radius) as usize] = acc / (2 * radius + 1) as f32;
+                if x >= r_u {
+                    tmp[row + x - r_u] = acc * inv_k;
                 }
             }
         }
-        for x in 0..sw {
-            let mut acc = 0.0;
-            for y in 0..(sh + radius) {
-                if y < sh {
-                    acc += tmp[(y * sw + x) as usize];
+        for x in 0..sw_u {
+            let mut acc = 0.0f32;
+            for y in 0..(sh_u + r_u) {
+                if y < sh_u {
+                    acc += tmp[y * sw_u + x];
                 }
-                if y > 2 * radius {
-                    acc -= tmp[((y - 2 * radius - 1) * sw + x) as usize];
+                if y > diam_u {
+                    acc -= tmp[(y - diam_u - 1) * sw_u + x];
                 }
-                if y >= radius {
-                    a[((y - radius) * sw + x) as usize] = acc / (2 * radius + 1) as f32;
+                if y >= r_u {
+                    a[(y - r_u) * sw_u + x] = acc * inv_k;
                 }
             }
         }
     }
-    let out = a.iter().flat_map(|&v| [0u8, 0, 0, (v.clamp(0.0, 1.0) * 255.0) as u8]).collect();
+    let mut out = vec![0u8; a.len() * 4];
+    for (dst, &v) in out.chunks_exact_mut(4).zip(a.iter()) {
+        dst[3] = (v.clamp(0.0, 1.0) * 255.0) as u8;
+    }
     (sw, sh, out)
 }
 
@@ -102,19 +110,30 @@ fn premultiply(rgba: &mut [u8]) {
 }
 
 fn add(atlas: &mut Atlas, key: &str, w: u32, h: u32, rgba: Vec<u8>, hotspot: [f32; 2], px_per_point: f32) -> Option<CursorArt> {
+    let shadow_key = format!("{key}:shadow");
+    if let Some(slot) = atlas.get(key) {
+        return Some(CursorArt { slot, shadow: atlas.get(&shadow_key), hotspot, px_per_point });
+    }
     let radius = (w.max(h) / 40).max(1);
     let (sw, sh, shadow) = shadow_of(&rgba, w, h, radius);
     let slot = atlas.insert(key, w, h, rgba)?;
-    let shadow = atlas.insert(&format!("{key}:shadow"), sw, sh, shadow);
+    let shadow = atlas.insert(&shadow_key, sw, sh, shadow);
     Some(CursorArt { slot, shadow, hotspot, px_per_point })
 }
 
 fn builtin_art(atlas: &mut Atlas, kind: CursorKind) -> Option<CursorArt> {
     let (svg, hot) = builtin(kind)?;
     let key = format!("cursor:builtin:{kind:?}");
-    let rgba = rasterize(svg, ART_PX)?;
     let k = ART_PX as f32 / 32.0;
-    add(atlas, &key, ART_PX, ART_PX, rgba, [hot[0] * k, hot[1] * k], ART_PX as f32 / ART_POINTS)
+    let hotspot = [hot[0] * k, hot[1] * k];
+    let px_per_point = ART_PX as f32 / ART_POINTS;
+    // Fast path: skip SVG parsing, rasterization, and 3-pass shadow blur when already cached.
+    if let Some(slot) = atlas.get(&key) {
+        let shadow = atlas.get(&format!("{key}:shadow"));
+        return Some(CursorArt { slot, shadow, hotspot, px_per_point });
+    }
+    let rgba = rasterize(svg, ART_PX)?;
+    add(atlas, &key, ART_PX, ART_PX, rgba, hotspot, px_per_point)
 }
 
 /// Loads one image per recorded cursor shape (index = shape id).
@@ -127,16 +146,20 @@ pub fn load(atlas: &mut Atlas, shapes: &[CursorShape], project_dir: Option<&Path
             if crisp && let Some(art) = builtin_art(atlas, shape.kind) {
                 return Some(art);
             }
-            if let (Some(dir), Some(file)) = (project_dir, &shape.image)
-                && let Ok(img) = image::open(dir.join(file))
-            {
-                let img = img.to_rgba8();
-                let (w, h) = img.dimensions();
-                let mut rgba = img.into_raw();
-                premultiply(&mut rgba);
+            if let (Some(dir), Some(file)) = (project_dir, &shape.image) {
                 let key = format!("cursor:{}:{i}:{file}", dir.display());
-                if let Some(art) = add(atlas, &key, w, h, rgba, shape.hotspot, shape.scale.max(0.5)) {
-                    return Some(art);
+                let scale = shape.scale.max(0.5);
+                if let Some(slot) = atlas.get(&key) {
+                    return Some(CursorArt { slot, shadow: atlas.get(&format!("{key}:shadow")), hotspot: shape.hotspot, px_per_point: scale });
+                }
+                if let Ok(img) = image::open(dir.join(file)) {
+                    let img = img.to_rgba8();
+                    let (w, h) = img.dimensions();
+                    let mut rgba = img.into_raw();
+                    premultiply(&mut rgba);
+                    if let Some(art) = add(atlas, &key, w, h, rgba, shape.hotspot, scale) {
+                        return Some(art);
+                    }
                 }
             }
             builtin_art(atlas, shape.kind).or(fallback)
