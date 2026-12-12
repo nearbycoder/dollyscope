@@ -238,6 +238,11 @@ impl VideoDecoder {
         Ok(self.current.as_ref().or(self.ahead.as_ref()).map(|(g, f)| (f, *g)))
     }
 
+    /// Borrows the most recently selected frame and its monotonic ID without decoding.
+    pub fn current_ref(&self) -> Option<(&DecodedFrame, u64)> {
+        self.current.as_ref().or(self.ahead.as_ref()).map(|(g, f)| (f, *g))
+    }
+
     /// The frame showing at `t` (the last one with pts ≤ t). Prefer [`VideoDecoder::frame_ref_at`]
     /// on hot paths to avoid cloning the frame buffers.
     pub fn frame_at(&mut self, t: f64) -> Result<Option<DecodedFrame>> {

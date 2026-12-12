@@ -27,10 +27,14 @@ struct Request {
     size: (u32, u32),
 }
 
+struct State {
+    next: Option<Request>,
+    stop: bool,
+}
+
 struct Shared {
-    next: Mutex<Option<Request>>,
+    state: Mutex<State>,
     wake: Condvar,
-    stop: Mutex<bool>,
 }
 
 pub struct PreviewRenderer {
@@ -46,7 +50,7 @@ impl PreviewRenderer {
         let gpu = renderer.gpu().describe();
         let sources = Sources::open(op)?;
         let dir = op.dir.clone();
-        let shared = Arc::new(Shared { next: Mutex::new(None), wake: Condvar::new(), stop: Mutex::new(false) });
+        let shared = Arc::new(Shared { state: Mutex::new(State { next: None, stop: false }), wake: Condvar::new() });
         let sh = shared.clone();
         let thread = std::thread::Builder::new()
             .name("dollyscope-preview".into())
@@ -57,7 +61,7 @@ impl PreviewRenderer {
 
     /// Asks for the frame at output time `t` at `size` pixels. Replaces any pending request.
     pub fn request(&self, comp: Arc<Composition>, t: f64, size: (u32, u32)) {
-        *self.shared.next.lock() = Some(Request { comp, t, size });
+        self.shared.state.lock().next = Some(Request { comp, t, size });
         self.shared.wake.notify_one();
     }
 
@@ -68,7 +72,7 @@ impl PreviewRenderer {
 
 impl Drop for PreviewRenderer {
     fn drop(&mut self) {
-        *self.shared.stop.lock() = true;
+        self.shared.state.lock().stop = true;
         self.shared.wake.notify_all();
         if let Some(t) = self.thread.take() {
             let _ = t.join();
@@ -77,32 +81,29 @@ impl Drop for PreviewRenderer {
 }
 
 fn run(sh: Arc<Shared>, mut renderer: Renderer, mut sources: Sources, dir: model::ProjectDir, mut deliver: impl FnMut(PreviewFrame)) {
-    let mut cursors_for: Option<*const Composition> = None;
     loop {
         let req = {
-            let mut next = sh.next.lock();
+            let mut st = sh.state.lock();
             loop {
-                if *sh.stop.lock() {
+                if st.stop {
                     return;
                 }
-                if let Some(r) = next.take() {
+                if let Some(r) = st.next.take() {
                     break r;
                 }
-                sh.wake.wait_for(&mut next, std::time::Duration::from_millis(250));
+                sh.wake.wait(&mut st);
             }
         };
         let started = std::time::Instant::now();
         let comp = &req.comp;
-        if cursors_for != Some(Arc::as_ptr(comp)) {
-            renderer.prepare_cursors(comp, Some(dir.path()));
-            cursors_for = Some(Arc::as_ptr(comp));
-        }
+        renderer.prepare_cursors(comp, Some(dir.path()));
         let state = comp.frame(req.t);
         let cam_t = state.webcam.as_ref().map(|w| w.t);
         if let Err(e) = sources.seek(state.t_src, cam_t) {
             log::warn!("preview decode at {:.3}: {e}", state.t_src);
         }
-        renderer.render(comp, &state, sources.render_sources(state.webcam.is_some()), req.size);
+        let (src, ids) = sources.render_sources_and_ids(state.webcam.is_some());
+        renderer.render_with_ids(comp, &state, src, ids, req.size);
         let rgba = renderer.read_rgba();
         deliver(PreviewFrame { t_out: req.t, width: req.size.0.max(2), height: req.size.1.max(2), rgba, ms: started.elapsed().as_secs_f64() * 1000.0 });
     }
