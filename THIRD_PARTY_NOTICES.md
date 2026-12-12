@@ -157,7 +157,7 @@ The full SIL Open Font License 1.1 text is included below (under "SIL Open Font 
 The Rust crates compiled into Dollyscope, grouped by license, with each license's full text. Crates
 offered under a choice of licenses are listed under the license Dollyscope uses.
 
-- **MIT License**: 414 crates
+- **MIT License**: 417 crates
 - **ISC License**: 24 crates
 - **Unicode License v3**: 23 crates
 - **Apache License 2.0**: 22 crates
@@ -664,7 +664,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### Apache License 2.0
 
-Used by: moxcms 0.8.1, pxfm 0.1.30
+Used by: moxcms 0.8.2, pxfm 0.2.1
 
 ```text
                                  Apache License
@@ -1905,7 +1905,7 @@ Apache License
 
 ### Apache License 2.0
 
-Used by: ab_glyph 0.2.32, ab_glyph_rasterizer 0.1.10, blake3 1.8.9, nokhwa-bindings-linux 0.1.4, nokhwa-bindings-macos 0.2.4, nokhwa-bindings-windows 0.4.6, nokhwa-core 0.1.9, owned_ttf_parser 0.25.1, spirv 0.4.0+sdk-1.4.341.0
+Used by: ab_glyph 0.2.33, ab_glyph_rasterizer 0.1.10, blake3 1.8.9, nokhwa-bindings-linux 0.1.4, nokhwa-bindings-macos 0.2.4, nokhwa-bindings-windows 0.4.6, nokhwa-core 0.1.9, owned_ttf_parser 0.25.3, spirv 0.4.0+sdk-1.4.341.0
 
 ```text
 Apache License
@@ -3604,7 +3604,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### Boost Software License 1.0
 
-Used by: clipboard-win 5.4.3
+Used by: clipboard-win 5.5.0
 
 ```text
 Boost Software License - Version 1.0 - August 17th, 2003
@@ -4486,7 +4486,7 @@ Used by: uds_windows 1.2.1
 
 ### MIT License
 
-Used by: atomic-waker 1.1.2, futures-lite 2.6.1
+Used by: atomic-waker 1.1.2, futures-lite 2.7.0
 
 ```text
 ===============================================================================
@@ -4701,7 +4701,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: cfg-if 0.1.10, cfg-if 1.0.5, rustc-demangle 0.1.28, scoped-tls 1.0.1, socket2 0.6.5, stacker 0.1.25
+Used by: cfg-if 0.1.10, cfg-if 1.0.5, rustc-demangle 0.1.28, scoped-tls 1.0.1, socket2 0.6.7, stacker 0.1.25
 
 ```text
 Copyright (c) 2014 Alex Crichton
@@ -4734,7 +4734,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: mio 1.2.5
+Used by: mio 1.2.6
 
 ```text
 Copyright (c) 2014 Carl Lerche and other MIO contributors
@@ -5108,7 +5108,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: unicode-segmentation 1.13.3, unicode-width 0.2.3
+Used by: unicode-segmentation 1.14.0, unicode-width 0.2.3
 
 ```text
 Copyright (c) 2015 The Rust Project Developers
@@ -5388,7 +5388,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: rustls 0.23.46
+Used by: rustls 0.23.49
 
 ```text
 Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
@@ -5487,7 +5487,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: indexmap 2.14.2
+Used by: indexmap 2.15.0
 
 ```text
 Copyright (c) 2016--2017
@@ -5773,7 +5773,7 @@ SOFTWARE.
 
 ### MIT License
 
-Used by: http 1.5.0
+Used by: http 1.6.0
 
 ```text
 Copyright (c) 2017 http-rs authors
@@ -5806,7 +5806,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: signal-hook-registry 1.4.8
+Used by: signal-hook-registry 1.4.9
 
 ```text
 Copyright (c) 2017 tokio-jsonrpc developers
@@ -6038,7 +6038,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: ahash 0.8.15
+Used by: ahash 0.8.17
 
 ```text
 Copyright (c) 2018 Tom Kaitchuck
@@ -6185,7 +6185,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: dirs-sys 0.5.0, dirs 6.0.0
+Used by: dirs-sys 0.5.0, dirs 7.0.0
 
 ```text
 Copyright (c) 2018-2019 dirs-rs contributors
@@ -6246,7 +6246,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: block-buffer 0.12.1
+Used by: block-buffer 0.12.2
 
 ```text
 Copyright (c) 2018-2025 The RustCrypto Project Developers
@@ -6345,7 +6345,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: getrandom 0.4.3
+Used by: getrandom 0.4.4
 
 ```text
 Copyright (c) 2018-2026 The rust-random Project Developers
@@ -6544,7 +6544,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: tracing-attributes 0.1.31, tracing-core 0.1.36, tracing 0.1.44
+Used by: tracing-attributes 0.1.32, tracing-core 0.1.37, tracing 0.1.44
 
 ```text
 Copyright (c) 2019 Tokio Contributors
@@ -6889,7 +6889,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: cpufeatures 0.3.1
+Used by: const-oid 0.10.3, cpufeatures 0.3.2
 
 ```text
 Copyright (c) 2020-2026 The RustCrypto Project Developers
@@ -7143,7 +7143,7 @@ SOFTWARE.
 
 ### MIT License
 
-Used by: hybrid-array 0.4.15
+Used by: hybrid-array 0.4.16
 
 ```text
 Copyright (c) 2022-2026 The RustCrypto Project Developers
@@ -7448,7 +7448,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: zruntime 0.2.4
+Used by: zruntime 0.2.5
 
 ```text
 Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors
@@ -7748,7 +7748,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: parlance 0.1.1, parley 0.12.0, parley_data 0.12.0
+Used by: parlance 0.1.2, parley 0.12.0, parley_data 0.12.0
 
 ```text
 Copyright 2020 the Parley Authors
@@ -7816,7 +7816,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: ureq-proto 0.7.1
+Used by: ureq-proto 0.7.2
 
 ```text
 Copyright 2022 Martin Algesten
@@ -8483,7 +8483,7 @@ SOFTWARE.
 
 ### MIT License
 
-Used by: xcursor 0.3.11
+Used by: xcursor 0.3.12
 
 ```text
 MIT License
@@ -8702,7 +8702,7 @@ SOFTWARE.
 
 ### MIT License
 
-Used by: rune 0.0.1, accesskit_atspi_common 0.21.1, accesskit_macos 0.27.2, accesskit_windows 0.35.2, rune-core 0.0.1, rune-edit 0.0.1, rune-gpu 0.0.1, rune-highlights 0.0.1, rune-image 0.0.1, rune-kit 0.0.1, rune-mac 0.0.1, rune-media 0.0.1, rune-notify 0.0.1, rune-spell 0.0.1, rune-taffy 0.0.1, rune-text 0.0.1, accesskit 0.25.2, accesskit_consumer 0.39.2, accesskit_unix 0.24.1, block2 0.5.1, block2 0.6.2, block 0.1.6, cookie-factory 0.3.3, dasp_sample 0.11.0, dispatch2 0.3.1, dispatch 0.2.0, dpi 0.1.2, libm 0.2.16, malloc_buf 0.0.6, objc-sys 0.3.5, objc2-app-kit 0.2.2, objc2-app-kit 0.3.2, objc2-audio-toolbox 0.3.2, objc2-av-foundation 0.3.2, objc2-core-audio-types 0.3.2, objc2-core-audio 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-core-media 0.3.2, objc2-core-text 0.3.2, objc2-core-video 0.3.2, objc2-encode 4.1.0, objc2-foundation 0.2.2, objc2-foundation 0.3.2, objc2-io-surface 0.3.2, objc2-metal 0.3.2, objc2-quartz-core 0.3.2, objc2 0.5.3, objc2 0.6.5, objc_exception 0.1.2, profiling 1.0.18, taffy 0.15.1, v4l2-sys-mit 0.3.0, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.52.0, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows 0.62.2, windows_x86_64_gnu 0.52.6, windows_x86_64_msvc 0.52.6
+Used by: rune 0.0.1, accesskit_atspi_common 0.21.1, accesskit_macos 0.27.2, accesskit_windows 0.35.2, rune-core 0.0.1, rune-edit 0.0.1, rune-gpu 0.0.1, rune-highlights 0.0.1, rune-image 0.0.1, rune-kit 0.0.1, rune-mac 0.0.1, rune-media 0.0.1, rune-notify 0.0.1, rune-spell 0.0.1, rune-taffy 0.0.1, rune-text 0.0.1, accesskit 0.25.2, accesskit_consumer 0.39.3, accesskit_unix 0.24.1, block2 0.5.1, block2 0.6.2, block 0.1.6, cookie-factory 0.3.3, dasp_sample 0.11.0, dispatch2 0.3.1, dispatch 0.2.0, dpi 0.1.2, libm 0.2.16, malloc_buf 0.0.6, objc-sys 0.3.5, objc2-app-kit 0.2.2, objc2-app-kit 0.3.2, objc2-audio-toolbox 0.3.2, objc2-av-foundation 0.3.2, objc2-core-audio-types 0.3.2, objc2-core-audio 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-core-media 0.3.2, objc2-core-text 0.3.2, objc2-core-video 0.3.2, objc2-encode 4.1.0, objc2-foundation 0.2.2, objc2-foundation 0.3.2, objc2-io-surface 0.3.2, objc2-metal 0.3.2, objc2-quartz-core 0.3.2, objc2 0.5.3, objc2 0.6.5, objc_exception 0.1.2, profiling 1.0.18, taffy 0.15.1, v4l2-sys-mit 0.3.0, windows-collections 0.3.2, windows-core 0.62.2, windows-future 0.3.2, windows-implement 0.60.2, windows-interface 0.59.3, windows-link 0.101.0, windows-link 0.2.1, windows-numerics 0.3.1, windows-registry 0.6.1, windows-result 0.4.1, windows-strings 0.5.1, windows-sys 0.101.0, windows-sys 0.52.0, windows-sys 0.59.0, windows-sys 0.61.2, windows-targets 0.52.6, windows-threading 0.2.1, windows 0.62.2, windows_x86_64_gnu 0.52.6, windows_x86_64_msvc 0.52.6
 
 ```text
 MIT License
@@ -8757,7 +8757,7 @@ SOFTWARE.
 
 ### MIT License
 
-Used by: tokio 1.54.1
+Used by: tokio 1.54.2
 
 ```text
 MIT License
@@ -8909,7 +8909,7 @@ SOFTWARE.
 
 ### MIT License
 
-Used by: fdeflate 0.3.7, image-webp 0.2.4, image 0.25.10
+Used by: fdeflate 0.3.7, image-webp 0.2.5, image 0.25.10
 
 ```text
 MIT License
@@ -9051,7 +9051,7 @@ OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: flume 0.11.1, rustc-hash 2.1.3
+Used by: flume 0.11.1, rustc-hash 2.1.4
 
 ```text
 Permission is hereby granted, free of charge, to any
@@ -9081,7 +9081,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: adler2 2.0.1, async-channel 2.5.0, async-executor 1.14.1, async-io 2.6.0, async-lock 3.5.0, async-process 2.5.0, async-signal 0.2.14, async-task 4.7.1, async-trait 0.1.92, atomic-waker 1.1.2, blocking 1.7.0, concurrent-queue 2.5.0, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, endi 1.1.1, event-listener-strategy 0.5.4, event-listener 5.4.2, fastrand 2.5.0, futures-lite 2.6.1, itoa 1.0.19, khronos-egl 6.0.0, lazy_static 1.5.1, linux-raw-sys 0.12.1, linux-raw-sys 0.4.15, once_cell 1.21.4, ordered-stream 0.2.0, parking 2.2.1, paste 1.0.15, pin-project-lite 0.2.18, piper 0.2.5, polling 3.11.0, portable-atomic 1.15.0, proc-macro-crate 3.5.0, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 1.1.0, rustix 0.38.44, rustix 1.1.6, serde 1.0.229, serde_core 1.0.229, serde_derive 1.0.229, serde_json 1.0.154, serde_repr 0.1.21, smol_str 0.2.2, syn 2.0.119, syn 3.0.10, thiserror-impl 1.0.69, thiserror-impl 2.0.21, thiserror 1.0.69, thiserror 2.0.21, unicode-ident 1.0.27, utf8-zero 0.8.1, x11-dl 2.21.0, zbus-lockstep-macros 0.5.2, zbus-lockstep 0.5.2, zmij 1.0.23, zvariant_utils 4.2.0
+Used by: adler2 2.0.1, async-channel 2.5.0, async-executor 1.14.1, async-io 2.6.0, async-lock 3.5.0, async-process 2.6.0, async-signal 0.2.15, async-task 4.8.0, async-trait 0.1.92, atomic-waker 1.1.2, blocking 1.7.0, concurrent-queue 2.5.0, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, endi 1.1.1, event-listener-strategy 0.5.4, event-listener 5.4.2, fastrand 2.5.0, futures-lite 2.7.0, itoa 1.0.19, khronos-egl 6.0.0, lazy_static 1.5.1, linux-raw-sys 0.12.1, linux-raw-sys 0.4.15, once_cell 1.21.4, ordered-stream 0.2.0, parking 2.2.1, paste 1.0.15, pin-project-lite 0.2.19, piper 0.2.5, polling 3.12.0, portable-atomic 1.15.0, proc-macro-crate 3.5.0, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 1.1.0, rustix 0.38.44, rustix 1.1.6, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, serde_repr 0.1.21, smol_str 0.2.2, syn 2.0.119, syn 3.0.10, thiserror-impl 1.0.69, thiserror-impl 2.0.21, thiserror 1.0.69, thiserror 2.0.21, unicode-ident 1.0.27, utf8-zero 0.8.1, x11-dl 2.21.0, zbus-lockstep-macros 0.5.2, zbus-lockstep 0.5.2, zmij 1.0.23, zvariant_utils 4.2.0
 
 ```text
 Permission is hereby granted, free of charge, to any
@@ -9199,7 +9199,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: raw-window-metal 1.1.0, siphasher 1.0.4
+Used by: raw-window-metal 1.1.0, siphasher 1.0.5
 
 ```text
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -9252,7 +9252,7 @@ SOFTWARE.
 
 ### MIT License
 
-Used by: tracing-core 0.1.36
+Used by: tracing-core 0.1.37
 
 ```text
 The MIT License (MIT)
@@ -9367,7 +9367,7 @@ THE SOFTWARE.
 
 ### MIT License
 
-Used by: byteorder-lite 0.1.0, memchr 2.8.3
+Used by: byteorder-lite 0.1.0, memchr 2.8.4
 
 ```text
 The MIT License (MIT)
@@ -9634,7 +9634,7 @@ SOFTWARE.
 
 ### MIT License
 
-Used by: screencapturekit 12.0.0
+Used by: screencapturekit 12.0.2
 
 ```text
 The MIT License (MIT)
@@ -9774,7 +9774,7 @@ SOFTWARE.
 
 ### MIT License
 
-Used by: os_pipe 1.2.3
+Used by: os_pipe 1.2.4
 
 ```text
 The MIT License (MIT)
