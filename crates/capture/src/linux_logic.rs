@@ -601,7 +601,17 @@ pub(crate) fn key_down(keys: &[u8; 32], keycode: u8) -> bool {
 
 /// Key codes down in `now` but not in `before`.
 pub(crate) fn newly_pressed(before: &[u8; 32], now: &[u8; 32]) -> Vec<u8> {
-    (0..=255u8).filter(|&k| key_down(now, k) && !key_down(before, k)).collect()
+    let mut out = Vec::new();
+    for (byte_idx, (&b, &n)) in before.iter().zip(now).enumerate() {
+        let mut diff = n & !b;
+        let base = (byte_idx as u8) << 3;
+        while diff != 0 {
+            let bit = diff.trailing_zeros() as u8;
+            out.push(base + bit);
+            diff &= diff - 1;
+        }
+    }
+    out
 }
 
 // ---- pixels ----
@@ -715,11 +725,8 @@ impl Scaler {
         let Some((_, plan)) = &self.plan else { return false };
         match plan {
             Plan::Copy => copy(src, dst, swap_rb),
-            Plan::Box(k) => box_shrink(src, dst, *k),
-            Plan::Area(h, v) => area(src, dst, h, v, &mut self.tmp, &mut self.acc),
-        }
-        if swap_rb && !matches!(plan, Plan::Copy) {
-            swap_red_blue(dst);
+            Plan::Box(k) => box_shrink(src, dst, *k, swap_rb),
+            Plan::Area(h, v) => area(src, dst, h, v, &mut self.tmp, &mut self.acc, swap_rb),
         }
         true
     }
@@ -740,7 +747,7 @@ fn copy(src: &Image, dst: &mut ImageMut, swap_rb: bool) {
     }
 }
 
-fn box_shrink(src: &Image, dst: &mut ImageMut, k: usize) {
+fn box_shrink(src: &Image, dst: &mut ImageMut, k: usize, swap_rb: bool) {
     let (dw, dh) = (dst.width as usize, dst.height as usize);
     let (n, half) = ((k * k) as u32, (k * k / 2) as u32);
     for y in 0..dh {
@@ -755,14 +762,20 @@ fn box_shrink(src: &Image, dst: &mut ImageMut, k: usize) {
                     }
                 }
             }
-            for c in 0..4 {
-                px[c] = ((acc[c] + half) / n) as u8;
+            let r0 = ((acc[0] + half) / n) as u8;
+            let g = ((acc[1] + half) / n) as u8;
+            let b0 = ((acc[2] + half) / n) as u8;
+            let a = ((acc[3] + half) / n) as u8;
+            if swap_rb {
+                px.copy_from_slice(&[b0, g, r0, a]);
+            } else {
+                px.copy_from_slice(&[r0, g, b0, a]);
             }
         }
     }
 }
 
-fn area(src: &Image, dst: &mut ImageMut, h: &Axis, v: &Axis, tmp: &mut Vec<u8>, acc: &mut Vec<u32>) {
+fn area(src: &Image, dst: &mut ImageMut, h: &Axis, v: &Axis, tmp: &mut Vec<u8>, acc: &mut Vec<u32>, swap_rb: bool) {
     let (sh, dw, dh) = (src.height as usize, dst.width as usize, dst.height as usize);
     let row = dw * 4;
     // Horizontal pass: every source row to the output width.
@@ -783,7 +796,7 @@ fn area(src: &Image, dst: &mut ImageMut, h: &Axis, v: &Axis, tmp: &mut Vec<u8>, 
             }
         }
     }
-    // Vertical pass: weighted sums of the horizontally scaled rows.
+    // Vertical pass: weighted sums of the horizontally scaled rows (with optional R/B swap fused).
     acc.resize(row, 0);
     for (y, &(start, off, n)) in v.spans.iter().enumerate().take(dh) {
         acc.fill(0);
@@ -794,17 +807,17 @@ fn area(src: &Image, dst: &mut ImageMut, h: &Axis, v: &Axis, tmp: &mut Vec<u8>, 
             }
         }
         let d = &mut dst.data[y * dst.stride..y * dst.stride + row];
-        for (o, &a) in d.iter_mut().zip(acc.iter()) {
-            *o = ((a + ONE / 2) >> 14) as u8;
-        }
-    }
-}
-
-fn swap_red_blue(dst: &mut ImageMut) {
-    let row = dst.width as usize * 4;
-    for y in 0..dst.height as usize {
-        for px in dst.data[y * dst.stride..y * dst.stride + row].chunks_exact_mut(4) {
-            px.swap(0, 2);
+        if swap_rb {
+            for (dp, ap) in d.chunks_exact_mut(4).zip(acc.chunks_exact(4)) {
+                dp[0] = ((ap[2] + ONE / 2) >> 14) as u8;
+                dp[1] = ((ap[1] + ONE / 2) >> 14) as u8;
+                dp[2] = ((ap[0] + ONE / 2) >> 14) as u8;
+                dp[3] = ((ap[3] + ONE / 2) >> 14) as u8;
+            }
+        } else {
+            for (o, &a) in d.iter_mut().zip(acc.iter()) {
+                *o = ((a + ONE / 2) >> 14) as u8;
+            }
         }
     }
 }

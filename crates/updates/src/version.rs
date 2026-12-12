@@ -12,10 +12,20 @@ pub struct Version {
 
 impl Version {
     pub fn parse(s: &str) -> Option<Self> {
-        let s = s.trim().trim_start_matches('v');
+        let s = s.trim();
+        let s = s.strip_prefix('v').unwrap_or(s);
         let s = s.split('+').next()?;
         let (core, pre) = match s.split_once('-') {
-            Some((c, p)) => (c, p.split('.').map(String::from).collect()),
+            Some((c, p)) => {
+                if p.is_empty() {
+                    return None;
+                }
+                let parts: Vec<String> = p.split('.').map(String::from).collect();
+                if parts.iter().any(String::is_empty) {
+                    return None;
+                }
+                (c, parts)
+            }
             None => (s, Vec::new()),
         };
         let mut it = core.split('.');
@@ -89,5 +99,8 @@ mod tests {
         assert_eq!(v("2.3.4-beta.1").to_string(), "2.3.4-beta.1");
         assert!(Version::parse("one").is_none());
         assert!(Version::parse("1.2.3.4").is_none());
+        assert!(Version::parse("vv1.0.0").is_none());
+        assert!(Version::parse("1.0.0-").is_none());
+        assert!(Version::parse("1.0.0-beta..1").is_none());
     }
 }

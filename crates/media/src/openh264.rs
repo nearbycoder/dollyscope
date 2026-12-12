@@ -132,8 +132,18 @@ fn part_path(dir: &Path, bin: &Binary) -> PathBuf {
     dir.join(format!("{}.part", bin.file))
 }
 
+fn hex_digest(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        s.push(HEX[(b >> 4) as usize] as char);
+        s.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    s
+}
+
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+    hex_digest(&Sha256::digest(bytes))
 }
 
 /// Whether `bin` is unpacked in `dir` and passed verification when it was installed. (Loading
@@ -169,7 +179,7 @@ pub fn install(download: impl Read, dir: &Path, bin: &Binary, mut progress: impl
             progress(p);
         }
     }
-    let digest: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    let digest = hex_digest(&hasher.finalize());
     if compressed.len() as u64 != bin.bz2_size || digest != bin.bz2_sha256 {
         return Err(InstallError::Checksum);
     }
