@@ -8,6 +8,8 @@
 //! would. Chroma never depends on luma (grey stays grey in every space), so chroma converts at
 //! chroma resolution; luma takes a small correction from its 2×2 block's chroma.
 
+use std::sync::OnceLock;
+
 /// The YCbCr matrix (luma weights) of a picture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Matrix {
@@ -40,6 +42,18 @@ impl YuvSpace {
     pub const VIDEO: YuvSpace = YuvSpace { matrix: Matrix::Bt709, full_range: false };
     /// Baseline JPEG (JFIF): BT.601, full range.
     pub const JPEG: YuvSpace = YuvSpace { matrix: Matrix::Bt601, full_range: true };
+
+    const ALL: [YuvSpace; 4] = [
+        YuvSpace { matrix: Matrix::Bt601, full_range: false },
+        YuvSpace { matrix: Matrix::Bt601, full_range: true },
+        YuvSpace { matrix: Matrix::Bt709, full_range: false },
+        YuvSpace { matrix: Matrix::Bt709, full_range: true },
+    ];
+
+    #[inline(always)]
+    fn index(self) -> usize {
+        (usize::from(self.matrix == Matrix::Bt709) << 1) | usize::from(self.full_range)
+    }
 
     /// (offset, scale) of luma code values.
     fn luma(self) -> (f64, f64) {
@@ -78,6 +92,12 @@ pub struct YuvMap {
 
 impl YuvMap {
     pub fn new(from: YuvSpace, to: YuvSpace) -> Self {
+        static TABLE: OnceLock<[[YuvMap; 4]; 4]> = OnceLock::new();
+        let table = TABLE.get_or_init(|| YuvSpace::ALL.map(|f| YuvSpace::ALL.map(|t| Self::compute(f, t))));
+        table[from.index()][to.index()]
+    }
+
+    fn compute(from: YuvSpace, to: YuvSpace) -> Self {
         let (y_in, ys_in) = from.luma();
         let (y_out, ys_out) = to.luma();
         let (cs_in, cs_out) = (from.chroma(), to.chroma());
@@ -158,30 +178,41 @@ pub type PlaneMut<'a> = (&'a mut [u8], usize);
 pub fn nv12_to_i420(map: &YuvMap, w: usize, h: usize, (y, ys): Plane<'_>, (uv, uvs): Plane<'_>, dst: [PlaneMut<'_>; 3]) {
     let [(dy, dys), (du, dus), (dv, dvs)] = dst;
     let (cw, ch) = (w / 2, h / 2);
-    for row in 0..ch {
-        let uv_row = &uv[row * uvs..row * uvs + 2 * cw];
-        let (u_row, v_row) = (&mut du[row * dus..row * dus + cw], &mut dv[row * dvs..row * dvs + cw]);
-        if map.identity {
-            for (i, pair) in uv_row.chunks_exact(2).enumerate() {
-                u_row[i] = pair[0];
-                v_row[i] = pair[1];
-            }
-            for r in [2 * row, 2 * row + 1] {
+    if map.identity {
+        if ys == w && dys == w {
+            dy[..w * h].copy_from_slice(&y[..w * h]);
+        } else {
+            for r in 0..h {
                 dy[r * dys..r * dys + w].copy_from_slice(&y[r * ys..r * ys + w]);
             }
-            continue;
         }
-        let mut corr = vec![0i32; cw];
-        for (i, pair) in uv_row.chunks_exact(2).enumerate() {
+        for row in 0..ch {
+            let uv_row = &uv[row * uvs..row * uvs + 2 * cw];
+            let u_row = &mut du[row * dus..row * dus + cw];
+            let v_row = &mut dv[row * dvs..row * dvs + cw];
+            for ((u_out, v_out), pair) in u_row.iter_mut().zip(v_row.iter_mut()).zip(uv_row.chunks_exact(2)) {
+                *u_out = pair[0];
+                *v_out = pair[1];
+            }
+        }
+        return;
+    }
+    let mut corr = vec![0i32; cw];
+    for row in 0..ch {
+        let uv_row = &uv[row * uvs..row * uvs + 2 * cw];
+        let u_row = &mut du[row * dus..row * dus + cw];
+        let v_row = &mut dv[row * dvs..row * dvs + cw];
+        for (((u_out, v_out), c_out), pair) in u_row.iter_mut().zip(v_row.iter_mut()).zip(corr.iter_mut()).zip(uv_row.chunks_exact(2)) {
             let (b, r, c) = map.chroma(pair[0], pair[1]);
-            u_row[i] = b;
-            v_row[i] = r;
-            corr[i] = c;
+            *u_out = b;
+            *v_out = r;
+            *c_out = c;
         }
         for r in [2 * row, 2 * row + 1] {
             let (src, out) = (&y[r * ys..r * ys + w], &mut dy[r * dys..r * dys + w]);
-            for (x, (o, &s)) in out.iter_mut().zip(src).enumerate() {
-                *o = map.luma(s, corr[x / 2]);
+            for ((o, s), &c) in out.chunks_exact_mut(2).zip(src.chunks_exact(2)).zip(corr.iter()) {
+                o[0] = map.luma(s[0], c);
+                o[1] = map.luma(s[1], c);
             }
         }
     }
@@ -192,30 +223,39 @@ pub fn nv12_to_i420(map: &YuvMap, w: usize, h: usize, (y, ys): Plane<'_>, (uv, u
 pub fn i420_to_nv12(map: &YuvMap, w: usize, h: usize, src: [Plane<'_>; 3], y_out: &mut [u8], uv_out: &mut [u8]) {
     let [(y, ys), (u, us), (v, vs)] = src;
     let (cw, ch) = (w / 2, h / 2);
+    if map.identity {
+        if ys == w {
+            y_out[..w * h].copy_from_slice(&y[..w * h]);
+        } else {
+            for r in 0..h {
+                y_out[r * w..(r + 1) * w].copy_from_slice(&y[r * ys..r * ys + w]);
+            }
+        }
+        for row in 0..ch {
+            let (u_row, v_row) = (&u[row * us..row * us + cw], &v[row * vs..row * vs + cw]);
+            let uv_row = &mut uv_out[row * w..row * w + 2 * cw];
+            for (pair, (&cb, &cr)) in uv_row.chunks_exact_mut(2).zip(u_row.iter().zip(v_row.iter())) {
+                pair[0] = cb;
+                pair[1] = cr;
+            }
+        }
+        return;
+    }
     let mut corr = vec![0i32; cw];
     for row in 0..ch {
         let (u_row, v_row) = (&u[row * us..row * us + cw], &v[row * vs..row * vs + cw]);
         let uv_row = &mut uv_out[row * w..row * w + 2 * cw];
-        if map.identity {
-            for (i, pair) in uv_row.chunks_exact_mut(2).enumerate() {
-                pair[0] = u_row[i];
-                pair[1] = v_row[i];
-            }
-            for r in [2 * row, 2 * row + 1] {
-                y_out[r * w..(r + 1) * w].copy_from_slice(&y[r * ys..r * ys + w]);
-            }
-            continue;
-        }
-        for (i, pair) in uv_row.chunks_exact_mut(2).enumerate() {
-            let (b, r, c) = map.chroma(u_row[i], v_row[i]);
+        for ((pair, c_out), (&cb, &cr)) in uv_row.chunks_exact_mut(2).zip(corr.iter_mut()).zip(u_row.iter().zip(v_row.iter())) {
+            let (b, r, c) = map.chroma(cb, cr);
             pair[0] = b;
             pair[1] = r;
-            corr[i] = c;
+            *c_out = c;
         }
         for r in [2 * row, 2 * row + 1] {
             let (src, out) = (&y[r * ys..r * ys + w], &mut y_out[r * w..(r + 1) * w]);
-            for (x, (o, &s)) in out.iter_mut().zip(src).enumerate() {
-                *o = map.luma(s, corr[x / 2]);
+            for ((o, s), &c) in out.chunks_exact_mut(2).zip(src.chunks_exact(2)).zip(corr.iter()) {
+                o[0] = map.luma(s[0], c);
+                o[1] = map.luma(s[1], c);
             }
         }
     }
