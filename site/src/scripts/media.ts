@@ -14,6 +14,7 @@ interface Group {
 }
 
 const groups: Group[] = [];
+const byRoot = new WeakMap<Element, Group>();
 
 function setButtons(g: Group) {
   const playing = g.videos.some((v) => !v.paused);
@@ -67,6 +68,7 @@ document.querySelectorAll<HTMLElement>('[data-video-group]').forEach((root) => {
     loaded: false,
   };
   groups.push(g);
+  byRoot.set(root, g);
   if (g.userPaused) for (const v of videos) v.autoplay = false;
 
   for (const v of videos) {
@@ -92,7 +94,7 @@ document.querySelectorAll<HTMLElement>('[data-video-group]').forEach((root) => {
   if (videos.length > 1) {
     const [lead, ...rest] = videos;
     window.setInterval(() => {
-      if (lead.paused) return;
+      if (document.hidden || !g.visible || lead.paused) return;
       for (const v of rest) {
         if (Math.abs(v.currentTime - lead.currentTime) > 0.12) v.currentTime = lead.currentTime;
       }
@@ -100,7 +102,21 @@ document.querySelectorAll<HTMLElement>('[data-video-group]').forEach((root) => {
   }
 });
 
+// Pause all clips when the tab is hidden to save battery and decoder work, and resume visible ones on return.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    for (const g of groups) {
+      if (g.loaded) pause(g);
+    }
+  } else {
+    for (const g of groups) {
+      if (g.loaded && g.visible && !g.userPaused) play(g);
+    }
+  }
+});
+
 function startEager() {
+  if (document.hidden) return;
   for (const g of groups) {
     const eager = g.videos.some((v) => v.dataset.eager !== undefined);
     if (eager && !g.userPaused) play(g);
@@ -119,21 +135,21 @@ if ('IntersectionObserver' in window) {
     (entries) => {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
-        const g = groups.find((x) => x.root === entry.target);
+        const g = byRoot.get(entry.target);
         if (!g) continue;
         near.unobserve(entry.target);
-        if (!g.userPaused) play(g);
+        if (!g.userPaused && !document.hidden) play(g);
       }
     },
     { rootMargin: '300px 0px' },
   );
   const onScreen = new IntersectionObserver((entries) => {
     for (const entry of entries) {
-      const g = groups.find((x) => x.root === entry.target);
+      const g = byRoot.get(entry.target);
       if (!g) continue;
       g.visible = entry.isIntersecting;
       if (!g.loaded) continue;
-      if (!g.visible) pause(g);
+      if (!g.visible || document.hidden) pause(g);
       else if (!g.userPaused) play(g);
     }
   });
