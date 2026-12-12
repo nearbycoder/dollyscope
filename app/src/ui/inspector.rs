@@ -1,5 +1,7 @@
 //! The editor's inspector: an icon rail and one panel per tab.
 
+use std::sync::OnceLock;
+
 use model::{Aspect, Background, CameraShape, KeyDetail, KeystrokeMode, OverlayPosition, Rgba, ZoomFocus, ZoomSpeed};
 use render::backgrounds::{GRADIENTS, PRESETS};
 use rune::{Color, El, col, el, icon, row};
@@ -33,18 +35,11 @@ pub fn view(s: &Ui, ed: &Editor, k: &Kit, b: &Brand, layer: &mut Vec<El>) -> El 
         .role("tablist")
         .label("Inspector");
     for t in Tab::ALL {
-        rail = rail.child(icon_button(
-            b,
-            &format!("tab-{}", t.label().to_lowercase().replace(' ', "-").replace('&', "and")),
-            tab_icon(t),
-            t.label(),
-            ed.tab == t,
-            move |s, _| {
-                if let Some(ed) = s.editor.as_mut() {
-                    ed.tab = t;
-                }
-            },
-        ));
+        rail = rail.child(icon_button(b, t.key(), tab_icon(t), t.label(), ed.tab == t, move |s, _| {
+            if let Some(ed) = s.editor.as_mut() {
+                ed.tab = t;
+            }
+        }));
     }
     let panel = match ed.tab {
         Tab::Background => background(ed, k, b),
@@ -76,10 +71,89 @@ fn edit(s: &mut Ui, key: &'static str, f: impl FnOnce(&mut model::Project)) {
 
 // ---- Background ----
 
-fn swatch_preset(b: &Brand, p: &'static render::backgrounds::Preset, selected: bool) -> El {
-    let base = crate::theme::hex(p.base).unwrap_or(Color::BLACK);
+struct PresetSwatch {
+    id: &'static str,
+    name: &'static str,
+    key: String,
+    base: Color,
+    blobs: Vec<([f32; 2], f32, [(f32, Color); 2])>,
+}
+
+struct GradientSwatch {
+    name: &'static str,
+    key: String,
+    angle: f32,
+    angle_rad: f32,
+    stops_c: Vec<(f32, Color)>,
+    model_stops: Vec<(f32, Rgba)>,
+}
+
+struct SolidSwatch {
+    key: String,
+    label: String,
+    rgba: Rgba,
+    color: Color,
+}
+
+fn preset_swatches() -> &'static [PresetSwatch] {
+    static CACHE: OnceLock<Vec<PresetSwatch>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        PRESETS
+            .iter()
+            .map(|p| PresetSwatch {
+                id: p.id,
+                name: p.name,
+                key: format!("bg-{}", p.id),
+                base: crate::theme::hex(p.base).unwrap_or(Color::BLACK),
+                blobs: p
+                    .blobs
+                    .iter()
+                    .map(|blob| {
+                        let c = crate::theme::hex(blob.color).unwrap_or(Color::BLACK);
+                        ([blob.x, blob.y], blob.r * 90.0, [(0.0, c.alpha(blob.strength)), (1.0, c.alpha(0.0))])
+                    })
+                    .collect(),
+            })
+            .collect()
+    })
+}
+
+fn gradient_swatches() -> &'static [GradientSwatch] {
+    static CACHE: OnceLock<Vec<GradientSwatch>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        GRADIENTS
+            .iter()
+            .map(|(name, angle, stops)| GradientSwatch {
+                name,
+                key: format!("gradient-{}", name.to_lowercase()),
+                angle: *angle,
+                angle_rad: angle.to_radians(),
+                stops_c: stops.iter().map(|(t, h)| (*t, crate::theme::hex(h).unwrap_or(Color::BLACK))).collect(),
+                model_stops: stops.iter().map(|(t, h)| (*t, Rgba::parse(h).unwrap_or(Rgba::rgb(0, 0, 0)))).collect(),
+            })
+            .collect()
+    })
+}
+
+fn solid_swatches() -> &'static [SolidSwatch] {
+    static CACHE: OnceLock<Vec<SolidSwatch>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        const SOLIDS: [&str; 8] = ["#0b0b0e", "#1f2937", "#f5f3ee", "#ffffff", "#ffb13b", "#ff453a", "#2f6fd6", "#16a34a"];
+        SOLIDS
+            .iter()
+            .map(|&hex| SolidSwatch {
+                key: format!("solid-{}", &hex[1..]),
+                label: format!("Solid {hex}"),
+                rgba: Rgba::parse(hex).unwrap(),
+                color: crate::theme::hex(hex).unwrap(),
+            })
+            .collect()
+    })
+}
+
+fn swatch_preset(b: &Brand, p: &'static PresetSwatch, selected: bool) -> El {
     let mut tile = el()
-        .key(format!("bg-{}", p.id))
+        .key(p.key.as_str())
         .role("radio")
         .label(p.name)
         .help(p.name)
@@ -90,14 +164,13 @@ fn swatch_preset(b: &Brand, p: &'static render::backgrounds::Preset, selected: b
         .w_full()
         .aspect_ratio(16.0 / 10.0)
         .radius(8.0)
-        .fill(base)
+        .fill(p.base)
         .clip_rounded(8.0)
         .border(if selected { 2.0 } else { 1.0 }, if selected { b.amber } else { b.line })
         .cursor(rune::Cursor::Pointer)
         .on_press(move |s: &mut Ui| edit(s, "bg", |pr| pr.background = Background::Preset { id: p.id.into() }));
-    for blob in p.blobs {
-        let c = crate::theme::hex(blob.color).unwrap_or(Color::BLACK);
-        tile = tile.radial_gradient([blob.x, blob.y], blob.r * 90.0, [(0.0, c.alpha(blob.strength)), (1.0, c.alpha(0.0))]);
+    for &(center, radius, stops) in &p.blobs {
+        tile = tile.radial_gradient(center, radius, stops);
     }
     tile
 }
@@ -105,21 +178,19 @@ fn swatch_preset(b: &Brand, p: &'static render::backgrounds::Preset, selected: b
 fn background(ed: &Editor, k: &Kit, b: &Brand) -> El {
     let bg = &ed.op.project.background;
     let mut grid = el().w_full().equal_columns(3).gap(8.0);
-    for p in PRESETS {
+    for p in preset_swatches() {
         let sel = matches!(bg, Background::Preset { id } if id == p.id);
         grid = grid.child(swatch_preset(b, p, sel));
     }
     let mut gradients = el().w_full().equal_columns(3).gap(8.0);
-    for (name, angle, stops) in GRADIENTS {
-        let stops_c: Vec<(f32, Color)> = stops.iter().map(|(t, h)| (*t, crate::theme::hex(h).unwrap_or(Color::BLACK))).collect();
-        let model_stops: Vec<(f32, Rgba)> = stops.iter().map(|(t, h)| (*t, Rgba::parse(h).unwrap_or(Rgba::rgb(0, 0, 0)))).collect();
-        let sel = matches!(bg, Background::Gradient { stops, .. } if *stops == model_stops);
-        let angle = *angle;
+    for g in gradient_swatches() {
+        let sel = matches!(bg, Background::Gradient { stops, .. } if *stops == g.model_stops);
+        let angle = g.angle;
         gradients = gradients.child(
-            el().key(format!("gradient-{}", name.to_lowercase()))
+            el().key(g.key.as_str())
                 .role("radio")
-                .label(*name)
-                .help(*name)
+                .label(g.name)
+                .help(g.name)
                 .checked(sel)
                 .focusable(true)
                 .focus_ring(2.0, 2.0, b.amber)
@@ -127,28 +198,27 @@ fn background(ed: &Editor, k: &Kit, b: &Brand) -> El {
                 .w_full()
                 .aspect_ratio(16.0 / 10.0)
                 .radius(8.0)
-                .linear_gradient(angle.to_radians(), stops_c)
+                .linear_gradient(g.angle_rad, g.stops_c.clone())
                 .border(if sel { 2.0 } else { 1.0 }, if sel { b.amber } else { b.line })
                 .cursor(rune::Cursor::Pointer)
-                .on_press(move |s: &mut Ui| edit(s, "bg", |pr| pr.background = Background::Gradient { angle, stops: model_stops.clone() })),
+                .on_press(move |s: &mut Ui| edit(s, "bg", |pr| pr.background = Background::Gradient { angle, stops: g.model_stops.clone() })),
         );
     }
-    let solids = ["#0b0b0e", "#1f2937", "#f5f3ee", "#ffffff", "#ffb13b", "#ff453a", "#2f6fd6", "#16a34a"];
     let mut solid_row = row().w_full().gap(6.0).flex_wrap();
-    for hex in solids {
-        let c = Rgba::parse(hex).unwrap();
-        let sel = matches!(bg, Background::Solid { color } if *color == c);
+    for sw in solid_swatches() {
+        let sel = matches!(bg, Background::Solid { color } if *color == sw.rgba);
+        let c = sw.rgba;
         solid_row = solid_row.child(
-            el().key(format!("solid-{}", &hex[1..]))
+            el().key(sw.key.as_str())
                 .role("radio")
-                .label(format!("Solid {hex}"))
+                .label(sw.label.as_str())
                 .checked(sel)
                 .focusable(true)
                 .focus_ring(2.0, 2.0, b.amber)
                 .press_on_return()
                 .size(26.0, 26.0)
                 .radius(13.0)
-                .fill(crate::theme::hex(hex).unwrap())
+                .fill(sw.color)
                 .border(if sel { 2.0 } else { 1.0 }, if sel { b.amber } else { b.line })
                 .cursor(rune::Cursor::Pointer)
                 .on_press(move |s: &mut Ui| edit(s, "bg", |pr| pr.background = Background::Solid { color: c })),

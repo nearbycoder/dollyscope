@@ -78,8 +78,10 @@ pub fn export(op: &OpenProject, comp: &Arc<Composition>, job: &ExportJob, progre
 }
 
 fn partial_path(p: &Path) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let seq = NEXT.fetch_add(1, Ordering::Relaxed);
     let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("export");
-    p.with_file_name(format!(".{name}.partial"))
+    p.with_file_name(format!(".{name}.{}-{seq}.partial", std::process::id()))
 }
 
 fn run(op: &OpenProject, comp: &Arc<Composition>, job: &ExportJob, progress: &ExportProgress, tmp: &Path) -> Result<(u64, String)> {
@@ -113,6 +115,7 @@ fn run(op: &OpenProject, comp: &Arc<Composition>, job: &ExportJob, progress: &Ex
             let encoder = writer.encoder_name().to_string();
             let mut audio_buf = Vec::new();
             let mut audio_written: u64 = 0;
+            let (mut y_buf, mut uv_buf) = (Vec::new(), Vec::new());
             for i in 0..frames {
                 if progress.cancel.load(Ordering::Relaxed) {
                     return Err(PipelineError::Cancelled);
@@ -120,9 +123,10 @@ fn run(op: &OpenProject, comp: &Arc<Composition>, job: &ExportJob, progress: &Ex
                 let t = i as f64 / fps;
                 let state = comp.frame(t);
                 sources.seek(state.t_src, state.webcam.as_ref().map(|c| c.t))?;
-                renderer.render(comp, &state, sources.render_sources(state.webcam.is_some()), (w, h));
-                let (y, uv) = renderer.read_nv12();
-                writer.write_video(t, Frame::Nv12 { y: &y, y_stride: w as usize, uv: &uv, uv_stride: w as usize })?;
+                let (src, ids) = sources.render_sources_and_ids(state.webcam.is_some());
+                renderer.render_with_ids(comp, &state, src, ids, (w, h));
+                renderer.read_nv12_into(&mut y_buf, &mut uv_buf);
+                writer.write_video(t, Frame::Nv12 { y: &y_buf, y_stride: w as usize, uv: &uv_buf, uv_stride: w as usize })?;
                 if audio.is_some() {
                     // Audio up to the end of this frame.
                     let target = (((i + 1) as f64 / fps).min(duration) * MIX_RATE as f64).round() as u64;
@@ -141,6 +145,7 @@ fn run(op: &OpenProject, comp: &Arc<Composition>, job: &ExportJob, progress: &Ex
         }
         ExportFormat::Gif => {
             let mut gif = GifWriter::create(tmp, w, h, fps)?;
+            let mut rgba_buf = Vec::new();
             for i in 0..frames {
                 if progress.cancel.load(Ordering::Relaxed) {
                     return Err(PipelineError::Cancelled);
@@ -148,9 +153,10 @@ fn run(op: &OpenProject, comp: &Arc<Composition>, job: &ExportJob, progress: &Ex
                 let t = i as f64 / fps;
                 let state = comp.frame(t);
                 sources.seek(state.t_src, state.webcam.as_ref().map(|c| c.t))?;
-                renderer.render(comp, &state, sources.render_sources(state.webcam.is_some()), (w, h));
-                let rgba = renderer.read_rgba();
-                gif.push(&rgba)?;
+                let (src, ids) = sources.render_sources_and_ids(state.webcam.is_some());
+                renderer.render_with_ids(comp, &state, src, ids, (w, h));
+                renderer.read_rgba_into(&mut rgba_buf);
+                gif.push(&rgba_buf)?;
                 progress.done.store(i + 1, Ordering::Relaxed);
             }
             gif.finish()?;

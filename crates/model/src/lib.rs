@@ -44,14 +44,52 @@ pub(crate) fn io_err(path: &std::path::Path, source: std::io::Error) -> ModelErr
 /// crash mid-save never leaves a truncated project file.
 pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
     use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
     let dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
     std::fs::create_dir_all(dir).map_err(|e| io_err(dir, e))?;
-    let tmp = dir.join(format!(".{}.tmp-{}", path.file_name().and_then(|n| n.to_str()).unwrap_or("file"), std::process::id()));
-    {
-        let mut f = std::fs::File::create(&tmp).map_err(|e| io_err(&tmp, e))?;
-        f.write_all(bytes).map_err(|e| io_err(&tmp, e))?;
-        f.sync_all().map_err(|e| io_err(&tmp, e))?;
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = dir.join(format!(".{}.tmp-{}-{seq}", path.file_name().and_then(|n| n.to_str()).unwrap_or("file"), std::process::id()));
+    let write_res = (|| -> std::io::Result<()> {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        Ok(())
+    })();
+    if let Err(e) = write_res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(io_err(&tmp, e));
     }
-    std::fs::rename(&tmp, path).map_err(|e| io_err(path, e))?;
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(io_err(path, e));
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_atomic_handles_concurrent_writes_without_leaving_temp_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("project.json");
+        std::thread::scope(|s| {
+            for i in 0..8u32 {
+                let p = target.clone();
+                s.spawn(move || {
+                    let payload = format!("{{\"i\":{i}}}");
+                    for _ in 0..5 {
+                        write_atomic(&p, payload.as_bytes()).unwrap();
+                    }
+                });
+            }
+        });
+        let content = std::fs::read_to_string(&target).unwrap();
+        assert!(content.starts_with("{\"i\":") && content.ends_with('}'), "{content}");
+        let entries: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().collect();
+        assert_eq!(entries.len(), 1, "no leftover temp files");
+    }
 }

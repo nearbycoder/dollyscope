@@ -178,7 +178,7 @@ pub fn view(h: &Hud, _cx: &mut Cx<Hud>) -> El {
                 )))
         }
         HudMode::Saving => {
-            pill.child(rune_kit::Spinner::new().size(14.0).color(Color::WHITE).build(&crate::theme::kit(true))).child(txt("Saving…", 14.0, 600.0, Color::WHITE))
+            pill.child(rune_kit::Spinner::new().size(14.0).color(Color::WHITE).build(crate::theme::kit(true))).child(txt("Saving…", 14.0, 600.0, Color::WHITE))
         }
     };
     row().w_full().h_full().center().child(content)

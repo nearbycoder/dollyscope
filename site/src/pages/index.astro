@@ -13,11 +13,13 @@ import OpenSource from '../components/home/OpenSource.astro';
 import Faq from '../components/home/Faq.astro';
 import Wrap from '../components/home/Wrap.astro';
 import { absoluteUrl, url, REPO_URL } from '../lib/site';
+import release from '../data/release.json';
 
 const jsonLd = {
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',
   name: 'Dollyscope',
+  softwareVersion: release.version,
   applicationCategory: 'MultimediaApplication',
   operatingSystem: 'macOS 13 or later, Windows 10, Windows 11, Linux',
   license: 'https://opensource.org/license/mit',

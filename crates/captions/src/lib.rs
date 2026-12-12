@@ -5,9 +5,20 @@
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use model::CaptionSegment;
 use sha2::{Digest, Sha256};
+
+fn hex_digest(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        s.push(HEX[(b >> 4) as usize] as char);
+        s.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    s
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum CaptionError {
@@ -73,55 +84,58 @@ pub const MODELS: &[ModelInfo] = &[
 
 const BASE_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/";
 
-/// Installed memory in bytes (0 when unknown).
+/// Installed memory in bytes (0 when unknown), cached for the process lifetime.
 pub fn system_ram() -> u64 {
-    #[cfg(target_os = "macos")]
-    {
-        let out = std::process::Command::new("/usr/sbin/sysctl").args(["-n", "hw.memsize"]).output();
-        out.ok().and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok()).unwrap_or(0)
-    }
-    #[cfg(target_os = "linux")]
-    {
-        std::fs::read_to_string("/proc/meminfo")
-            .ok()
-            .and_then(|s| s.lines().find(|l| l.starts_with("MemTotal:")).and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()))
-            .map(|kb| kb * 1024)
-            .unwrap_or(0)
-    }
-    #[cfg(target_os = "windows")]
-    {
-        #[repr(C)]
-        struct MemoryStatusEx {
-            len: u32,
-            load: u32,
-            total_phys: u64,
-            avail_phys: u64,
-            total_page: u64,
-            avail_page: u64,
-            total_virt: u64,
-            avail_virt: u64,
-            avail_ext: u64,
+    static RAM: OnceLock<u64> = OnceLock::new();
+    *RAM.get_or_init(|| {
+        #[cfg(target_os = "macos")]
+        {
+            let out = std::process::Command::new("/usr/sbin/sysctl").args(["-n", "hw.memsize"]).output();
+            out.ok().and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok()).unwrap_or(0)
         }
-        unsafe extern "system" {
-            fn GlobalMemoryStatusEx(s: *mut MemoryStatusEx) -> i32;
+        #[cfg(target_os = "linux")]
+        {
+            std::fs::read_to_string("/proc/meminfo")
+                .ok()
+                .and_then(|s| s.lines().find(|l| l.starts_with("MemTotal:")).and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()))
+                .map(|kb| kb * 1024)
+                .unwrap_or(0)
         }
-        let mut s = MemoryStatusEx {
-            len: std::mem::size_of::<MemoryStatusEx>() as u32,
-            load: 0,
-            total_phys: 0,
-            avail_phys: 0,
-            total_page: 0,
-            avail_page: 0,
-            total_virt: 0,
-            avail_virt: 0,
-            avail_ext: 0,
-        };
-        if unsafe { GlobalMemoryStatusEx(&mut s) } != 0 { s.total_phys } else { 0 }
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
-    {
-        0
-    }
+        #[cfg(target_os = "windows")]
+        {
+            #[repr(C)]
+            struct MemoryStatusEx {
+                len: u32,
+                load: u32,
+                total_phys: u64,
+                avail_phys: u64,
+                total_page: u64,
+                avail_page: u64,
+                total_virt: u64,
+                avail_virt: u64,
+                avail_ext: u64,
+            }
+            unsafe extern "system" {
+                fn GlobalMemoryStatusEx(s: *mut MemoryStatusEx) -> i32;
+            }
+            let mut s = MemoryStatusEx {
+                len: std::mem::size_of::<MemoryStatusEx>() as u32,
+                load: 0,
+                total_phys: 0,
+                avail_phys: 0,
+                total_page: 0,
+                avail_page: 0,
+                total_virt: 0,
+                avail_virt: 0,
+                avail_ext: 0,
+            };
+            if unsafe { GlobalMemoryStatusEx(&mut s) } != 0 { s.total_phys } else { 0 }
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+        {
+            0
+        }
+    })
 }
 
 /// The largest model this machine's memory comfortably runs.
@@ -155,7 +169,7 @@ pub fn sha256_file(path: &Path) -> Result<String> {
         }
         h.update(&buf[..n]);
     }
-    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+    Ok(hex_digest(&h.finalize()))
 }
 
 /// Downloads (if needed) and verifies the model; `progress` gets 0–1.
@@ -186,83 +200,108 @@ pub fn download(url: &str, dest: &Path, sha256: &str, expected: u64, progress: i
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_connect(Some(std::time::Duration::from_secs(20))).build().into();
     let res = agent.get(url).header("User-Agent", "Dollyscope").call().map_err(|e| CaptionError::Download(e.to_string()))?;
     let total = res.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse::<u64>().ok()).unwrap_or(expected).max(1);
-    let mut reader = res.into_body().into_reader();
+    let max_bytes = expected.saturating_add(1).max(total.saturating_add(1));
+    let mut reader = res.into_body().into_reader().take(max_bytes);
     let part = dest.with_extension("part");
-    let mut out = std::io::BufWriter::new(std::fs::File::create(&part)?);
-    let mut h = Sha256::new();
-    let mut buf = vec![0u8; 1 << 18];
-    let mut got: u64 = 0;
-    let mut last = 0.0f32;
-    loop {
-        let n = reader.read(&mut buf).map_err(|e| CaptionError::Download(e.to_string()))?;
-        if n == 0 {
-            break;
+    let run = (|| -> Result<()> {
+        let mut out = std::io::BufWriter::with_capacity(64 * 1024, std::fs::File::create(&part)?);
+        let mut h = Sha256::new();
+        let mut buf = vec![0u8; 1 << 18];
+        let mut got: u64 = 0;
+        let mut last = 0.0f32;
+        loop {
+            let n = reader.read(&mut buf).map_err(|e| CaptionError::Download(e.to_string()))?;
+            if n == 0 {
+                break;
+            }
+            h.update(&buf[..n]);
+            out.write_all(&buf[..n])?;
+            got += n as u64;
+            let p = got as f32 / total as f32;
+            if p - last > 0.01 {
+                last = p;
+                progress(p.min(1.0));
+            }
         }
-        h.update(&buf[..n]);
-        out.write_all(&buf[..n])?;
-        got += n as u64;
-        let p = got as f32 / total as f32;
-        if p - last > 0.01 {
-            last = p;
-            progress(p.min(1.0));
+        out.flush()?;
+        drop(out);
+        let digest = hex_digest(&h.finalize());
+        if digest != sha256 {
+            return Err(CaptionError::Checksum);
         }
-    }
-    out.flush()?;
-    drop(out);
-    let digest: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    if digest != sha256 {
+        std::fs::rename(&part, dest)?;
+        Ok(())
+    })();
+    if let Err(e) = run {
         let _ = std::fs::remove_file(&part);
-        return Err(CaptionError::Checksum);
+        return Err(e);
     }
-    std::fs::rename(&part, dest)?;
     progress(1.0);
     Ok(())
 }
 
-/// Reads any audio file as 16 kHz mono floats (what Whisper expects).
+/// Reads any audio file as 16 kHz mono floats (what Whisper expects), streaming and downsampling
+/// chunk-by-chunk to avoid buffering the full 48 kHz stereo recording in memory.
 pub fn read_mono_16k(path: &Path) -> Result<Vec<f32>> {
     let mut r = media::audio::AudioReader::open(path).map_err(|e| CaptionError::Audio(e.to_string()))?;
-    let mut stereo48 = Vec::new();
-    let mut chunk = vec![0f32; 48_000 * 2];
+    // 48 000 frames is an exact multiple of 3, so every full chunk maps cleanly to 16 000 mono samples.
+    const CHUNK_FRAMES: usize = 48_000;
+    let est_samples = if r.duration().is_finite() && r.duration() > 0.0 { (r.duration() * 16_000.0).ceil() as usize } else { 0 };
+    let mut mono = Vec::with_capacity(est_samples);
+    let mut chunk = vec![0f32; CHUNK_FRAMES * 2];
     loop {
         let n = r.read(&mut chunk).map_err(|e| CaptionError::Audio(e.to_string()))?;
-        stereo48.extend_from_slice(&chunk[..n * 2]);
-        if n < 48_000 {
+        let valid = &chunk[..n * 2];
+        // 48 kHz stereo → 16 kHz mono: average each group of 3 stereo frames (6 floats).
+        let exact = valid.chunks_exact(6);
+        let rem = exact.remainder();
+        for c in exact {
+            mono.push((c[0] + c[1] + c[2] + c[3] + c[4] + c[5]) * (1.0 / 6.0));
+        }
+        if !rem.is_empty() {
+            mono.push(rem.iter().sum::<f32>() / rem.len() as f32);
+        }
+        if n < CHUNK_FRAMES {
             break;
         }
     }
-    // 48 kHz → 16 kHz: average each group of three frames (a box filter is enough for speech).
-    Ok(stereo48.chunks(6).map(|c| c.iter().sum::<f32>() / c.len() as f32).collect())
+    Ok(mono)
 }
 
-/// Splits long Whisper segments into caption-sized lines (≤ `max_chars`), sharing the time span
-/// in proportion to text length.
+/// Splits long Whisper segments into caption-sized lines (≤ `max_chars` Unicode scalar values),
+/// sharing the time span in proportion to text length.
 pub fn split_segment(start: f64, end: f64, text: &str, max_chars: usize) -> Vec<CaptionSegment> {
     let text = text.trim();
-    if text.is_empty() {
+    if text.is_empty() || !start.is_finite() || !end.is_finite() {
         return Vec::new();
     }
-    let words: Vec<&str> = text.split_whitespace().collect();
-    let mut lines: Vec<String> = Vec::new();
+    let (start, end) = if end >= start { (start, end) } else { (end, start) };
+    let mut lines: Vec<(String, usize)> = Vec::new();
     let mut cur = String::new();
-    for w in words {
-        if !cur.is_empty() && cur.len() + 1 + w.len() > max_chars {
-            lines.push(std::mem::take(&mut cur));
+    let mut cur_chars = 0usize;
+    for w in text.split_whitespace() {
+        let w_chars = w.chars().count();
+        if !cur.is_empty() && cur_chars + 1 + w_chars > max_chars {
+            lines.push((std::mem::take(&mut cur), cur_chars));
+            cur_chars = 0;
         }
         if !cur.is_empty() {
             cur.push(' ');
+            cur_chars += 1;
         }
         cur.push_str(w);
+        cur_chars += w_chars;
     }
     if !cur.is_empty() {
-        lines.push(cur);
+        lines.push((cur, cur_chars));
     }
-    let total: usize = lines.iter().map(|l| l.len()).sum::<usize>().max(1);
+    let total: usize = lines.iter().map(|(_, n)| *n).sum::<usize>().max(1);
+    let span = end - start;
     let mut t = start;
     lines
         .into_iter()
-        .map(|l| {
-            let d = (end - start) * l.len() as f64 / total as f64;
+        .map(|(l, n)| {
+            let d = span * n as f64 / total as f64;
             let seg = CaptionSegment { start: t, end: t + d, text: l };
             t += d;
             seg
@@ -329,6 +368,10 @@ mod tests {
         assert!(segs.iter().all(|s| s.text.len() <= 20));
         assert!((segs[0].start - 10.0).abs() < 1e-9 && (segs.last().unwrap().end - 20.0).abs() < 1e-9);
         assert!(split_segment(0.0, 1.0, "   ", 20).is_empty());
+        // Multi-byte Unicode text wraps by character count, not UTF-8 byte length.
+        let jp = split_segment(0.0, 4.0, "こんにちは 世界 テスト", 12);
+        assert_eq!(jp.len(), 1);
+        assert!(split_segment(f64::NAN, 1.0, "hi", 10).is_empty());
     }
 
     #[test]

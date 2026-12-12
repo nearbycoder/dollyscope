@@ -93,8 +93,15 @@ pub fn view(s: &Ui, ed: &Editor, b: &Brand) -> El {
     if trim_e < d {
         clip = clip.child(el().absolute(x_of(trim_e), 0.0).w((w - x_of(trim_e)).max(0.0)).h(CLIP_H).fill(Color::BLACK.alpha(0.38)));
     }
-    for c in ed.op.input.clicks.iter().take(400) {
-        clip = clip.child(el().absolute(x_of(c.t), CLIP_H - 10.0).w(2.0).h(7.0).radius(1.0).fill(b.amber.alpha(0.8)));
+    // Draw click markers across the whole timeline, culling overlapping ticks within 3 px.
+    let mut last_click_x = f32::NEG_INFINITY;
+    for c in &ed.op.input.clicks {
+        let x = x_of(c.t);
+        if x - last_click_x < 3.0 {
+            continue;
+        }
+        last_click_x = x;
+        clip = clip.child(el().absolute(x, CLIP_H - 10.0).w(2.0).h(7.0).radius(1.0).fill(b.amber.alpha(0.8)));
     }
     for (i, c) in p.timeline.cuts.iter().enumerate() {
         let sel = ed.selected == Some(Sel::Cut(i));
@@ -231,11 +238,14 @@ fn drag_zoom(s: &mut Ui, id: u32, phase: Phase, delta: f64, edge: ZoomEdge) {
             match edge {
                 ZoomEdge::Body => {
                     let len = b - a;
-                    z.start = (a + delta).clamp(0.0, dur - len);
-                    z.end = z.start + len;
+                    z.start = (a + delta).clamp(0.0, (dur - len).max(0.0));
+                    z.end = (z.start + len).min(dur);
                 }
-                ZoomEdge::Start => z.start = (a + delta).clamp(0.0, b - 0.3),
-                ZoomEdge::End => z.end = (b + delta).clamp(a + 0.3, dur),
+                ZoomEdge::Start => z.start = (a + delta).clamp(0.0, (b - 0.3).max(0.0)),
+                ZoomEdge::End => {
+                    let lo = (a + 0.3).min(dur);
+                    z.end = (b + delta).clamp(lo, dur);
+                }
             }
             z.origin = ZoomOrigin::Manual;
         }
@@ -293,7 +303,12 @@ fn drag_span(s: &mut Ui, kind: SpanKind, idx: usize, phase: Phase, delta: f64, s
     }
     let Some((a, b)) = ed.drag_origin else { return };
     let dur = ed.op.meta.duration;
-    let (na, nb) = if start { ((a + delta).clamp(0.0, b - 0.1), b) } else { (a, (b + delta).clamp(a + 0.1, dur)) };
+    let (na, nb) = if start {
+        ((a + delta).clamp(0.0, (b - 0.1).max(0.0)), b)
+    } else {
+        let lo = (a + 0.1).min(dur);
+        (a, (b + delta).clamp(lo, dur))
+    };
     ed.edit("drag-span", |p| match kind {
         SpanKind::Cut => {
             if let Some(c) = p.timeline.cuts.get_mut(idx) {
@@ -333,9 +348,10 @@ fn trim_handle(b: &Brand, key: &str, x: f32, start: bool, w: f32, d: f64) -> El 
             let delta = drag.dx as f64 / w as f64 * d;
             ed.edit("trim", |p| {
                 if start {
-                    p.timeline.trim_start = (a + delta).clamp(0.0, bb - 0.2);
+                    p.timeline.trim_start = (a + delta).clamp(0.0, (bb - 0.2).max(0.0));
                 } else {
-                    let e = (bb + delta).clamp(a + 0.2, d);
+                    let lo = (a + 0.2).min(d);
+                    let e = (bb + delta).clamp(lo, d);
                     p.timeline.trim_end = if e >= d - 1e-3 { None } else { Some(e) };
                 }
             });

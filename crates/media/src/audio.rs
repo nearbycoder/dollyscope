@@ -6,6 +6,7 @@ use std::path::Path;
 
 use ffmpeg_sys_next as sys;
 
+use crate::ff::packet::Mut as _;
 use crate::{Context, MediaError, Result, ff, init};
 
 /// Everything is mixed at this rate and channel count.
@@ -20,6 +21,9 @@ pub struct AudioReader {
     dec: ff::decoder::Audio,
     swr: *mut sys::SwrContext,
     swr_in: Option<(i32, i32, u32)>,
+    frame_scratch: ff::frame::Audio,
+    pkt_scratch: ff::Packet,
+    resample_scratch: Vec<f32>,
     buf: VecDeque<f32>,
     /// Time (seconds) of the first frame in `buf`, once known.
     buf_t: Option<f64>,
@@ -63,6 +67,9 @@ impl AudioReader {
             dec,
             swr: std::ptr::null_mut(),
             swr_in: None,
+            frame_scratch: ff::frame::Audio::empty(),
+            pkt_scratch: ff::Packet::empty(),
+            resample_scratch: Vec::new(),
             buf: VecDeque::new(),
             buf_t: Some(0.0),
             skip: 0,
@@ -101,8 +108,14 @@ impl AudioReader {
             self.decode_some()?;
         }
         let n = want.min(self.buf.len());
-        for (o, s) in out.iter_mut().zip(self.buf.drain(..n)) {
-            *o = s;
+        if n > 0 {
+            let (front, back) = self.buf.as_slices();
+            let first = n.min(front.len());
+            out[..first].copy_from_slice(&front[..first]);
+            if first < n {
+                out[first..n].copy_from_slice(&back[..n - first]);
+            }
+            self.buf.drain(..n);
         }
         out[n..].fill(0.0);
         if let Some(t) = self.buf_t.as_mut() {
@@ -112,29 +125,29 @@ impl AudioReader {
     }
 
     fn decode_some(&mut self) -> Result<()> {
-        let mut frame = ff::frame::Audio::empty();
-        if self.dec.receive_frame(&mut frame).is_ok() {
-            return self.push(&frame);
+        if self.dec.receive_frame(&mut self.frame_scratch).is_ok() {
+            return self.push_scratch();
         }
-        let mut pkt = ff::Packet::empty();
-        match pkt.read(&mut self.ictx) {
+        unsafe { sys::av_packet_unref(self.pkt_scratch.as_mut_ptr()) };
+        match self.pkt_scratch.read(&mut self.ictx) {
             Ok(()) => {
-                if pkt.stream() == self.stream {
-                    let _ = self.dec.send_packet(&pkt);
+                if self.pkt_scratch.stream() == self.stream {
+                    let _ = self.dec.send_packet(&self.pkt_scratch);
                 }
             }
             Err(_) => {
                 self.eof = true;
                 let _ = self.dec.send_eof();
-                while self.dec.receive_frame(&mut frame).is_ok() {
-                    self.push(&frame)?;
+                while self.dec.receive_frame(&mut self.frame_scratch).is_ok() {
+                    self.push_scratch()?;
                 }
             }
         }
         Ok(())
     }
 
-    fn push(&mut self, frame: &ff::frame::Audio) -> Result<()> {
+    fn push_scratch(&mut self) -> Result<()> {
+        let frame = &self.frame_scratch;
         let (fmt, rate) = unsafe { ((*frame.as_ptr()).format, (*frame.as_ptr()).sample_rate) };
         let channels = unsafe { (*frame.as_ptr()).ch_layout.nb_channels };
         let key = (fmt, channels, rate as u32);
@@ -170,15 +183,19 @@ impl AudioReader {
         }
         let in_samples = frame.samples() as i32;
         let cap = unsafe { sys::swr_get_out_samples(self.swr, in_samples) }.max(0) as usize + 32;
-        let mut out = vec![0f32; cap * MIX_CHANNELS];
+        let need = cap * MIX_CHANNELS;
+        if self.resample_scratch.len() < need {
+            self.resample_scratch.resize(need, 0.0);
+        }
         let produced = unsafe {
-            let out_ptr = out.as_mut_ptr() as *mut u8;
+            let out_ptr = self.resample_scratch.as_mut_ptr() as *mut u8;
             sys::swr_convert(self.swr, &out_ptr, cap as i32, (*frame.as_ptr()).extended_data as *mut *const u8, in_samples)
         };
         if produced < 0 {
             return Err(MediaError::Other("audio conversion failed".into()));
         }
-        out.truncate(produced as usize * MIX_CHANNELS);
+        let out_len = produced as usize * MIX_CHANNELS;
+        let out = &self.resample_scratch[..out_len];
 
         if self.buf_t.is_none() {
             // First frame after a seek: line its timestamp up with the requested time.
@@ -217,7 +234,9 @@ pub struct WavSink {
 impl WavSink {
     pub fn create(path: &Path, sample_rate: u32, channels: u16) -> Result<Self> {
         let spec = hound::WavSpec { channels, sample_rate, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
-        let writer = hound::WavWriter::create(path, spec).map_err(|e| MediaError::Other(format!("create {}: {e}", path.display())))?;
+        let file = std::fs::File::create(path)?;
+        let bw = std::io::BufWriter::with_capacity(64 * 1024, file);
+        let writer = hound::WavWriter::new(bw, spec).map_err(|e| MediaError::Other(format!("create {}: {e}", path.display())))?;
         Ok(Self { writer, channels, since_flush: 0, rate: sample_rate, frames: 0 })
     }
 
@@ -237,8 +256,16 @@ impl WavSink {
 
     /// Writes `frames` frames of silence (to fill a gap, e.g. a device that started late).
     pub fn write_silence(&mut self, frames: usize) -> Result<()> {
-        let zeros = vec![0.0f32; frames * self.channels as usize];
-        self.write(&zeros)
+        const ZEROS: [f32; 1024] = [0.0; 1024];
+        let ch = self.channels.max(1) as usize;
+        let chunk_frames = (ZEROS.len() / ch).max(1);
+        let mut remaining = frames;
+        while remaining > 0 {
+            let n = remaining.min(chunk_frames);
+            self.write(&ZEROS[..n * ch])?;
+            remaining -= n;
+        }
+        Ok(())
     }
 
     pub fn frames(&self) -> u64 {

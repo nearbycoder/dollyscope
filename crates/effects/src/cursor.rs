@@ -3,7 +3,7 @@
 
 use model::{CursorSettings, InputLog};
 
-use crate::spring::{Spring, SpringState, ease_out_cubic, smoothstep};
+use crate::spring::{FixedStepSpring, Spring, SpringState, ease_out_cubic, smoothstep};
 
 /// Rate the smoothed path is sampled at.
 pub const CURSOR_RATE: f64 = 240.0;
@@ -61,28 +61,39 @@ impl CursorTrack {
         let Some(first) = samples.first() else { return Self::default() };
         let last = samples.last().unwrap();
         let t0 = first.t;
-        let n = ((last.t - t0) * CURSOR_RATE).ceil() as usize + 1;
+        let span = (last.t - t0).max(0.0);
+        let n = (span * CURSOR_RATE).ceil() as usize + 1;
         let response = smoothing_response(smoothing);
-        let spring = Spring::new(response, 1.0);
-        // A critically damped spring trails a steadily moving target by response/π; aim that far
-        // ahead (the whole recording is known) so the glide doesn't lag the clicks.
-        let lead = response / std::f64::consts::PI;
         let dt = 1.0 / CURSOR_RATE;
         let mut xs = Vec::with_capacity(n);
         let mut ys = Vec::with_capacity(n);
-        let (mut sx, mut sy) = (SpringState::at(first.x as f64), SpringState::at(first.y as f64));
-        for i in 0..n {
-            let t = t0 + i as f64 * dt;
-            let (tx, ty) = input.cursor_at(t + lead).unwrap_or((first.x, first.y));
-            if response <= 1e-6 || i == 0 {
-                sx = SpringState::at(tx as f64);
-                sy = SpringState::at(ty as f64);
-            } else {
-                sx.step(spring, tx as f64, dt);
-                sy.step(spring, ty as f64, dt);
+        let mut cursor_hint = 0usize;
+        if response <= 1e-6 {
+            for i in 0..n {
+                let t = t0 + i as f64 * dt;
+                let (tx, ty) = input.cursor_at_hint(t, &mut cursor_hint).unwrap_or((first.x, first.y));
+                xs.push(tx);
+                ys.push(ty);
             }
-            xs.push(sx.x as f32);
-            ys.push(sy.x as f32);
+        } else {
+            let fixed = FixedStepSpring::new(Spring::new(response, 1.0), dt);
+            // A critically damped spring trails a steadily moving target by response/π; aim that far
+            // ahead (the whole recording is known) so the glide doesn't lag the clicks.
+            let lead = response / std::f64::consts::PI;
+            let (mut sx, mut sy) = (SpringState::at(first.x as f64), SpringState::at(first.y as f64));
+            for i in 0..n {
+                let t = t0 + i as f64 * dt;
+                let (tx, ty) = input.cursor_at_hint(t + lead, &mut cursor_hint).unwrap_or((first.x, first.y));
+                if i == 0 {
+                    sx = SpringState::at(tx as f64);
+                    sy = SpringState::at(ty as f64);
+                } else {
+                    fixed.step_state(&mut sx, tx as f64);
+                    fixed.step_state(&mut sy, ty as f64);
+                }
+                xs.push(sx.x as f32);
+                ys.push(sy.x as f32);
+            }
         }
 
         let mut activity = vec![t0];

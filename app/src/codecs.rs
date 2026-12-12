@@ -111,10 +111,11 @@ pub fn download_size() -> String {
     openh264::binary_for_this_platform().map(|b| format!("{:.1} MB", b.bz2_size as f64 / 1e6)).unwrap_or_default()
 }
 
-/// At startup, off the UI thread: turns on an installed OpenH264 (verifying it again) and probes
-/// the OS/GPU encoders.
+/// At startup, off the UI thread: turns on an installed OpenH264 (verifying it again), probes
+/// the OS/GPU H.264 & HEVC encoders, and checks whether the preferred Whisper model is cached.
 pub fn init(s: &mut Ui) {
     let dir = s.paths.codecs();
+    let models_dir = s.paths.models();
     s.spawn(
         move || {
             let openh264 = match openh264::activate_installed(&dir) {
@@ -127,10 +128,16 @@ pub fn init(s: &mut Ui) {
                     Err(e.to_string())
                 }
             };
-            (openh264, media::encode::hardware_encoders(Codec::H264))
+            let h264 = media::encode::hardware_encoders(Codec::H264);
+            let hevc = !media::encode::working_encoders(Codec::Hevc).is_empty();
+            let caption_info = captions::pick_model(captions::system_ram());
+            let caption_ready = captions::is_downloaded(&models_dir, caption_info);
+            (openh264, h264, hevc, caption_ready)
         },
-        |s, (openh264, hardware), _| {
+        |s, (openh264, hardware, hevc, caption_ready), _| {
             s.codecs.hardware = Some(hardware);
+            s.hevc_available = hevc;
+            s.caption_model_downloaded = Some(caption_ready);
             match openh264 {
                 Ok(true) => s.codecs.openh264 = OpenH264State::Installed,
                 Ok(false) => {}

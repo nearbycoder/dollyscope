@@ -61,6 +61,15 @@ struct RecSink {
     input: Mutex<Option<Arc<InputTracker>>>,
 }
 
+const MAX_FRAME_POOL: usize = 8;
+
+fn recycle_frame_buf(pool: &Mutex<Vec<Vec<u8>>>, buf: Vec<u8>) {
+    let mut p = pool.lock().unwrap();
+    if p.len() < MAX_FRAME_POOL {
+        p.push(buf);
+    }
+}
+
 impl Sink for RecSink {
     fn frame(&self, f: Frame<'_>) {
         let Some(t) = self.time.map(f.time) else { return };
@@ -72,21 +81,38 @@ impl Sink for RecSink {
             FrameData::Nv12 { y, y_stride, uv, uv_stride } => {
                 // Pack tightly: the encoder copies rows anyway and this keeps buffers reusable.
                 let (w, h) = (f.width as usize, f.height as usize);
-                for r in 0..h {
-                    buf.extend_from_slice(&y[r * y_stride..r * y_stride + w]);
+                let y_bytes = w * h;
+                let uv_bytes = w * (h / 2);
+                buf.reserve(y_bytes + uv_bytes);
+                if y_stride == w {
+                    buf.extend_from_slice(&y[..y_bytes]);
+                } else {
+                    for r in 0..h {
+                        buf.extend_from_slice(&y[r * y_stride..r * y_stride + w]);
+                    }
                 }
                 let uv_offset = buf.len();
-                for r in 0..h / 2 {
-                    buf.extend_from_slice(&uv[r * uv_stride..r * uv_stride + w]);
+                if uv_stride == w {
+                    buf.extend_from_slice(&uv[..uv_bytes]);
+                } else {
+                    for r in 0..h / 2 {
+                        buf.extend_from_slice(&uv[r * uv_stride..r * uv_stride + w]);
+                    }
                 }
                 Msg::Frame { t, w: f.width, h: f.height, nv12: true, data: buf, stride: w, uv_offset, uv_stride: w }
             }
             FrameData::Bgra { data, stride } => {
                 let (w, h) = (f.width as usize, f.height as usize);
-                for r in 0..h {
-                    buf.extend_from_slice(&data[r * stride..r * stride + w * 4]);
+                let row = w * 4;
+                buf.reserve(row * h);
+                if stride == row {
+                    buf.extend_from_slice(&data[..row * h]);
+                } else {
+                    for r in 0..h {
+                        buf.extend_from_slice(&data[r * stride..r * stride + row]);
+                    }
                 }
-                Msg::Frame { t, w: f.width, h: f.height, nv12: false, data: buf, stride: w * 4, uv_offset: 0, uv_stride: 0 }
+                Msg::Frame { t, w: f.width, h: f.height, nv12: false, data: buf, stride: row, uv_offset: 0, uv_stride: 0 }
             }
         };
         match tx.try_send(msg) {
@@ -96,7 +122,7 @@ impl Sink for RecSink {
             Err(e) => {
                 self.dropped.fetch_add(1, Ordering::Relaxed);
                 if let Msg::Frame { data, .. } = e.into_inner() {
-                    self.pool.lock().unwrap().push(data);
+                    recycle_frame_buf(&self.pool, data);
                 }
             }
         }
@@ -151,7 +177,7 @@ fn encoder_loop(rx: Receiver<Msg>, pool: Arc<Mutex<Vec<Vec<u8>>>>, path: PathBuf
                 if w != cfg.width || h != cfg.height {
                     // A window was resized mid-recording: the capture keeps its size, so frames
                     // of another size are dropped rather than corrupting the stream.
-                    pool.lock().unwrap().push(data);
+                    recycle_frame_buf(&pool, data);
                     continue;
                 }
                 if nv12 {
@@ -167,7 +193,7 @@ fn encoder_loop(rx: Receiver<Msg>, pool: Arc<Mutex<Vec<Vec<u8>>>>, path: PathBuf
                 }
                 last_t = t;
                 if let Some((old, ..)) = last.replace((data, nv12, stride, uv_offset, uv_stride)) {
-                    pool.lock().unwrap().push(old);
+                    recycle_frame_buf(&pool, old);
                 }
             }
             Msg::End(t) => {
@@ -350,6 +376,10 @@ impl Recorder {
     /// The screen's codec: the requested one, or the fallback this computer needs.
     pub fn codec(&self) -> Codec {
         self.codec
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.time.is_paused()
     }
 
     pub fn pause(&self) {

@@ -33,6 +33,15 @@ pub struct Sources<'a> {
     pub webcam: Option<Nv12<'a>>,
 }
 
+/// Optional monotonic frame IDs corresponding to [`Sources`] so [`Renderer::render_with_ids`]
+/// can skip re-uploading unchanged NV12 frames and skip recomputing the blurred backdrop.
+/// `None` forces an upload.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FrameIds {
+    pub screen: Option<u64>,
+    pub webcam: Option<u64>,
+}
+
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Inst {
@@ -83,13 +92,68 @@ fn premul(c: [f32; 4]) -> [f32; 4] {
     [c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]]
 }
 
-/// An NV12 texture pair plus its bind group.
+/// An NV12 texture pair plus its cached views and bind group.
 struct Nv12Tex {
+    tex_id: u64,
     w: u32,
     h: u32,
     y: wgpu::Texture,
     uv: wgpu::Texture,
+    y_view: wgpu::TextureView,
+    uv_view: wgpu::TextureView,
     group: wgpu::BindGroup,
+}
+
+/// Persistent GPU→CPU staging buffer reused across frames of the same output size.
+struct ReadbackBuf {
+    buf: wgpu::Buffer,
+    row: u32,
+    padded: u32,
+    h: u32,
+}
+
+impl ReadbackBuf {
+    fn new(device: &wgpu::Device, label: &str, w: u32, h: u32, bpp: u32) -> Self {
+        let row = w * bpp;
+        let padded = row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size: (padded * h) as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        Self { buf, row, padded, h }
+    }
+
+    fn encode_copy(&self, enc: &mut wgpu::CommandEncoder, texture: &wgpu::Texture, w: u32) {
+        enc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &self.buf,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(self.padded), rows_per_image: Some(self.h) },
+            },
+            wgpu::Extent3d { width: w, height: self.h, depth_or_array_layers: 1 },
+        );
+    }
+
+    fn copy_mapped_into(&self, out: &mut Vec<u8>) {
+        let slice = self.buf.slice(..);
+        let data = slice.get_mapped_range().expect("mapped readback");
+        let total = (self.row * self.h) as usize;
+        out.clear();
+        out.reserve(total);
+        if self.row == self.padded {
+            out.extend_from_slice(&data[..total]);
+        } else {
+            let row = self.row as usize;
+            let padded = self.padded as usize;
+            for src_row in data.chunks_exact(padded).take(self.h as usize) {
+                out.extend_from_slice(&src_row[..row]);
+            }
+        }
+        drop(data);
+        self.buf.unmap();
+    }
 }
 
 struct Target {
@@ -98,8 +162,25 @@ struct Target {
     rgba: wgpu::Texture,
     rgba_view: wgpu::TextureView,
     y: wgpu::Texture,
+    y_view: wgpu::TextureView,
     uv: wgpu::Texture,
+    uv_view: wgpu::TextureView,
     nv12_groups: wgpu::BindGroup,
+    rgba_readback: Option<ReadbackBuf>,
+    nv12_readback: Option<(ReadbackBuf, ReadbackBuf)>,
+}
+
+struct BlurState {
+    _a: wgpu::Texture,
+    _b: wgpu::Texture,
+    a_view: wgpu::TextureView,
+    b_view: wgpu::TextureView,
+    g_h: wgpu::BindGroup,
+    g_v: wgpu::BindGroup,
+    g_cover: Option<(u64, wgpu::BindGroup)>,
+    w: u32,
+    h: u32,
+    last_key: Option<(u64, u64, u32)>,
 }
 
 pub struct Renderer {
@@ -110,8 +191,12 @@ pub struct Renderer {
     layout0: wgpu::BindGroupLayout,
     layout_nv12: wgpu::BindGroupLayout,
     group0: Option<(u64, wgpu::BindGroup)>,
+    next_tex_id: u64,
     screen: Option<Nv12Tex>,
+    screen_gen: Option<u64>,
+    screen_upload_serial: u64,
     cam: Option<Nv12Tex>,
+    cam_gen: Option<u64>,
     blank_nv12: Nv12Tex,
     atlas_tex: wgpu::Texture,
     atlas_group: wgpu::BindGroup,
@@ -119,9 +204,10 @@ pub struct Renderer {
     text: Text,
     cursors: Vec<Option<CursorArt>>,
     cursors_key: Option<(PathBuf, usize, bool)>,
-    bg_image: Option<(String, wgpu::Texture, u32, u32)>,
-    blur_tex: Option<(wgpu::Texture, wgpu::Texture, u32, u32)>,
-    blank_rgba: wgpu::Texture,
+    bg_image: Option<(String, wgpu::Texture, wgpu::TextureView, u32, u32)>,
+    blur: Option<BlurState>,
+    _blank_rgba: wgpu::Texture,
+    blank_rgba_view: wgpu::TextureView,
     pass_layout: wgpu::BindGroupLayout,
     pass_cover: wgpu::RenderPipeline,
     pass_blur: wgpu::RenderPipeline,
@@ -322,6 +408,7 @@ impl Renderer {
         });
         let blank_rgba = tex(device, "blank", 1, 1, wgpu::TextureFormat::Rgba8Unorm, TEX_USAGE);
         write_tex(&gpu.queue, &blank_rgba, &[0, 0, 0, 255], 4, 1, 1, (0, 0));
+        let blank_rgba_view = blank_rgba.create_view(&Default::default());
         let inst_cap = 256;
         let inst_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("instances"),
@@ -329,7 +416,7 @@ impl Renderer {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let blank_nv12 = Self::make_nv12(device, &layout_nv12, 2, 2);
+        let blank_nv12 = Self::make_nv12(device, &layout_nv12, 0, 2, 2);
         write_tex(&gpu.queue, &blank_nv12.y, &[16; 4], 2, 2, 2, (0, 0));
         write_tex(&gpu.queue, &blank_nv12.uv, &[128; 2], 2, 1, 1, (0, 0));
         Self {
@@ -340,8 +427,12 @@ impl Renderer {
             layout0,
             layout_nv12,
             group0: None,
+            next_tex_id: 1,
             screen: None,
+            screen_gen: None,
+            screen_upload_serial: 0,
             cam: None,
+            cam_gen: None,
             blank_nv12,
             atlas_tex,
             atlas_group,
@@ -350,8 +441,9 @@ impl Renderer {
             cursors: Vec::new(),
             cursors_key: None,
             bg_image: None,
-            blur_tex: None,
-            blank_rgba,
+            blur: None,
+            _blank_rgba: blank_rgba,
+            blank_rgba_view,
             pass_layout,
             pass_cover,
             pass_blur,
@@ -370,31 +462,43 @@ impl Renderer {
         &self.gpu
     }
 
-    fn make_nv12(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, w: u32, h: u32) -> Nv12Tex {
+    fn make_nv12(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, tex_id: u64, w: u32, h: u32) -> Nv12Tex {
         let y = tex(device, "y", w, h, wgpu::TextureFormat::R8Unorm, TEX_USAGE);
         let uv = tex(device, "uv", w.div_ceil(2), h.div_ceil(2), wgpu::TextureFormat::Rg8Unorm, TEX_USAGE);
-        let (yv, uvv) = (y.create_view(&Default::default()), uv.create_view(&Default::default()));
+        let (y_view, uv_view) = (y.create_view(&Default::default()), uv.create_view(&Default::default()));
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("nv12"),
             layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&yv) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&uvv) },
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&y_view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&uv_view) },
             ],
         });
-        Nv12Tex { w, h, y, uv, group }
+        Nv12Tex { tex_id, w, h, y, uv, y_view, uv_view, group }
     }
 
-    fn upload_nv12(&mut self, which: u8, f: Nv12<'_>) {
-        let slot = if which == 0 { &mut self.screen } else { &mut self.cam };
+    fn upload_nv12(&mut self, which: u8, f: Nv12<'_>, frame_gen: Option<u64>) {
+        let (slot, last_gen) = if which == 0 { (&mut self.screen, &mut self.screen_gen) } else { (&mut self.cam, &mut self.cam_gen) };
+        if let Some(id) = frame_gen
+            && *last_gen == Some(id)
+            && slot.as_ref().is_some_and(|t| t.w == f.width && t.h == f.height)
+        {
+            return;
+        }
         if slot.as_ref().is_none_or(|t| t.w != f.width || t.h != f.height) {
-            *slot = Some(Self::make_nv12(&self.gpu.device, &self.layout_nv12, f.width, f.height));
+            let tex_id = self.next_tex_id;
+            self.next_tex_id = self.next_tex_id.wrapping_add(1);
+            *slot = Some(Self::make_nv12(&self.gpu.device, &self.layout_nv12, tex_id, f.width, f.height));
         }
         let t = slot.as_ref().unwrap();
         let (cw, ch) = (f.width.div_ceil(2), f.height.div_ceil(2));
         if f.y.len() >= (f.width * f.height) as usize && f.uv.len() >= (cw * ch * 2) as usize {
             write_tex(&self.gpu.queue, &t.y, f.y, f.width, f.width, f.height, (0, 0));
             write_tex(&self.gpu.queue, &t.uv, f.uv, cw * 2, cw, ch, (0, 0));
+            *last_gen = frame_gen;
+            if which == 0 {
+                self.screen_upload_serial = self.screen_upload_serial.wrapping_add(1);
+            }
         }
     }
 
@@ -407,9 +511,12 @@ impl Renderer {
         let rgba = tex(device, "output", w, h, wgpu::TextureFormat::Rgba8Unorm, usage);
         let rgba_view = rgba.create_view(&Default::default());
         let y = tex(device, "output y", w, h, wgpu::TextureFormat::R8Unorm, usage);
+        let y_view = y.create_view(&Default::default());
         let uv = tex(device, "output uv", w / 2, h / 2, wgpu::TextureFormat::Rg8Unorm, usage);
+        let uv_view = uv.create_view(&Default::default());
         let nv12_groups = self.pass_group(0, &rgba_view, &rgba_view);
-        self.target = Some(Target { w, h, rgba, rgba_view, y, uv, nv12_groups });
+        self.gpu.queue.write_buffer(&self.pass_params[0], 0, bytemuck::bytes_of(&PassParams { a: [0.0; 4], b: [w as f32, h as f32, 0.0, 0.0] }));
+        self.target = Some(Target { w, h, rgba, rgba_view, y, y_view, uv, uv_view, nv12_groups, rgba_readback: None, nv12_readback: None });
     }
 
     fn pass_group(&self, params: usize, a: &wgpu::TextureView, b: &wgpu::TextureView) -> wgpu::BindGroup {
@@ -427,15 +534,17 @@ impl Renderer {
 
     /// Loads (or reuses) cursor images for a project.
     pub fn prepare_cursors(&mut self, comp: &Composition, project_dir: Option<&Path>) {
-        let key = (project_dir.map(Path::to_path_buf).unwrap_or_default(), comp.input.shapes.len(), comp.project.cursor.crisp);
-        if self.cursors_key.as_ref() == Some(&key) {
+        let dir = project_dir.unwrap_or(Path::new(""));
+        let shapes_len = comp.input.shapes.len();
+        let crisp = comp.project.cursor.crisp;
+        if self.cursors_key.as_ref().is_some_and(|(p, len, c)| p.as_path() == dir && *len == shapes_len && *c == crisp) {
             return;
         }
         if self.atlas.is_full_enough_to_reset() {
             self.atlas.clear();
         }
-        self.cursors = cursors::load(&mut self.atlas, &comp.input.shapes, project_dir, comp.project.cursor.crisp);
-        self.cursors_key = Some(key);
+        self.cursors = cursors::load(&mut self.atlas, &comp.input.shapes, project_dir, crisp);
+        self.cursors_key = Some((dir.to_path_buf(), shapes_len, crisp));
     }
 
     fn flush_atlas(&mut self) {
@@ -447,22 +556,20 @@ impl Renderer {
     }
 
     fn ensure_bg_image(&mut self, path: &str) -> Option<(u32, u32)> {
-        if let Some((p, _, w, h)) = &self.bg_image
+        if let Some((p, _, _, w, h)) = &self.bg_image
             && p == path
         {
             return Some((*w, *h));
         }
         let img = image::open(path).ok()?.to_rgba8();
         let max = self.gpu.max_texture_size().min(4096);
-        let img = if img.width() > max || img.height() > max {
-            image::imageops::resize(&img, img.width().min(max), img.height().min(max), image::imageops::FilterType::Triangle)
-        } else {
-            img
-        };
+        let (tw, th) = fit_within(img.width(), img.height(), max);
+        let img = if tw != img.width() || th != img.height() { image::imageops::resize(&img, tw, th, image::imageops::FilterType::Triangle) } else { img };
         let (w, h) = img.dimensions();
         let t = tex(&self.gpu.device, "background image", w, h, wgpu::TextureFormat::Rgba8Unorm, TEX_USAGE);
         write_tex(&self.gpu.queue, &t, img.as_raw(), w * 4, w, h, (0, 0));
-        self.bg_image = Some((path.to_string(), t, w, h));
+        let view = t.create_view(&Default::default());
+        self.bg_image = Some((path.to_string(), t, view, w, h));
         self.group0 = None;
         Some((w, h))
     }
@@ -471,18 +578,18 @@ impl Renderer {
     fn group0(&mut self, which: u64) -> &wgpu::BindGroup {
         if self.group0.as_ref().is_none_or(|(k, _)| *k != which) {
             let view = match which {
-                1 => self.bg_image.as_ref().map(|b| b.1.create_view(&Default::default())),
-                2 => self.blur_tex.as_ref().map(|b| b.0.create_view(&Default::default())),
+                1 => self.bg_image.as_ref().map(|b| &b.2),
+                2 => self.blur.as_ref().map(|b| &b.a_view),
                 _ => None,
             }
-            .unwrap_or_else(|| self.blank_rgba.create_view(&Default::default()));
+            .unwrap_or(&self.blank_rgba_view);
             let g = self.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("globals"),
                 layout: &self.layout0,
                 entries: &[
                     wgpu::BindGroupEntry { binding: 0, resource: self.globals.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&view) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(view) },
                 ],
             });
             self.group0 = Some((which, g));
@@ -493,13 +600,19 @@ impl Renderer {
     /// Renders one frame at `size` (pixels). Read it back with [`Renderer::read_rgba`] or
     /// [`Renderer::read_nv12`].
     pub fn render(&mut self, comp: &Composition, frame: &FrameState, src: Sources<'_>, size: (u32, u32)) {
+        self.render_with_ids(comp, frame, src, FrameIds::default(), size);
+    }
+
+    /// Renders one frame at `size`, using optional monotonic frame IDs in `ids` to avoid
+    /// re-uploading unchanged NV12 frames or re-running the blurred-backdrop passes.
+    pub fn render_with_ids(&mut self, comp: &Composition, frame: &FrameState, src: Sources<'_>, ids: FrameIds, size: (u32, u32)) {
         let (w, h) = (size.0.max(2), size.1.max(2));
         self.ensure_target(w, h);
         if let Some(s) = src.screen {
-            self.upload_nv12(0, s);
+            self.upload_nv12(0, s, ids.screen);
         }
         if let Some(c) = src.webcam {
-            self.upload_nv12(1, c);
+            self.upload_nv12(1, c, ids.webcam);
         }
         self.frame_seed = self.frame_seed.wrapping_add(1);
 
@@ -510,6 +623,15 @@ impl Renderer {
         let s = h as f64 / vh; // output px per canvas unit
         let to_px = |x: f64, y: f64| (((x - origin.0) * s) as f32, ((y - origin.1) * s) as f32);
         let ref_scale = h as f32 / 1080.0;
+
+        let card = canvas.card;
+        let (cx0, cy0) = to_px(card.x, card.y);
+        let (cx1, cy1) = to_px(card.right(), card.bottom());
+        let card_px = [cx0, cy0, cx1 - cx0, cy1 - cy0];
+        let radius = (canvas.radius * s) as f32;
+        // When the opaque screen card covers every pixel center of the output without visible
+        // rounded corners, the background and drop shadows behind it are completely occluded.
+        let card_covers_viewport = self.screen.is_some() && cx0 + radius <= 0.0 && cy0 + radius <= 0.0 && cx1 - radius >= w as f32 && cy1 - radius >= h as f32;
 
         // ---- background ----
         let mut g = Globals {
@@ -523,54 +645,53 @@ impl Renderer {
             blobs: [[0.0; 4]; 8],
         };
         let mut bg_group = 0u64;
-        match &comp.project.background {
-            Background::Solid { color } => {
-                g.d[0] = 0;
-                g.base = color.0;
-            }
-            Background::Gradient { angle, stops } => {
-                g.d[0] = 1;
-                g.c[2] = angle.to_radians();
-                let n = stops.len().clamp(1, 8);
-                g.d[1] = n as u32;
-                for (i, (t, c)) in stops.iter().take(8).enumerate() {
-                    let lab = backgrounds::to_oklab([c.0[0], c.0[1], c.0[2]]);
-                    g.stops[i] = [lab[0], lab[1], lab[2], t.clamp(0.0, 1.0)];
-                }
-            }
-            Background::Preset { id } => {
-                let p = backgrounds::preset(id);
-                g.d[0] = 2;
-                let base = backgrounds::to_oklab(backgrounds::hex(p.base));
-                g.base = [base[0], base[1], base[2], 1.0];
-                g.d[1] = p.blobs.len().min(8) as u32;
-                for (i, b) in p.blobs.iter().take(8).enumerate() {
-                    g.stops[i] = [b.x, b.y, b.r, b.strength];
-                    let lab = backgrounds::to_oklab(backgrounds::hex(b.color));
-                    g.blobs[i] = [lab[0], lab[1], lab[2], 1.0];
-                }
-            }
-            Background::Image { path } => {
-                if let Some((iw, ih)) = self.ensure_bg_image(path) {
-                    g.d[0] = 3;
-                    g.img = cover_mapping(canvas.width, iw as f64 / ih as f64);
-                    bg_group = 1;
-                } else {
+        let mut run_blur = false;
+        if !card_covers_viewport {
+            match &comp.project.background {
+                Background::Solid { color } => {
                     g.d[0] = 0;
-                    g.base = [0.08, 0.08, 0.1, 1.0];
+                    g.base = color.0;
                 }
-            }
-            Background::Blur { amount } => {
-                if self.screen.is_some() {
-                    self.blur_background(canvas.width, *amount);
-                    g.d[0] = 4;
-                    g.img = [0.0, 0.0, (1.0 / canvas.width) as f32, 1.0];
-                    bg_group = 2;
-                    // A dim veil keeps the blurred screen from competing with the recording.
-                    g.c[3] = 1.0 / 255.0;
-                } else {
-                    g.d[0] = 0;
-                    g.base = [0.1, 0.1, 0.12, 1.0];
+                Background::Gradient { angle, stops } => {
+                    g.d[0] = 1;
+                    g.c[2] = angle.to_radians();
+                    let n = stops.len().clamp(1, 8);
+                    g.d[1] = n as u32;
+                    for (i, (t, c)) in stops.iter().take(8).enumerate() {
+                        let lab = backgrounds::to_oklab([c.0[0], c.0[1], c.0[2]]);
+                        g.stops[i] = [lab[0], lab[1], lab[2], t.clamp(0.0, 1.0)];
+                    }
+                }
+                Background::Preset { id } => {
+                    let p = backgrounds::preset_oklab(id);
+                    g.d[0] = 2;
+                    g.base = p.base;
+                    g.d[1] = p.count;
+                    g.stops = p.stops;
+                    g.blobs = p.blobs;
+                }
+                Background::Image { path } => {
+                    if let Some((iw, ih)) = self.ensure_bg_image(path) {
+                        g.d[0] = 3;
+                        g.img = cover_mapping(canvas.width, iw as f64 / ih as f64);
+                        bg_group = 1;
+                    } else {
+                        g.d[0] = 0;
+                        g.base = [0.08, 0.08, 0.1, 1.0];
+                    }
+                }
+                Background::Blur { amount } => {
+                    if self.screen.is_some() {
+                        run_blur = self.prepare_blur(canvas.width, *amount);
+                        g.d[0] = 4;
+                        g.img = [0.0, 0.0, (1.0 / canvas.width) as f32, 1.0];
+                        bg_group = 2;
+                        // A dim veil keeps the blurred screen from competing with the recording.
+                        g.c[3] = 1.0 / 255.0;
+                    } else {
+                        g.d[0] = 0;
+                        g.base = [0.1, 0.1, 0.12, 1.0];
+                    }
                 }
             }
         }
@@ -579,25 +700,22 @@ impl Renderer {
         // ---- instances ----
         let mut inst = std::mem::take(&mut self.instances);
         inst.clear();
-        inst.push(Inst::new(KIND_BG, [0.0, 0.0, w as f32, h as f32]));
+        if !card_covers_viewport {
+            inst.push(Inst::new(KIND_BG, [0.0, 0.0, w as f32, h as f32]));
 
-        let card = canvas.card;
-        let (cx0, cy0) = to_px(card.x, card.y);
-        let (cx1, cy1) = to_px(card.right(), card.bottom());
-        let card_px = [cx0, cy0, cx1 - cx0, cy1 - cy0];
-        let radius = (canvas.radius * s) as f32;
-        let shadow = comp.project.layout.shadow;
-        if shadow > 0.0 {
-            // An ambient shadow and a tighter contact shadow, both scaled with the canvas.
-            for (sigma_c, dy_c, alpha) in [(0.028 * shadow as f64, 0.016 * shadow as f64, 0.42 * shadow), (0.006, 0.003, 0.22 * shadow)] {
-                let sigma = (sigma_c * s) as f32;
-                let dy = (dy_c * s) as f32;
-                let pad = sigma * 3.0 + dy.abs();
-                let mut i = Inst::new(KIND_SHADOW, [card_px[0] - pad, card_px[1] - pad, card_px[2] + 2.0 * pad, card_px[3] + 2.0 * pad]);
-                i.q = [card_px[0], card_px[1] + dy, card_px[2], card_px[3]];
-                i.p = [radius, sigma, 0.0, 0.0];
-                i.color = [0.0, 0.0, 0.0, alpha];
-                inst.push(i);
+            let shadow = comp.project.layout.shadow;
+            if shadow > 0.0 {
+                // An ambient shadow and a tighter contact shadow, both scaled with the canvas.
+                for (sigma_c, dy_c, alpha) in [(0.028 * shadow as f64, 0.016 * shadow as f64, 0.42 * shadow), (0.006, 0.003, 0.22 * shadow)] {
+                    let sigma = (sigma_c * s) as f32;
+                    let dy = (dy_c * s) as f32;
+                    let pad = sigma * 3.0 + dy.abs();
+                    let mut i = Inst::new(KIND_SHADOW, [card_px[0] - pad, card_px[1] - pad, card_px[2] + 2.0 * pad, card_px[3] + 2.0 * pad]);
+                    i.q = [card_px[0], card_px[1] + dy, card_px[2], card_px[3]];
+                    i.p = [radius, sigma, 0.0, 0.0];
+                    i.color = [0.0, 0.0, 0.0, alpha];
+                    inst.push(i);
+                }
             }
         }
         let crop = canvas.source_crop;
@@ -686,7 +804,7 @@ impl Renderer {
             let pad_x = 0.55 * px;
             let pad_y = 0.32 * px;
             let gap = 0.35 * px;
-            let laid: Vec<(text::Laid, f32)> = frame.chips.iter().map(|(t, a)| (self.text.layout(&mut self.atlas, t, px, 0.0), *a)).collect();
+            let laid: Vec<(std::sync::Arc<text::Laid>, f32)> = frame.chips.iter().map(|(t, a)| (self.text.layout(&mut self.atlas, t, px, 0.0), *a)).collect();
             let total: f32 = laid.iter().map(|(l, _)| l.width + 2.0 * pad_x).sum::<f32>() + gap * (laid.len().saturating_sub(1)) as f32;
             let chip_h = px * 1.25 + 2.0 * pad_y;
             let y = match frame.chip_position {
@@ -742,8 +860,11 @@ impl Renderer {
         let n = inst.len() as u32;
         self.instances = inst;
         self.group0(bg_group);
-        let target = self.target.as_ref().unwrap();
         let mut enc = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
+        if run_blur {
+            self.encode_blur(&mut enc);
+        }
+        let target = self.target.as_ref().unwrap();
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("composite"),
@@ -766,25 +887,50 @@ impl Renderer {
         self.gpu.queue.submit([enc.finish()]);
     }
 
-    /// Draws the screen into a small texture covering the canvas and blurs it (blurred-backdrop
-    /// mode).
-    fn blur_background(&mut self, canvas_w: f64, amount: f32) {
-        let Some(screen) = &self.screen else { return };
+    /// Prepares cached textures, views, bind groups, and uniforms for the blurred-backdrop passes.
+    /// Returns `true` if the blur result needs to be re-rendered into the current command encoder.
+    fn prepare_blur(&mut self, canvas_w: f64, amount: f32) -> bool {
+        let Some(screen) = &self.screen else { return false };
+        let screen_tex_id = screen.tex_id;
+        let screen_w = screen.w;
+        let screen_h = screen.h;
         let bh = 150u32;
         let bw = ((bh as f64 * canvas_w).round() as u32).clamp(32, 1024);
-        if self.blur_tex.as_ref().is_none_or(|b| b.2 != bw || b.3 != bh) {
+        if self.blur.as_ref().is_none_or(|b| b.w != bw || b.h != bh) {
             let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
             let a = tex(&self.gpu.device, "blur a", bw, bh, wgpu::TextureFormat::Rgba8Unorm, usage);
             let b = tex(&self.gpu.device, "blur b", bw, bh, wgpu::TextureFormat::Rgba8Unorm, usage);
-            self.blur_tex = Some((a, b, bw, bh));
+            let a_view = a.create_view(&Default::default());
+            let b_view = b.create_view(&Default::default());
+            let g_h = self.pass_group(2, &a_view, &a_view);
+            let g_v = self.pass_group(3, &b_view, &b_view);
+            self.blur = Some(BlurState { _a: a, _b: b, a_view, b_view, g_h, g_v, g_cover: None, w: bw, h: bh, last_key: None });
             self.group0 = None;
         }
-        let screen_aspect = screen.w as f64 / screen.h as f64;
+        let key = (self.screen_upload_serial, canvas_w.to_bits(), amount.to_bits());
+        let blur_cached = self.blur.as_ref().unwrap();
+        if blur_cached.last_key == Some(key) && blur_cached.g_cover.as_ref().is_some_and(|(id, _)| *id == screen_tex_id) {
+            return false;
+        }
+        let need_cover_bg = blur_cached.g_cover.as_ref().is_none_or(|(id, _)| *id != screen_tex_id);
+        let new_cover = if need_cover_bg {
+            let screen = self.screen.as_ref().unwrap();
+            Some(self.pass_group(1, &screen.y_view, &screen.uv_view))
+        } else {
+            None
+        };
+        let blur = self.blur.as_mut().unwrap();
+        if let Some(bg) = new_cover {
+            blur.g_cover = Some((screen_tex_id, bg));
+        }
+        blur.last_key = Some(key);
+
+        let screen_aspect = screen_w as f64 / screen_h as f64;
         // Cover: the screen fills the canvas, centred, cropping the overflow.
         let (su, sv) = if screen_aspect > canvas_w { (canvas_w / screen_aspect, 1.0) } else { (1.0, screen_aspect / canvas_w) };
         let cover = PassParams {
             a: [((1.0 - su) * 0.5) as f32, ((1.0 - sv) * 0.5) as f32, su as f32, sv as f32],
-            b: [1.0 / screen.w as f32, 1.0 / screen.h as f32, 0.0, 0.0],
+            b: [1.0 / screen_w as f32, 1.0 / screen_h as f32, 0.0, 0.0],
         };
         let sigma = 2.0 + 10.0 * amount.clamp(0.0, 1.0);
         let blur_h = PassParams { a: [1.0 / bw as f32, 0.0, sigma, 0.0], b: [0.0; 4] };
@@ -793,21 +939,18 @@ impl Renderer {
         q.write_buffer(&self.pass_params[1], 0, bytemuck::bytes_of(&cover));
         q.write_buffer(&self.pass_params[2], 0, bytemuck::bytes_of(&blur_h));
         q.write_buffer(&self.pass_params[3], 0, bytemuck::bytes_of(&blur_v));
-        let (ta, tb) = {
-            let b = self.blur_tex.as_ref().unwrap();
-            (b.0.create_view(&Default::default()), b.1.create_view(&Default::default()))
-        };
-        let (sy, suv) = (screen.y.create_view(&Default::default()), screen.uv.create_view(&Default::default()));
-        let g_cover = self.pass_group(1, &sy, &suv);
-        let g_h = self.pass_group(2, &ta, &ta);
-        let g_v = self.pass_group(3, &tb, &tb);
-        let mut enc = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("blur") });
+        true
+    }
+
+    fn encode_blur(&self, enc: &mut wgpu::CommandEncoder) {
+        let Some(blur) = &self.blur else { return };
+        let Some((_, g_cover)) = &blur.g_cover else { return };
         let steps: [(&wgpu::RenderPipeline, &wgpu::BindGroup, &wgpu::TextureView); 5] = [
-            (&self.pass_cover, &g_cover, &ta),
-            (&self.pass_blur, &g_h, &tb),
-            (&self.pass_blur, &g_v, &ta),
-            (&self.pass_blur, &g_h, &tb),
-            (&self.pass_blur, &g_v, &ta),
+            (&self.pass_cover, g_cover, &blur.a_view),
+            (&self.pass_blur, &blur.g_h, &blur.b_view),
+            (&self.pass_blur, &blur.g_v, &blur.a_view),
+            (&self.pass_blur, &blur.g_h, &blur.b_view),
+            (&self.pass_blur, &blur.g_v, &blur.a_view),
         ];
         for (pipe, group, view) in steps {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -824,52 +967,38 @@ impl Renderer {
             pass.set_bind_group(0, group, &[]);
             pass.draw(0..3, 0..1);
         }
-        self.gpu.queue.submit([enc.finish()]);
     }
 
-    fn read_texture(&self, t: &wgpu::Texture, w: u32, h: u32, bpp: u32) -> Vec<u8> {
-        let row = w * bpp;
-        let padded = row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let buf = self.gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("readback"),
-            size: (padded * h) as u64,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut enc = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("readback") });
-        enc.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo { texture: t, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-            wgpu::TexelCopyBufferInfo { buffer: &buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded), rows_per_image: Some(h) } },
-            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-        );
+    /// Reads the last rendered frame as tightly packed RGBA into `out` (reusing its allocation).
+    pub fn read_rgba_into(&mut self, out: &mut Vec<u8>) {
+        let device = &self.gpu.device;
+        let t = self.target.as_mut().expect("render first");
+        let rb = t.rgba_readback.get_or_insert_with(|| ReadbackBuf::new(device, "readback rgba", t.w, t.h, 4));
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("readback") });
+        rb.encode_copy(&mut enc, &t.rgba, t.w);
         self.gpu.queue.submit([enc.finish()]);
-        let slice = buf.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |_| {});
-        let _ = self.gpu.device.poll(wgpu::PollType::wait_indefinitely());
-        let data = slice.get_mapped_range().expect("mapped readback");
-        let mut out = Vec::with_capacity((row * h) as usize);
-        for r in 0..h {
-            let start = (r * padded) as usize;
-            out.extend_from_slice(&data[start..start + row as usize]);
-        }
-        drop(data);
-        buf.unmap();
-        out
+        rb.buf.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        rb.copy_mapped_into(out);
     }
 
     /// The last rendered frame as tightly packed RGBA (sRGB, opaque).
-    pub fn read_rgba(&self) -> Vec<u8> {
-        let t = self.target.as_ref().expect("render first");
-        self.read_texture(&t.rgba, t.w, t.h, 4)
+    pub fn read_rgba(&mut self) -> Vec<u8> {
+        let mut out = Vec::new();
+        self.read_rgba_into(&mut out);
+        out
     }
 
-    /// The last rendered frame converted to NV12 on the GPU (BT.709, limited range).
-    pub fn read_nv12(&self) -> (Vec<u8>, Vec<u8>) {
-        let t = self.target.as_ref().expect("render first");
-        self.gpu.queue.write_buffer(&self.pass_params[0], 0, bytemuck::bytes_of(&PassParams { a: [0.0; 4], b: [t.w as f32, t.h as f32, 0.0, 0.0] }));
-        let (yv, uvv) = (t.y.create_view(&Default::default()), t.uv.create_view(&Default::default()));
-        let mut enc = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("nv12") });
-        for (pipe, view) in [(&self.pass_y, &yv), (&self.pass_uv, &uvv)] {
+    /// Converts the last rendered frame to NV12 on the GPU (BT.709, limited range) and copies
+    /// the Y and UV planes into `y_out` and `uv_out` in a single command submission and poll.
+    pub fn read_nv12_into(&mut self, y_out: &mut Vec<u8>, uv_out: &mut Vec<u8>) {
+        let device = &self.gpu.device;
+        let t = self.target.as_mut().expect("render first");
+        let (cw, ch) = (t.w / 2, t.h / 2);
+        let (y_rb, uv_rb) =
+            t.nv12_readback.get_or_insert_with(|| (ReadbackBuf::new(device, "readback y", t.w, t.h, 1), ReadbackBuf::new(device, "readback uv", cw, ch, 2)));
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("nv12") });
+        for (pipe, view) in [(&self.pass_y, &t.y_view), (&self.pass_uv, &t.uv_view)] {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("nv12"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -884,11 +1013,31 @@ impl Renderer {
             pass.set_bind_group(0, &t.nv12_groups, &[]);
             pass.draw(0..3, 0..1);
         }
+        y_rb.encode_copy(&mut enc, &t.y, t.w);
+        uv_rb.encode_copy(&mut enc, &t.uv, cw);
         self.gpu.queue.submit([enc.finish()]);
-        let y = self.read_texture(&t.y, t.w, t.h, 1);
-        let uv = self.read_texture(&t.uv, t.w / 2, t.h / 2, 2);
+        y_rb.buf.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        uv_rb.buf.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        y_rb.copy_mapped_into(y_out);
+        uv_rb.copy_mapped_into(uv_out);
+    }
+
+    /// The last rendered frame converted to NV12 on the GPU (BT.709, limited range).
+    pub fn read_nv12(&mut self) -> (Vec<u8>, Vec<u8>) {
+        let (mut y, mut uv) = (Vec::new(), Vec::new());
+        self.read_nv12_into(&mut y, &mut uv);
         (y, uv)
     }
+}
+
+/// Scales `(w, h)` proportionally so neither dimension exceeds `max`.
+fn fit_within(w: u32, h: u32, max: u32) -> (u32, u32) {
+    if w <= max && h <= max {
+        return (w, h);
+    }
+    let scale = (max as f64 / w as f64).min(max as f64 / h as f64);
+    (((w as f64 * scale).round() as u32).max(1), ((h as f64 * scale).round() as u32).max(1))
 }
 
 fn push_text(inst: &mut Vec<Inst>, l: &text::Laid, x: f32, y: f32, color: [f32; 4]) {
@@ -913,5 +1062,32 @@ fn cover_mapping(canvas_w: f64, image_aspect: f64) -> [f32; 4] {
         let shown_h = canvas_w / image_aspect;
         let off = (1.0 - shown_h) * 0.5;
         [0.0, off as f32, (1.0 / canvas_w) as f32, (1.0 / shown_h) as f32]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fit_within_preserves_aspect_ratio() {
+        assert_eq!(fit_within(1920, 1080, 4096), (1920, 1080));
+        assert_eq!(fit_within(6000, 3000, 4096), (4096, 2048));
+        assert_eq!(fit_within(2000, 8000, 4096), (1024, 4096));
+        assert_eq!(fit_within(10000, 10, 4096), (4096, 4));
+    }
+
+    #[test]
+    fn preset_oklab_cache_matches_direct_conversion() {
+        for p in backgrounds::PRESETS {
+            let cached = backgrounds::preset_oklab(p.id);
+            let direct_base = backgrounds::to_oklab(backgrounds::hex(p.base));
+            assert_eq!(cached.base, [direct_base[0], direct_base[1], direct_base[2], 1.0]);
+            assert_eq!(cached.count, p.blobs.len() as u32);
+            for (i, b) in p.blobs.iter().enumerate() {
+                let direct = backgrounds::to_oklab(backgrounds::hex(b.color));
+                assert_eq!(cached.blobs[i], [direct[0], direct[1], direct[2], 1.0]);
+            }
+        }
     }
 }

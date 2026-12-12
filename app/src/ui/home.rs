@@ -172,7 +172,7 @@ fn record_panel(s: &Ui, k: &Kit, b: &Brand, layer: &mut Vec<El>) -> El {
 
 fn mic_detail(s: &Ui) -> String {
     if s.settings.recording.mic_device.is_empty() {
-        capture::mic::default_input_name().map(|n| format!("Default: {n}")).unwrap_or_else(|| "System default input".into())
+        s.default_mic.as_deref().map(|n| format!("Default: {n}")).unwrap_or_else(|| "System default input".into())
     } else {
         s.settings.recording.mic_device.clone()
     }
@@ -319,15 +319,19 @@ fn short_date(rfc3339: &str) -> String {
 pub fn load_thumbnails(s: &mut Ui) {
     let Some(cache) = &s.images else { return };
     for e in &s.library {
-        if !e.has_thumbnail || s.thumbs.contains_key(e.dir.path()) {
+        let p = e.dir.path();
+        if !e.has_thumbnail || s.thumbs.contains_key(p) || s.failed_thumbs.contains(p) {
             continue;
         }
         match std::fs::read(e.dir.thumbnail()) {
             Ok(bytes) => {
                 let img = cache.load(bytes);
-                s.thumbs.insert(e.dir.path().to_path_buf(), img);
+                s.thumbs.insert(p.to_path_buf(), img);
             }
-            Err(err) => log::debug!("thumbnail {}: {err}", e.dir.path().display()),
+            Err(err) => {
+                log::debug!("thumbnail {}: {err}", p.display());
+                s.failed_thumbs.insert(p.to_path_buf());
+            }
         }
     }
     let _ = ToastKind::Info;

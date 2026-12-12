@@ -2,6 +2,8 @@
 //! OKLab, generated on the GPU at any resolution (crisp at 4K and when the camera zooms), plus a
 //! touch of grain so 8-bit video doesn't band.
 
+use std::sync::OnceLock;
+
 use model::Rgba;
 
 #[derive(Debug, Clone, Copy)]
@@ -118,6 +120,37 @@ pub const PRESETS: &[Preset] = &[
 
 pub fn preset(id: &str) -> &'static Preset {
     PRESETS.iter().find(|p| p.id == id).unwrap_or(&PRESETS[0])
+}
+
+/// Precomputed GPU uniform payload for a backdrop preset so per-frame rendering avoids hex
+/// parsing and OKLab `powf`/`cbrt` conversions.
+#[derive(Debug, Clone, Copy)]
+pub struct PresetOklab {
+    pub base: [f32; 4],
+    pub count: u32,
+    pub stops: [[f32; 4]; 8],
+    pub blobs: [[f32; 4]; 8],
+}
+
+pub fn preset_oklab(id: &str) -> &'static PresetOklab {
+    static CACHE: OnceLock<Vec<(&'static str, PresetOklab)>> = OnceLock::new();
+    let table = CACHE.get_or_init(|| {
+        PRESETS
+            .iter()
+            .map(|p| {
+                let b = to_oklab(hex(p.base));
+                let mut stops = [[0.0; 4]; 8];
+                let mut blobs = [[0.0; 4]; 8];
+                for (i, blob) in p.blobs.iter().take(8).enumerate() {
+                    stops[i] = [blob.x, blob.y, blob.r, blob.strength];
+                    let lab = to_oklab(hex(blob.color));
+                    blobs[i] = [lab[0], lab[1], lab[2], 1.0];
+                }
+                (p.id, PresetOklab { base: [b[0], b[1], b[2], 1.0], count: p.blobs.len().min(8) as u32, stops, blobs })
+            })
+            .collect()
+    });
+    table.iter().find(|(k, _)| *k == id).map(|(_, v)| v).unwrap_or(&table[0].1)
 }
 
 /// Gradient presets offered next to the backdrops (stored in the project as plain gradients).

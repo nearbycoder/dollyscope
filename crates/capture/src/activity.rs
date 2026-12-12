@@ -12,10 +12,13 @@ const THRESHOLD: f32 = 6.0;
 pub struct ActivityAnalyzer {
     cols: usize,
     rows: usize,
+    cw: f32,
+    ch: f32,
+    xs: Vec<[usize; 3]>,
+    ys: Vec<[usize; 3]>,
     prev: Vec<f32>,
     cur: Vec<f32>,
-    width: u32,
-    height: u32,
+    has_prev: bool,
     last_t: f64,
     interval: f64,
     pub regions: Vec<ActivityRegion>,
@@ -24,12 +27,31 @@ pub struct ActivityAnalyzer {
 impl ActivityAnalyzer {
     /// `interval`: seconds between analysed frames.
     pub fn new(width: u32, height: u32, interval: f64) -> Self {
-        let (cols, rows) = if width >= height {
-            (GRID, ((GRID as f64 * height as f64 / width as f64).round() as usize).max(1))
+        let (w, h) = (width.max(1) as usize, height.max(1) as usize);
+        let (cols, rows) = if w >= h {
+            (GRID, ((GRID as f64 * h as f64 / w as f64).round() as usize).max(1))
         } else {
-            (((GRID as f64 * width as f64 / height as f64).round() as usize).max(1), GRID)
+            (((GRID as f64 * w as f64 / h as f64).round() as usize).max(1), GRID)
         };
-        Self { cols, rows, prev: Vec::new(), cur: vec![0.0; cols * rows], width, height, last_t: f64::NEG_INFINITY, interval, regions: Vec::new() }
+        let (cw, ch) = (w as f32 / cols as f32, h as f32 / rows as f32);
+        // Precompute the 3×3 sample coordinates per cell so each sampled frame does pure integer indexing.
+        let xs: Vec<[usize; 3]> = (0..cols).map(|c| [0, 1, 2].map(|i| (((c as f32 + (i as f32 + 0.5) / 3.0) * cw) as usize).min(w - 1))).collect();
+        let ys: Vec<[usize; 3]> = (0..rows).map(|r| [0, 1, 2].map(|j| (((r as f32 + (j as f32 + 0.5) / 3.0) * ch) as usize).min(h - 1))).collect();
+        let cells = cols * rows;
+        Self {
+            cols,
+            rows,
+            cw,
+            ch,
+            xs,
+            ys,
+            prev: vec![0.0; cells],
+            cur: vec![0.0; cells],
+            has_prev: false,
+            last_t: f64::NEG_INFINITY,
+            interval,
+            regions: Vec::new(),
+        }
     }
 
     /// Whether a frame at `t` should be analysed (keeps the cost to a few frames a second).
@@ -56,28 +78,27 @@ impl ActivityAnalyzer {
 
     fn feed_with(&mut self, t: f64, sample: impl Fn(usize, usize) -> f32) {
         self.last_t = t;
-        let (w, h) = (self.width as usize, self.height as usize);
-        let (cw, ch) = (w as f32 / self.cols as f32, h as f32 / self.rows as f32);
         // 3×3 samples per cell is plenty for a change detector.
-        for r in 0..self.rows {
-            for c in 0..self.cols {
-                let mut acc = 0.0;
-                for j in 0..3 {
-                    for i in 0..3 {
-                        let x = ((c as f32 + (i as f32 + 0.5) / 3.0) * cw) as usize;
-                        let y = ((r as f32 + (j as f32 + 0.5) / 3.0) * ch) as usize;
-                        acc += sample(x.min(w - 1), y.min(h - 1));
+        const INV_9: f32 = 1.0 / 9.0;
+        for (r, ys) in self.ys.iter().enumerate() {
+            let row_off = r * self.cols;
+            for (c, xs) in self.xs.iter().enumerate() {
+                let mut acc = 0.0f32;
+                for &y in ys {
+                    for &x in xs {
+                        acc += sample(x, y);
                     }
                 }
-                self.cur[r * self.cols + c] = acc / 9.0;
+                self.cur[row_off + c] = acc * INV_9;
             }
         }
-        if self.prev.len() == self.cur.len() {
+        if self.has_prev {
             let (mut x0, mut y0, mut x1, mut y1) = (usize::MAX, usize::MAX, 0, 0);
             let mut changed = 0usize;
             for r in 0..self.rows {
+                let row_off = r * self.cols;
                 for c in 0..self.cols {
-                    let i = r * self.cols + c;
+                    let i = row_off + c;
                     if (self.cur[i] - self.prev[i]).abs() > THRESHOLD {
                         changed += 1;
                         x0 = x0.min(c);
@@ -90,18 +111,16 @@ impl ActivityAnalyzer {
             if changed > 0 {
                 self.regions.push(ActivityRegion {
                     t,
-                    x: x0 as f32 * cw,
-                    y: y0 as f32 * ch,
-                    w: (x1 - x0 + 1) as f32 * cw,
-                    h: (y1 - y0 + 1) as f32 * ch,
+                    x: x0 as f32 * self.cw,
+                    y: y0 as f32 * self.ch,
+                    w: (x1 - x0 + 1) as f32 * self.cw,
+                    h: (y1 - y0 + 1) as f32 * self.ch,
                     amount: changed as f32 / (self.cols * self.rows) as f32,
                 });
             }
         }
         std::mem::swap(&mut self.prev, &mut self.cur);
-        if self.cur.len() != self.prev.len() {
-            self.cur = vec![0.0; self.prev.len()];
-        }
+        self.has_prev = true;
     }
 }
 

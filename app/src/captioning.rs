@@ -8,7 +8,8 @@ use crate::state::{ToastKind, Ui};
 /// A one-line note under the Generate button: which model, whether it's downloaded.
 pub fn model_note(s: &Ui) -> String {
     let info = captions::pick_model(captions::system_ram());
-    if captions::is_downloaded(&s.paths.models(), info) {
+    let downloaded = s.caption_model_downloaded.unwrap_or_else(|| captions::is_downloaded(&s.paths.models(), info));
+    if downloaded {
         format!("Uses the {} speech model on this computer.", info.label)
     } else {
         format!("First use downloads the {} speech model ({} MB) once, then runs offline.", info.label, info.size_mb)
@@ -58,6 +59,7 @@ pub fn generate(s: &mut Ui) {
                         p.captions.model = model;
                         p.captions.show = true;
                     });
+                    s.caption_model_downloaded = Some(true);
                     s.toast(ToastKind::Success, "Captions ready", format!("{n} lines, transcribed on this computer."));
                 }
                 Err(e) => s.toast(ToastKind::Error, "Couldn't generate captions", e),

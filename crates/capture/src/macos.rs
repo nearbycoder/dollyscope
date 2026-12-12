@@ -285,22 +285,35 @@ impl SCStreamOutputTrait for Handler {
                     return;
                 }
                 // ScreenCaptureKit delivers non-interleaved float32, one buffer per channel.
-                let chans: Vec<&[f32]> = (0..n)
-                    .filter_map(|i| list.get(i))
-                    .map(|b| {
+                // Handle mono and stereo on the stack without allocating a Vec of channel slices.
+                let mut chans: [&[f32]; 2] = [&[], &[]];
+                let mut channels = 0usize;
+                for i in 0..n.min(2) {
+                    if let Some(b) = list.get(i) {
                         let d = b.data();
-                        unsafe { std::slice::from_raw_parts(d.as_ptr() as *const f32, d.len() / 4) }
-                    })
-                    .collect();
-                let frames = chans.iter().map(|c| c.len()).min().unwrap_or(0);
-                let channels = chans.len().min(2);
-                let mut out = Vec::with_capacity(frames * channels);
-                for f in 0..frames {
-                    for c in chans.iter().take(channels) {
-                        out.push(c[f]);
+                        chans[channels] = unsafe { std::slice::from_raw_parts(d.as_ptr() as *const f32, d.len() / 4) };
+                        channels += 1;
                     }
                 }
-                self.sink.system_audio(&out, channels as u16, 48_000, time);
+                if channels == 0 {
+                    return;
+                }
+                if channels == 1 {
+                    if !chans[0].is_empty() {
+                        self.sink.system_audio(chans[0], 1, 48_000, time);
+                    }
+                    return;
+                }
+                let frames = chans[0].len().min(chans[1].len());
+                if frames == 0 {
+                    return;
+                }
+                let mut out = Vec::with_capacity(frames * 2);
+                for (&l, &r) in chans[0][..frames].iter().zip(&chans[1][..frames]) {
+                    out.push(l);
+                    out.push(r);
+                }
+                self.sink.system_audio(&out, 2, 48_000, time);
             }
             _ => {}
         }
@@ -484,16 +497,18 @@ impl Probe for MacProbe {
     }
 
     fn shape(&mut self) -> Option<ShapeSample> {
-        let s = std::panic::catch_unwind(cursor::current).ok().flatten()?;
-        if s.key == self.last_shape_hash {
-            return self.last_sample.clone().map(|mut x| {
+        let last_key = self.last_shape_hash;
+        match std::panic::catch_unwind(|| cursor::current(last_key)).ok().flatten()? {
+            cursor::Poll::Unchanged => self.last_sample.clone().map(|mut x| {
                 x.png = None;
                 x
-            });
+            }),
+            cursor::Poll::Changed(s) => {
+                self.last_shape_hash = s.key;
+                self.last_sample = Some(s.clone());
+                Some(s)
+            }
         }
-        self.last_shape_hash = s.key;
-        self.last_sample = Some(s.clone());
-        Some(s)
     }
 }
 
@@ -504,6 +519,11 @@ mod cursor {
     use objc2::runtime::{AnyClass, AnyObject};
     use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSCursor};
     use objc2_foundation::NSDictionary;
+
+    pub enum Poll {
+        Unchanged,
+        Changed(ShapeSample),
+    }
 
     fn hash(bytes: &[u8]) -> u64 {
         // FNV-1a
@@ -523,18 +543,10 @@ mod cursor {
         obj.and_then(|o| o.downcast::<NSCursor>().ok())
     }
 
-    fn signature(c: &NSCursor) -> Option<(u64, Vec<u8>, [f32; 2], [u32; 2], f32)> {
-        let image = c.image();
-        let tiff = image.TIFFRepresentation()?;
-        let bytes = tiff.to_vec();
-        let key = hash(&bytes);
-        let size = image.size();
-        let hot = c.hotSpot();
-        let rep: Retained<NSBitmapImageRep> = NSBitmapImageRep::imageRepWithData(&tiff)?;
-        let (pw, ph) = (rep.pixelsWide() as u32, rep.pixelsHigh() as u32);
-        let png = unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()) }?.to_vec();
-        let scale = if size.width > 0.0 { pw as f32 / size.width as f32 } else { 1.0 };
-        Some((key, png, [hot.x as f32 * scale, hot.y as f32 * scale], [pw, ph], scale))
+    fn tiff_hash(c: &NSCursor) -> Option<u64> {
+        let tiff = c.image().TIFFRepresentation()?;
+        // SAFETY: `tiff` is freshly returned by AppKit and immutable while borrowed here.
+        Some(hash(unsafe { tiff.as_bytes_unchecked() }))
     }
 
     fn known() -> Vec<(u64, CursorKind)> {
@@ -549,7 +561,7 @@ mod cursor {
             ("operationNotAllowedCursor", CursorKind::NotAllowed),
         ] {
             if let Some(c) = class_cursor(name)
-                && let Some((key, ..)) = signature(&c)
+                && let Some(key) = tiff_hash(&c)
             {
                 v.push((key, k));
             }
@@ -557,17 +569,29 @@ mod cursor {
         v
     }
 
-    pub fn current() -> Option<ShapeSample> {
+    pub fn current(last_key: u64) -> Option<Poll> {
         static KNOWN: std::sync::Mutex<Vec<(u64, CursorKind)>> = std::sync::Mutex::new(Vec::new());
         objc2::rc::autoreleasepool(|_| {
             let c = class_cursor("currentSystemCursor")?;
-            let (key, png, hotspot, size, scale) = signature(&c)?;
+            let image = c.image();
+            let tiff = image.TIFFRepresentation()?;
+            // Hash the TIFF bytes first so unchanged cursors skip NSBitmapImageRep + PNG encoding.
+            let key = hash(unsafe { tiff.as_bytes_unchecked() });
+            if last_key != 0 && key == last_key {
+                return Some(Poll::Unchanged);
+            }
+            let size = image.size();
+            let hot = c.hotSpot();
+            let rep: Retained<NSBitmapImageRep> = NSBitmapImageRep::imageRepWithData(&tiff)?;
+            let (pw, ph) = (rep.pixelsWide() as u32, rep.pixelsHigh() as u32);
+            let png = unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()) }?.to_vec();
+            let scale = if size.width > 0.0 { pw as f32 / size.width as f32 } else { 1.0 };
             let mut known_list = KNOWN.lock().ok()?;
             if known_list.is_empty() {
                 *known_list = known();
             }
             let kind = known_list.iter().find(|(k, _)| *k == key).map(|(_, kind)| *kind).unwrap_or(CursorKind::Custom);
-            Some(ShapeSample { key, kind, png: Some(png), hotspot, size, scale })
+            Some(Poll::Changed(ShapeSample { key, kind, png: Some(png), hotspot: [hot.x as f32 * scale, hot.y as f32 * scale], size: [pw, ph], scale }))
         })
     }
 }

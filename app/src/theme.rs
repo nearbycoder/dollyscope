@@ -1,19 +1,25 @@
 //! Dollyscope's look: a dark "stage" theme with tungsten-amber accents (and a "daylight studio"
 //! light theme), built on rune-kit's semantic tokens, plus the app's own icons.
 
+use std::sync::OnceLock;
+
 use rune::{Color, Icon};
 use rune_kit::{Kit, PaletteFocus, PaletteSeed, SegmentedMetrics, StandardSwitchMetrics, SwitchLook};
 
+fn rgba_to_linear(rgba: model::Rgba) -> Color {
+    let [r, g, b, a] = rgba.0;
+    let dec = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    Color { r: dec(r), g: dec(g), b: dec(b), a }
+}
+
 /// `#rrggbb(aa)` (sRGB) to Rune's linear colour, or None if malformed.
 pub fn hex(s: &str) -> Option<Color> {
-    model::Rgba::parse(s).map(|_| c(s))
+    model::Rgba::parse(s).map(rgba_to_linear)
 }
 
 /// `#rrggbb(aa)` (sRGB) to Rune's linear colour.
 pub fn c(hex: &str) -> Color {
-    let rgba = model::Rgba::parse(hex).unwrap_or(model::Rgba::rgb(0, 0, 0)).0;
-    let dec = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
-    Color { r: dec(rgba[0]), g: dec(rgba[1]), b: dec(rgba[2]), a: rgba[3] }
+    rgba_to_linear(model::Rgba::parse(hex).unwrap_or(model::Rgba::rgb(0, 0, 0)))
 }
 
 /// Brand colours that aren't part of rune-kit's palette.
@@ -39,6 +45,12 @@ pub struct Brand {
 }
 
 pub fn brand(dark: bool) -> Brand {
+    static BRANDS: OnceLock<[Brand; 2]> = OnceLock::new();
+    let pair = BRANDS.get_or_init(|| [build_brand(false), build_brand(true)]);
+    pair[usize::from(dark)]
+}
+
+fn build_brand(dark: bool) -> Brand {
     if dark {
         Brand {
             dark: true,
@@ -82,11 +94,17 @@ pub fn brand(dark: bool) -> Brand {
     }
 }
 
-/// The rune-kit theme derived from the brand palette.
+/// The rune-kit theme derived from the brand palette (cached for dark and light modes).
 ///
 /// Seeds `PaletteSeed` with achromatic foreground ink so dark/light control tracks stay pure
 /// obsidian or studio stone instead of inheriting warm ivory chroma.
-pub fn kit(dark: bool) -> Kit {
+pub fn kit(dark: bool) -> &'static Kit {
+    static KITS: OnceLock<[Kit; 2]> = OnceLock::new();
+    let pair = KITS.get_or_init(|| [build_kit(false), build_kit(true)]);
+    &pair[usize::from(dark)]
+}
+
+fn build_kit(dark: bool) -> Kit {
     let b = brand(dark);
     let neutral_fg = if dark { c("#ededf0") } else { c("#17171a") };
     let mut k = Kit::from_palette_focus(PaletteSeed { bg: b.panel, fg: neutral_fg, accent: b.amber }, PaletteFocus::Accent);

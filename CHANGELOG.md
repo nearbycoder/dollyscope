@@ -2,6 +2,30 @@
 
 All notable changes to Dollyscope. Versions follow semantic versioning. The website's changelog page is generated from `site/src/data/changelog.json`, which mirrors this file.
 
+## [1.0.1] — 2026-12-12
+
+**Performance, quality, and dependency release.** Forty rounds of targeted optimizations across the GPU compositor, media codecs, capture pipelines, effects engine, desktop UI, and marketing site, plus updated Rust and web dependencies.
+
+### GPU compositor & export performance
+
+- Reused persistent GPU staging readback buffers across frames and batched NV12 conversion + dual-plane readback into a single command submission and poll.
+- Added monotonic decoder frame generation tracking and zero-copy `VideoDecoder::frame_ref_at` so repeated source frames skip multi-megabyte NV12 uploads and blurred-backdrop passes.
+- Cached blur ping-pong views and bind groups, merged blur passes into the main frame command encoder, halved Gaussian blur `exp()` calls via symmetry, and added viewport occlusion culling when zoomed in.
+- Precomputed backdrop preset OKLab uniforms, cached glyph metrics and text layouts keyed on atlas generation, skipped redundant SVG cursor rasterization on atlas hits, and fixed aspect-ratio preservation when resizing oversized background images (now including `.webp`).
+
+### Media codecs, capture & audio
+
+- Eliminated per-frame temporary RGB `AVFrame` allocations via direct `sws_scale`, cached fixed-point `YuvMap` lookup tables, hoisted row scratch allocations out of inner YCbCr loops, and reused FFmpeg frame/packet buffers.
+- Upgraded sped-up and non-48 kHz audio playback resampling to linear interpolation, made the CPAL output callback realtime-safe (`try_lock`) with batched atomic counters, and recycled microphone capture sample buffers.
+- Added precomputed activity-grid coordinates, lockstep YUYV→NV12 conversion, macOS cursor TIFF-hash pre-checking (avoiding redundant PNG encodes), capped capture frame buffer pools, const CRC32 tables, fused R/B channel swaps, and streaming 16 kHz caption downsampling (6× lower peak RAM).
+- Fixed multi-byte Unicode caption line wrapping (`chars().count()`), hardened semver pre-release parsing, and added collision-free atomic writes and partial export paths.
+
+### Effects engine, desktop UI & website
+
+- Precomputed fixed-step spring coefficients (`FixedStepSpring`), shared `Arc<InputLog>` across composition rebuilds, replaced O(N) timeline/click scans with O(log N) binary searches, and unified `PreviewRenderer` locking to eliminate shutdown stalls.
+- Moved startup HEVC encoder probing off the UI thread, removed the 400 ms background tray-polling thread in favor of event-driven tray sync, cached theme/kit/swatches/default microphone/caption model status, fixed six timeline `f64::clamp` panic edge cases on short recordings, added full-timeline pixel-culled click ticks, fixed recording discard-during-startup races, and hardened updater download paths.
+- Updated Rust workspace dependencies (`sha2` 0.11, `base64` 0.23, `dirs` 7, WebP decoding, and 50+ crate updates) and Astro site dependencies (`astro` 7.5, fonts, `playwright-core`, `subset-font`), fixed missing `--ease` CSS tokens, lazy-loaded below-the-fold screenshots, and paused background-tab media/animations.
+
 ## [1.0.0] — 2026-12-01
 
 **First stable open-source release (MIT).** Dollyscope is now completely free and open source for macOS, Windows, and Linux — no account, no subscription, and no feature gates.

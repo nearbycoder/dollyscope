@@ -61,31 +61,64 @@ impl Playback {
                 t += chunk as f64 / MIX_RATE as f64;
             }
         });
-        // Resample 48 kHz → device rate by stepping (devices are almost always 48 or 44.1 kHz).
+        // Resample 48 kHz → device rate with linear interpolation (fast-path when native 48 kHz).
+        let exact_rate = rate == MIX_RATE;
         let step = MIX_RATE as f64 / rate as f64;
         let mut phase = 0.0f64;
-        let mut cur = [0f32; MIX_CHANNELS];
+        let mut prev = [0f32; MIX_CHANNELS];
+        let mut next = [0f32; MIX_CHANNELS];
+        let mut primed = false;
         let frames2 = frames.clone();
         let stream_cfg: cpal::StreamConfig = cfg.config();
         let stream = dev.build_output_stream(
             stream_cfg,
             move |out: &mut [f32], _: &cpal::OutputCallbackInfo| {
-                let mut ring = ring.lock();
-                for frame in out.chunks_mut(dev_channels) {
-                    phase += step;
-                    while phase >= 1.0 {
-                        phase -= 1.0;
-                        if ring.len() >= MIX_CHANNELS {
-                            cur[0] = ring.pop_front().unwrap_or(0.0);
-                            cur[1] = ring.pop_front().unwrap_or(0.0);
-                        } else {
-                            cur = [0.0; MIX_CHANNELS];
+                // Never block the realtime audio thread if the feeder briefly holds the lock.
+                let Some(mut ring) = ring.try_lock() else {
+                    out.fill(0.0);
+                    return;
+                };
+                let mut consumed = 0u64;
+                if exact_rate {
+                    for frame in out.chunks_mut(dev_channels) {
+                        let sample =
+                            if ring.len() >= MIX_CHANNELS { [ring.pop_front().unwrap_or(0.0), ring.pop_front().unwrap_or(0.0)] } else { [0.0; MIX_CHANNELS] };
+                        consumed += 1;
+                        for (c, s) in frame.iter_mut().enumerate() {
+                            *s = sample[c.min(MIX_CHANNELS - 1)];
                         }
-                        frames2.fetch_add(1, Ordering::Relaxed);
                     }
-                    for (c, s) in frame.iter_mut().enumerate() {
-                        *s = cur[c.min(MIX_CHANNELS - 1)];
+                } else {
+                    if !primed && ring.len() >= MIX_CHANNELS {
+                        next[0] = ring.pop_front().unwrap_or(0.0);
+                        next[1] = ring.pop_front().unwrap_or(0.0);
+                        prev = next;
+                        consumed += 1;
+                        primed = true;
                     }
+                    for frame in out.chunks_mut(dev_channels) {
+                        phase += step;
+                        while phase >= 1.0 {
+                            phase -= 1.0;
+                            prev = next;
+                            if ring.len() >= MIX_CHANNELS {
+                                next[0] = ring.pop_front().unwrap_or(0.0);
+                                next[1] = ring.pop_front().unwrap_or(0.0);
+                            } else {
+                                next = [0.0; MIX_CHANNELS];
+                            }
+                            consumed += 1;
+                        }
+                        let f = phase as f32;
+                        let l = prev[0] + (next[0] - prev[0]) * f;
+                        let r = prev[1] + (next[1] - prev[1]) * f;
+                        for (c, s) in frame.iter_mut().enumerate() {
+                            *s = if c == 0 { l } else { r };
+                        }
+                    }
+                }
+                if consumed > 0 {
+                    frames2.fetch_add(consumed, Ordering::Relaxed);
                 }
             },
             |e| log::warn!("playback: {e}"),

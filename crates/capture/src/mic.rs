@@ -74,6 +74,7 @@ impl AudioCapture {
         let channels = config.channels().clamp(1, 2);
         let device_channels = config.channels() as usize;
         let (tx, rx): (Sender<Msg>, Receiver<Msg>) = bounded(256);
+        let (pool_tx, pool_rx): (Sender<Vec<f32>>, Receiver<Vec<f32>>) = bounded(32);
         let level = Arc::new(AtomicU32::new(0));
         let lvl = level.clone();
 
@@ -82,12 +83,14 @@ impl AudioCapture {
         let err_fn = |e: cpal::Error| log::warn!("audio stream error: {e}");
         let push = move |data: &[f32]| {
             let now = clock::now();
-            // Downmix to at most stereo.
+            // Downmix to at most stereo, reusing sample buffers from the writer thread when available.
             let frames = data.len() / device_channels.max(1);
-            let mut out = Vec::with_capacity(frames * channels as usize);
+            let need = frames * channels as usize;
+            let mut out = pool_rx.try_recv().unwrap_or_else(|_| Vec::with_capacity(need));
+            out.clear();
+            out.reserve(need);
             let mut peak = 0f32;
-            for f in 0..frames {
-                let frame = &data[f * device_channels..(f + 1) * device_channels];
+            for frame in data.chunks_exact(device_channels.max(1)).take(frames) {
                 if channels == 1 {
                     let s = frame.iter().sum::<f32>() / device_channels as f32;
                     peak = peak.max(s.abs());
@@ -112,7 +115,7 @@ impl AudioCapture {
                     stream_cfg,
                     move |d: &[i16], _: &_| {
                         buf.clear();
-                        buf.extend(d.iter().map(|&s| s as f32 / 32768.0));
+                        buf.extend(d.iter().map(|&s| s as f32 * (1.0 / 32768.0)));
                         push(&buf)
                     },
                     err_fn,
@@ -125,7 +128,7 @@ impl AudioCapture {
                     stream_cfg,
                     move |d: &[i32], _: &_| {
                         buf.clear();
-                        buf.extend(d.iter().map(|&s| s as f32 / 2147483648.0));
+                        buf.extend(d.iter().map(|&s| s as f32 * (1.0 / 2147483648.0)));
                         push(&buf)
                     },
                     err_fn,
@@ -140,7 +143,7 @@ impl AudioCapture {
         let out_path = path.to_path_buf();
         let writer = std::thread::Builder::new()
             .name("dollyscope-audio".into())
-            .spawn(move || write_loop(rx, &out_path, sample_rate, channels, time))
+            .spawn(move || write_loop(rx, Some(pool_tx), &out_path, sample_rate, channels, time))
             .map_err(CaptureError::Io)?;
         Ok(Self {
             stream: Some(stream),
@@ -178,7 +181,7 @@ impl AudioCapture {
         let out_path = path.to_path_buf();
         let writer = std::thread::Builder::new()
             .name("dollyscope-audio".into())
-            .spawn(move || write_loop(rx, &out_path, sample_rate, channels, time))
+            .spawn(move || write_loop(rx, None, &out_path, sample_rate, channels, time))
             .map_err(CaptureError::Io)?;
         Ok(Self {
             stream: None,
@@ -225,12 +228,17 @@ impl AudioCapture {
 
 /// Writes incoming buffers to a WAV, aligning the first buffer to recording time and filling
 /// gaps (pauses are skipped; dropouts become silence) so the file stays in sync with the video.
-pub(crate) fn write_loop(rx: Receiver<Msg>, path: &Path, rate: u32, channels: u16, time: Arc<TimeMap>) -> Result<(u64, f64)> {
+pub(crate) fn write_loop(rx: Receiver<Msg>, pool: Option<Sender<Vec<f32>>>, path: &Path, rate: u32, channels: u16, time: Arc<TimeMap>) -> Result<(u64, f64)> {
     let mut sink: Option<media::audio::WavSink> = None;
     let mut start_offset = 0.0;
     let mut written: u64 = 0;
     for Msg::Samples(samples, first) in rx {
-        let Some(t) = time.map(first) else { continue };
+        let Some(t) = time.map(first) else {
+            if let Some(p) = &pool {
+                let _ = p.try_send(samples);
+            }
+            continue;
+        };
         let frames = samples.len() / channels as usize;
         let s = match sink.as_mut() {
             Some(s) => s,
@@ -249,6 +257,9 @@ pub(crate) fn write_loop(rx: Receiver<Msg>, path: &Path, rate: u32, channels: u1
         }
         s.write(&samples)?;
         written += frames as u64;
+        if let Some(p) = &pool {
+            let _ = p.try_send(samples);
+        }
     }
     if let Some(s) = sink {
         s.finish()?;
@@ -264,8 +275,10 @@ pub(crate) fn sender_for(
 ) -> Result<(SystemAudioWriter, std::thread::JoinHandle<Result<(u64, f64)>>)> {
     let (tx, rx) = bounded(512);
     let p = path.to_path_buf();
-    let handle =
-        std::thread::Builder::new().name("dollyscope-system-audio".into()).spawn(move || write_loop(rx, &p, rate, channels, time)).map_err(CaptureError::Io)?;
+    let handle = std::thread::Builder::new()
+        .name("dollyscope-system-audio".into())
+        .spawn(move || write_loop(rx, None, &p, rate, channels, time))
+        .map_err(CaptureError::Io)?;
     Ok((SystemAudioWriter { tx }, handle))
 }
 

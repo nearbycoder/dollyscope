@@ -202,15 +202,37 @@ impl InputLog {
     /// in order already; this guards against hand-edited or merged logs.
     pub fn normalize(&mut self) {
         self.cursor.retain(|s| s.t.is_finite() && s.x.is_finite() && s.y.is_finite());
-        self.cursor.sort_by(|a, b| a.t.total_cmp(&b.t));
+        if !self.cursor.is_sorted_by(|a, b| a.t <= b.t) {
+            self.cursor.sort_by(|a, b| a.t.total_cmp(&b.t));
+        }
         self.clicks.retain(|c| c.t.is_finite() && c.x.is_finite() && c.y.is_finite());
-        self.clicks.sort_by(|a, b| a.t.total_cmp(&b.t));
+        for c in &mut self.clicks {
+            c.up = c.up.filter(|u| u.is_finite()).map(|u| u.max(c.t));
+        }
+        if !self.clicks.is_sorted_by(|a, b| a.t <= b.t) {
+            self.clicks.sort_by(|a, b| a.t.total_cmp(&b.t));
+        }
         self.keys.retain(|k| k.t.is_finite());
-        self.keys.sort_by(|a, b| a.t.total_cmp(&b.t));
-        self.activity.retain(|a| a.t.is_finite() && a.w.is_finite() && a.h.is_finite() && a.amount.is_finite());
-        self.activity.sort_by(|a, b| a.t.total_cmp(&b.t));
+        if !self.keys.is_sorted_by(|a, b| a.t <= b.t) {
+            self.keys.sort_by(|a, b| a.t.total_cmp(&b.t));
+        }
+        self.activity.retain(|a| a.t.is_finite() && a.x.is_finite() && a.y.is_finite() && a.w.is_finite() && a.h.is_finite() && a.amount.is_finite());
+        if !self.activity.is_sorted_by(|a, b| a.t <= b.t) {
+            self.activity.sort_by(|a, b| a.t.total_cmp(&b.t));
+        }
         if self.shapes.is_empty() {
             self.shapes.push(CursorShape::default());
+        }
+        for sh in &mut self.shapes {
+            if !sh.hotspot[0].is_finite() {
+                sh.hotspot[0] = 0.0;
+            }
+            if !sh.hotspot[1].is_finite() {
+                sh.hotspot[1] = 0.0;
+            }
+            if !sh.scale.is_finite() || sh.scale < 0.25 {
+                sh.scale = 1.0;
+            }
         }
         let max_shape = (self.shapes.len() - 1) as u16;
         for s in &mut self.cursor {
@@ -225,17 +247,26 @@ impl InputLog {
             return None;
         }
         let i = c.partition_point(|s| s.t <= t);
-        if i == 0 {
-            return Some((c[0].x, c[0].y));
+        Some(interpolate_cursor(c, i, t))
+    }
+
+    /// Monotonic-scan variant of [`Self::cursor_at`]: advances `hint` in O(1) amortized time when
+    /// queried with non-decreasing timestamps (falls back to binary search if `t` goes backwards).
+    pub fn cursor_at_hint(&self, t: f64, hint: &mut usize) -> Option<(f32, f32)> {
+        let c = &self.cursor;
+        if c.is_empty() {
+            return None;
         }
-        if i >= c.len() {
-            let l = c[c.len() - 1];
-            return Some((l.x, l.y));
+        let mut i = (*hint).min(c.len());
+        if i > 0 && c[i - 1].t > t {
+            i = c.partition_point(|s| s.t <= t);
+        } else {
+            while i < c.len() && c[i].t <= t {
+                i += 1;
+            }
         }
-        let (a, b) = (c[i - 1], c[i]);
-        let span = (b.t - a.t).max(1e-9);
-        let f = ((t - a.t) / span).clamp(0.0, 1.0) as f32;
-        Some((a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f))
+        *hint = i;
+        Some(interpolate_cursor(c, i, t))
     }
 
     /// The cursor shape index in effect at `t`.
@@ -243,6 +274,21 @@ impl InputLog {
         let i = self.cursor.partition_point(|s| s.t <= t);
         if i == 0 { self.cursor.first().map_or(0, |s| s.shape) } else { self.cursor[i - 1].shape }
     }
+}
+
+#[inline]
+fn interpolate_cursor(c: &[CursorSample], i: usize, t: f64) -> (f32, f32) {
+    if i == 0 {
+        return (c[0].x, c[0].y);
+    }
+    if i >= c.len() {
+        let l = c[c.len() - 1];
+        return (l.x, l.y);
+    }
+    let (a, b) = (c[i - 1], c[i]);
+    let span = (b.t - a.t).max(1e-9);
+    let f = ((t - a.t) / span).clamp(0.0, 1.0) as f32;
+    (a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f)
 }
 
 #[cfg(test)]

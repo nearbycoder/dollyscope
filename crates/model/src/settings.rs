@@ -97,7 +97,21 @@ impl Default for AppSettings {
 
 impl AppSettings {
     pub fn load(path: &std::path::Path) -> Self {
-        crate::library::read_json(path, "settings").unwrap_or_default()
+        let mut s: Self = crate::library::read_json(path, "settings").unwrap_or_default();
+        s.sanitize();
+        s
+    }
+
+    pub fn sanitize(&mut self) {
+        if self.recording.fps == 0 {
+            self.recording.fps = 60;
+        } else {
+            self.recording.fps = self.recording.fps.clamp(1, 240);
+        }
+        if self.recording.max_long_side != 0 {
+            self.recording.max_long_side = self.recording.max_long_side.clamp(320, 7680);
+        }
+        self.recording.countdown = self.recording.countdown.min(60);
     }
 
     pub fn save(&self, path: &std::path::Path) -> crate::Result<()> {

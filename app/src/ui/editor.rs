@@ -159,7 +159,7 @@ fn drag_camera(s: &mut Ui, d: &mut rune::Drag) {
 
 fn transport(ed: &Editor, b: &Brand) -> El {
     let playing = ed.playback.is_some();
-    let zoom_now = ed.comp.frame(ed.playhead).view.zoom;
+    let zoom_now = ed.comp.camera.at(ed.playhead).zoom;
     let mut r = row()
         .key("transport")
         .w_full()

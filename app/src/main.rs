@@ -78,10 +78,11 @@ fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         tx.wake_after(std::time::Duration::from_millis(100));
         changed = true;
     }
-    if s.images.is_some() && s.library.iter().any(|e| e.has_thumbnail && !s.thumbs.contains_key(e.dir.path())) {
+    if s.images.is_some() && s.library.iter().any(|e| e.has_thumbnail && !s.thumbs.contains_key(e.dir.path()) && !s.failed_thumbs.contains(e.dir.path())) {
         ui::home::load_thumbnails(s);
         changed = true;
     }
+    s.sync_tray();
     changed
 }
 
@@ -149,7 +150,7 @@ fn tray_icon() -> TrayIcon {
     TrayIcon::rgba(N, N, px).template(true)
 }
 
-fn tray_menu(recording: bool) -> Vec<TrayItem> {
+pub fn tray_menu(recording: bool) -> Vec<TrayItem> {
     vec![
         TrayItem::action("record", if recording { "Stop Recording" } else { "Start Recording" }),
         TrayItem::action("open", "Open Dollyscope"),
@@ -455,8 +456,7 @@ fn main() {
                 s.refresh_sources();
                 updater::check(s, false);
                 codecs::init(s);
-                let hevc = !media::encode::working_encoders(media::encode::Codec::Hevc).is_empty();
-                s.hevc_available = hevc;
+                s.sync_tray();
             });
         });
 
@@ -464,32 +464,9 @@ fn main() {
         let tray3 = tray_slot.clone();
         handle.update(move |s, _| {
             s.handle = Some(h4);
+            s.tray = Some(tray3);
             s.hud = Some(hud);
             s.pickers = pickers;
-            let _ = tray3;
-        });
-        // Keep the tray menu's Start/Stop label in sync with the recording state.
-        let tray4 = tray_slot.clone();
-        let h5 = handle.clone();
-        std::thread::spawn(move || {
-            let mut last = None;
-            loop {
-                std::thread::sleep(std::time::Duration::from_millis(400));
-                let (tx, rx) = std::sync::mpsc::channel();
-                h5.update(move |s, _| {
-                    let _ = tx.send(s.recording.is_some() || s.countdown.is_some());
-                });
-                let Ok(rec) = rx.recv_timeout(std::time::Duration::from_secs(5)) else { continue };
-                if last != Some(rec) {
-                    last = Some(rec);
-                    if let Ok(guard) = tray4.lock()
-                        && let Some(t) = guard.as_ref()
-                    {
-                        t.set_menu(tray_menu(rec));
-                        t.set_title(if rec { "●" } else { "" });
-                    }
-                }
-            }
         });
         vec![rune::WindowSpec::from_app("main", app)]
     });

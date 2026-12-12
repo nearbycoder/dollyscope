@@ -22,20 +22,26 @@ pub fn cameras() -> Vec<String> {
 pub fn yuyv_to_nv12(src: &[u8], w: usize, h: usize, y: &mut Vec<u8>, uv: &mut Vec<u8>) {
     y.resize(w * h, 0);
     uv.resize(w * h / 2, 0);
-    for row in 0..h {
-        let s = &src[row * w * 2..(row + 1) * w * 2];
-        for x in 0..w {
-            y[row * w + x] = s[x * 2];
-        }
-        if row % 2 == 0 {
-            let next = &src[(row + 1).min(h - 1) * w * 2..((row + 1).min(h - 1) + 1) * w * 2];
-            for x in (0..w).step_by(2) {
-                let u = (s[x * 2 + 1] as u16 + next[x * 2 + 1] as u16) / 2;
-                let v = (s[x * 2 + 3] as u16 + next[x * 2 + 3] as u16) / 2;
-                let i = (row / 2) * w + x;
-                uv[i] = u as u8;
-                uv[i + 1] = v as u8;
-            }
+    let src_row_bytes = w * 2;
+    if src.len() < src_row_bytes * h {
+        return;
+    }
+    for row_pair in 0..h / 2 {
+        let r0 = row_pair * 2;
+        let r1 = r0 + 1;
+        let s0 = &src[r0 * src_row_bytes..(r0 + 1) * src_row_bytes];
+        let s1 = &src[r1 * src_row_bytes..(r1 + 1) * src_row_bytes];
+        let (y0_part, y1_part) = y[r0 * w..(r1 + 1) * w].split_at_mut(w);
+        let uv_row = &mut uv[row_pair * w..(row_pair + 1) * w];
+        for ((((yo0, yo1), uvo), p0), p1) in
+            y0_part.chunks_exact_mut(2).zip(y1_part.chunks_exact_mut(2)).zip(uv_row.chunks_exact_mut(2)).zip(s0.chunks_exact(4)).zip(s1.chunks_exact(4))
+        {
+            yo0[0] = p0[0];
+            yo0[1] = p0[2];
+            yo1[0] = p1[0];
+            yo1[1] = p1[2];
+            uvo[0] = ((p0[1] as u16 + p1[1] as u16) >> 1) as u8;
+            uvo[1] = ((p0[3] as u16 + p1[3] as u16) >> 1) as u8;
         }
     }
 }

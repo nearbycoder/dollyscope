@@ -15,4 +15,4 @@ pub use composition::{Composition, CursorFrame, FrameState, RippleFrame, WebcamF
 pub use cursor::CursorTrack;
 pub use geometry::{Canvas, Rect};
 pub use keys::Platform;
-pub use spring::{Spring, SpringState};
+pub use spring::{FixedStepSpring, Spring, SpringState};

@@ -1,6 +1,38 @@
 {
   "entries": [
     {
+      "version": "1.0.1",
+      "date": "2026-12-12",
+      "title": "Performance, quality & dependency release",
+      "summary": "Forty rounds of performance and quality optimizations across the GPU compositor, media codecs, capture pipelines, effects engine, desktop UI and website, plus updated dependencies.",
+      "sections": [
+        {
+          "title": "GPU compositor & export performance",
+          "items": [
+            "Persistent GPU readback staging buffers and single-submission batched NV12 conversion and readback.",
+            "Zero-copy decoded frame borrowing with frame generation tracking to skip redundant NV12 GPU uploads and blur recomputation.",
+            "Cached/merged blur passes with symmetric Gaussian taps, viewport occlusion culling when zoomed in, precomputed OKLab presets, glyph/layout caching and WebP background image support with aspect-preserving resize."
+          ]
+        },
+        {
+          "title": "Media codecs, capture & audio",
+          "items": [
+            "Direct swscale RGB conversion without temporary 4K AVFrame copies, cached fixed-point YuvMap tables, reusable FFmpeg scratch frames/packets and SIMD-row-skipped GIF diffing.",
+            "Linear interpolation for sped-up and non-48 kHz audio playback, realtime-safe audio callbacks and recycled microphone sample buffers.",
+            "macOS cursor TIFF-hash pre-checking, streaming 16 kHz Whisper downsampling (6× lower peak RAM) and Unicode-aware caption line wrapping."
+          ]
+        },
+        {
+          "title": "Effects engine, desktop UI & dependencies",
+          "items": [
+            "Precomputed fixed-step spring integrators, shared Arc<InputLog> across composition rebuilds and O(log N) timeline/click lookups.",
+            "Moved startup HEVC probing off the UI thread, replaced the 400 ms tray-polling thread with event-driven updates, cached themes/swatches/mic metadata, fixed six short-recording timeline clamp panics and hardened updater asset paths.",
+            "Updated Rust workspace and Astro website dependencies, fixed missing CSS easing tokens, and paused background-tab media and animations."
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.0.0",
       "date": "2026-12-01",
       "title": "First stable open-source release (MIT)",

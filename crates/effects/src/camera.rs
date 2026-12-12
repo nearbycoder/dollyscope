@@ -11,7 +11,7 @@ use model::{ActivityRegion, EditMap, InputLog, ZoomFocus, ZoomOrigin, ZoomSegmen
 
 use crate::cursor::CursorTrack;
 use crate::geometry::{Canvas, Rect};
-use crate::spring::{Spring, SpringState, smoothstep};
+use crate::spring::{FixedStepSpring, Spring, SpringState, smoothstep};
 
 /// Rate the camera is simulated and sampled at (output time).
 pub const CAMERA_RATE: f64 = 120.0;
@@ -58,10 +58,12 @@ struct Act {
 /// the last click, else the pointer) and, without click data, clicks inferred from a resting
 /// pointer over a changing screen.
 fn activity(input: &InputLog, source_w: f32, source_h: f32) -> Vec<Act> {
-    let mut acts: Vec<Act> = input.clicks.iter().map(|c| Act { t: c.t, x: c.x, y: c.y, kind: ActKind::Click }).collect();
+    let mut acts: Vec<Act> = Vec::with_capacity(input.clicks.len() + input.keys.len());
+    acts.extend(input.clicks.iter().map(|c| Act { t: c.t, x: c.x, y: c.y, kind: ActKind::Click }));
 
     let inside = |x: f32, y: f32| x >= 0.0 && y >= 0.0 && x <= source_w && y <= source_h;
-    let diag = (source_w * source_w + source_h * source_h).sqrt();
+    let diag_sq = source_w * source_w + source_h * source_h;
+    let mut key_cursor_hint = 0usize;
 
     for k in &input.keys {
         // Pure modifier taps and shortcuts don't move the camera; typing does.
@@ -69,12 +71,13 @@ fn activity(input: &InputLog, source_w: f32, source_h: f32) -> Vec<Act> {
             continue;
         }
         let near_change = nearest_activity(&input.activity, k.t, 0.6).filter(|a| a.amount < 0.25);
-        let last_click = input.clicks.iter().rev().find(|c| c.t <= k.t && k.t - c.t < 30.0);
+        let click_idx = input.clicks.partition_point(|c| c.t <= k.t);
+        let last_click = click_idx.checked_sub(1).map(|i| &input.clicks[i]).filter(|c| k.t - c.t < 30.0);
         let (x, y) = if let Some(a) = near_change {
             a.center()
         } else if let Some(c) = last_click {
             (c.x, c.y)
-        } else if let Some(p) = input.cursor_at(k.t) {
+        } else if let Some(p) = input.cursor_at_hint(k.t, &mut key_cursor_hint) {
             p
         } else {
             continue;
@@ -85,16 +88,22 @@ fn activity(input: &InputLog, source_w: f32, source_h: f32) -> Vec<Act> {
     if !input.has_clicks {
         // A pointer that rests (moves < 1% of the diagonal over 0.35 s) while the screen near it
         // changes is almost always a click on a desktop that won't report clicks.
+        let still_sq = (0.01 * 0.01) * diag_sq;
+        let near_sq = (0.2 * 0.2) * diag_sq;
         let mut last_inferred = f64::NEG_INFINITY;
+        let mut hint_cur = 0usize;
+        let mut hint_prev = 0usize;
         for a in &input.activity {
             if a.amount > 0.5 || a.t - last_inferred < 1.0 {
                 continue;
             }
-            let Some((px, py)) = input.cursor_at(a.t) else { continue };
-            let Some((qx, qy)) = input.cursor_at(a.t - 0.35) else { continue };
-            let still = ((px - qx).powi(2) + (py - qy).powi(2)).sqrt() < 0.01 * diag;
+            let Some((px, py)) = input.cursor_at_hint(a.t, &mut hint_cur) else { continue };
+            let Some((qx, qy)) = input.cursor_at_hint(a.t - 0.35, &mut hint_prev) else { continue };
+            let (dx, dy) = (px - qx, py - qy);
+            let still = dx * dx + dy * dy < still_sq;
             let (cx, cy) = a.center();
-            let near = ((px - cx).powi(2) + (py - cy).powi(2)).sqrt() < 0.2 * diag || (px >= a.x && px <= a.x + a.w && py >= a.y && py <= a.y + a.h);
+            let (ax, ay) = (px - cx, py - cy);
+            let near = ax * ax + ay * ay < near_sq || (px >= a.x && px <= a.x + a.w && py >= a.y && py <= a.y + a.h);
             if still && near && inside(px, py) {
                 acts.push(Act { t: a.t - 0.1, x: px, y: py, kind: ActKind::Inferred });
                 last_inferred = a.t;
@@ -117,8 +126,8 @@ fn nearest_activity(regions: &[ActivityRegion], t: f64, window: f64) -> Option<A
 /// with [`ZoomSettings::add`].
 pub fn auto_segments(input: &InputLog, source_w: u32, source_h: u32, duration: f64, level: f32, params: &AutoZoomParams) -> Vec<ZoomSegment> {
     let (sw, sh) = (source_w as f32, source_h as f32);
-    let diag = ((sw * sw + sh * sh) as f64).sqrt();
-    let acts: Vec<Act> = activity(input, sw, sh).into_iter().filter(|a| a.t >= params.edge_guard && a.t <= duration - params.edge_guard).collect();
+    let max_dist_sq = (params.reach * params.reach) * (sw as f64 * sw as f64 + sh as f64 * sh as f64);
+    let acts = activity(input, sw, sh);
 
     struct Burst {
         first: f64,
@@ -128,9 +137,12 @@ pub fn auto_segments(input: &InputLog, source_w: u32, source_h: u32, duration: f
     }
     let mut bursts: Vec<Burst> = Vec::new();
     for a in &acts {
+        if a.t < params.edge_guard || a.t > duration - params.edge_guard {
+            continue;
+        }
         if let Some(b) = bursts.last_mut() {
-            let dist = (((a.x - b.ax).powi(2) + (a.y - b.ay).powi(2)) as f64).sqrt();
-            if a.t - b.last <= params.join_gap && dist <= params.reach * diag {
+            let (dx, dy) = ((a.x - b.ax) as f64, (a.y - b.ay) as f64);
+            if a.t - b.last <= params.join_gap && dx * dx + dy * dy <= max_dist_sq {
                 b.last = a.t;
                 if a.kind == ActKind::Click {
                     b.ax = a.x;
@@ -142,10 +154,10 @@ pub fn auto_segments(input: &InputLog, source_w: u32, source_h: u32, duration: f
         bursts.push(Burst { first: a.t, last: a.t, ax: a.x, ay: a.y });
     }
 
-    let mut segs: Vec<(f64, f64)> = bursts.iter().map(|b| (b.first, (b.last + params.hold).min(duration))).collect();
     // Merge segments with small gaps: the camera pans between them instead of bouncing out and in.
-    let mut merged: Vec<(f64, f64)> = Vec::new();
-    for (s, e) in segs.drain(..) {
+    let mut merged: Vec<(f64, f64)> = Vec::with_capacity(bursts.len());
+    for b in &bursts {
+        let (s, e) = (b.first, (b.last + params.hold).min(duration));
         if let Some(last) = merged.last_mut()
             && s - last.1 < params.merge_gap
         {
@@ -190,25 +202,39 @@ impl View {
     }
 }
 
-/// The region the view centre must keep the view inside: the whole canvas at zoom 1, easing to
-/// the card as zoom grows, so a zoomed view never shows background past the recording's edge.
-fn bounds_for(canvas: &Canvas, zoom: f64) -> Rect {
-    let fit = (canvas.width / canvas.card.w).max(1.0 / canvas.card.h);
-    let s = if fit <= 1.0 + 1e-6 { 1.0 } else { smoothstep(1.0, fit, zoom) };
-    // Stay a little inside the card so its rounded corners don't peek into a zoomed view.
-    let inset = canvas.radius * 0.35;
-    let card = Rect::new(canvas.card.x + inset, canvas.card.y + inset, canvas.card.w - 2.0 * inset, canvas.card.h - 2.0 * inset);
-    canvas.bounds().lerp(&card, s)
+/// Precomputed canvas clamping parameters shared across every tick of [`CameraTrack::simulate`].
+#[derive(Clone, Copy)]
+struct ClampBounds {
+    canvas_w: f64,
+    fit: f64,
+    bounds: Rect,
+    card: Rect,
 }
 
-/// Clamps a view centre so the view stays inside [`bounds_for`].
+impl ClampBounds {
+    fn new(canvas: &Canvas) -> Self {
+        let fit = (canvas.width / canvas.card.w).max(1.0 / canvas.card.h);
+        // Stay a little inside the card so its rounded corners don't peek into a zoomed view.
+        let inset = canvas.radius * 0.35;
+        let card = Rect::new(canvas.card.x + inset, canvas.card.y + inset, canvas.card.w - 2.0 * inset, canvas.card.h - 2.0 * inset);
+        Self { canvas_w: canvas.width, fit, bounds: canvas.bounds(), card }
+    }
+
+    #[inline]
+    fn clamp(&self, zoom: f64, cx: f64, cy: f64) -> (f64, f64) {
+        let s = if self.fit <= 1.0 + 1e-6 { 1.0 } else { smoothstep(1.0, self.fit, zoom) };
+        let b = self.bounds.lerp(&self.card, s);
+        let (w, h) = (self.canvas_w / zoom, 1.0 / zoom);
+        let clamp_axis = |c: f64, lo: f64, len: f64, view: f64| {
+            if view >= len { lo + len * 0.5 } else { c.clamp(lo + view * 0.5, lo + len - view * 0.5) }
+        };
+        (clamp_axis(cx, b.x, b.w, w), clamp_axis(cy, b.y, b.h, h))
+    }
+}
+
+/// Clamps a view centre so the view stays inside the canvas / zoomed card.
 pub fn clamp_center(canvas: &Canvas, zoom: f64, cx: f64, cy: f64) -> (f64, f64) {
-    let b = bounds_for(canvas, zoom);
-    let (w, h) = (canvas.width / zoom, 1.0 / zoom);
-    let clamp_axis = |c: f64, lo: f64, len: f64, view: f64| {
-        if view >= len { lo + len * 0.5 } else { c.clamp(lo + view * 0.5, lo + len - view * 0.5) }
-    };
-    (clamp_axis(cx, b.x, b.w, w), clamp_axis(cy, b.y, b.h, h))
+    ClampBounds::new(canvas).clamp(zoom, cx, cy)
 }
 
 #[derive(Debug, Clone)]
@@ -233,52 +259,84 @@ impl CameraTrack {
             return Self::still(canvas);
         }
         let response = zoom.speed.response();
-        let spring = Spring::new(response, 1.0);
+        let dt = 1.0 / CAMERA_RATE;
+        let fixed_spring = FixedStepSpring::new(Spring::new(response, 1.0), dt);
         // The camera starts moving before a segment so it has mostly arrived when it begins.
         let lead = 0.45 * response;
         let (sw, sh) = (canvas.source_w as f32, canvas.source_h as f32);
         let acts = activity(input, sw, sh);
+        let clamp = ClampBounds::new(canvas);
 
         let home = (canvas.width * 0.5, 0.5);
         let n = (duration * CAMERA_RATE).ceil() as usize + 1;
-        let dt = 1.0 / CAMERA_RATE;
         let mut samples = Vec::with_capacity(n);
         let mut lz = SpringState::at(0.0);
         let (mut cx, mut cy) = (SpringState::at(home.0), SpringState::at(home.1));
         // Where the camera is heading inside the current segment (dead-zone follow state), and the
         // time of the activity it was last aimed at.
         let mut follow: Option<(f64, f64, f64)> = None;
-        let mut current_seg: Option<u32> = None;
+        let mut current_seg: Option<(u32, usize, f64)> = None; // (id, acts lo index, ln(level))
+        let pieces = edit.pieces();
+        let mut piece_idx = 0usize;
+        let mut seg_idx = 0usize;
+        let mut act_upto = 0usize;
 
         for i in 0..n {
             let t_out = i as f64 * dt;
-            let t_src = edit.out_to_src(t_out);
-            let seg = segments.iter().find(|s| t_src >= s.start - lead && t_src < s.end);
+            // Advance monotonic EditMap piece index in O(1) amortized time.
+            while piece_idx + 1 < pieces.len() && pieces[piece_idx + 1].out_start <= t_out {
+                piece_idx += 1;
+            }
+            let t_src = if pieces.is_empty() {
+                0.0
+            } else {
+                let p = &pieces[piece_idx];
+                let local = (t_out - p.out_start).clamp(0.0, p.out_len());
+                (p.src_start + local * p.speed).min(p.src_end)
+            };
+            // Segments are sorted by `start`; skip any whose `end <= t_src` monotonically.
+            while seg_idx < segments.len() && segments[seg_idx].end <= t_src {
+                seg_idx += 1;
+            }
+            let seg = segments[seg_idx..].iter().take_while(|s| t_src >= s.start - lead).find(|s| t_src < s.end).copied();
 
-            let (target_zoom, target_c) = match seg {
+            let (target_ln_zoom, target_c) = match seg {
                 None => {
                     follow = None;
                     current_seg = None;
-                    (1.0, home)
+                    (0.0, home)
                 }
                 Some(s) => {
                     let level = (s.level as f64).max(1.0);
-                    if current_seg != Some(s.id) {
-                        current_seg = Some(s.id);
-                        follow = None;
-                    }
+                    let (lo, ln_level) = match current_seg {
+                        Some((id, lo, ln_l)) if id == s.id => (lo, ln_l),
+                        _ => {
+                            let lo = acts.partition_point(|a| a.t < s.start - lead - 0.5);
+                            let ln_l = level.ln();
+                            current_seg = Some((s.id, lo, ln_l));
+                            follow = None;
+                            act_upto = lo;
+                            (lo, ln_l)
+                        }
+                    };
                     let focus = match s.focus {
                         ZoomFocus::Point { x, y } => canvas.source_to_canvas(x as f64 * canvas.source_w, y as f64 * canvas.source_h),
                         ZoomFocus::Follow => {
                             // The latest activity inside the segment (or the first one, during the
                             // lead-in), else the pointer.
-                            let lo = acts.partition_point(|a| a.t < s.start - lead - 0.5);
-                            let upto = acts.partition_point(|a| a.t <= t_src.max(s.start)).max(lo);
-                            let latest = acts[lo..upto].last().or_else(|| acts[lo..].iter().find(|a| a.t <= s.end));
+                            let cutoff = t_src.max(s.start);
+                            if act_upto < lo {
+                                act_upto = lo;
+                            }
+                            while act_upto < acts.len() && acts[act_upto].t <= cutoff {
+                                act_upto += 1;
+                            }
+                            let latest = acts[lo..act_upto].last().or_else(|| acts[lo..].first().filter(|a| a.t <= s.end));
                             let anchor_t = latest.map_or(f64::NEG_INFINITY, |a| a.t);
+                            let cur_pos = cursor.pos(t_src);
                             let anchor = match latest {
                                 Some(a) => canvas.source_to_canvas(a.x as f64, a.y as f64),
-                                None => match cursor.pos(t_src) {
+                                None => match cur_pos {
                                     Some((x, y)) => canvas.source_to_canvas(x as f64, y as f64),
                                     None => home,
                                 },
@@ -291,10 +349,10 @@ impl CameraTrack {
                             };
                             // Dead zone: if the pointer leaves the calm middle of the target view,
                             // shift just enough to bring it back.
-                            if let Some((px, py)) = cursor.pos(t_src) {
+                            if let Some((px, py)) = cur_pos {
                                 let (px, py) = canvas.source_to_canvas(px as f64, py as f64);
                                 let (vw, vh) = (canvas.width / level * COMFORT * 0.5, 1.0 / level * COMFORT * 0.5);
-                                let (fx, fy) = clamp_center(canvas, level, f.0, f.1);
+                                let (fx, fy) = clamp.clamp(level, f.0, f.1);
                                 let dx = if px < fx - vw {
                                     px - (fx - vw)
                                 } else if px > fx + vw {
@@ -315,21 +373,21 @@ impl CameraTrack {
                             f
                         }
                     };
-                    (level, clamp_center(canvas, level, focus.0, focus.1))
+                    (ln_level, clamp.clamp(level, focus.0, focus.1))
                 }
             };
 
             if i == 0 {
-                lz = SpringState::at(target_zoom.ln());
+                lz = SpringState::at(target_ln_zoom);
                 cx = SpringState::at(target_c.0);
                 cy = SpringState::at(target_c.1);
             } else {
-                lz.step(spring, target_zoom.ln(), dt);
-                cx.step(spring, target_c.0, dt);
-                cy.step(spring, target_c.1, dt);
+                fixed_spring.step_state(&mut lz, target_ln_zoom);
+                fixed_spring.step_state(&mut cx, target_c.0);
+                fixed_spring.step_state(&mut cy, target_c.1);
             }
-            let z = lz.x.exp().max(1.0);
-            let (vx, vy) = clamp_center(canvas, z, cx.x, cy.x);
+            let z = if lz.x <= 0.0 { 1.0 } else { lz.x.exp() };
+            let (vx, vy) = clamp.clamp(z, cx.x, cy.x);
             samples.push(View { zoom: z, cx: vx, cy: vy });
         }
         Self { samples }
@@ -345,7 +403,8 @@ impl CameraTrack {
         let j = (i + 1).min(self.samples.len() - 1);
         let k = (f - i as f64).clamp(0.0, 1.0);
         let (a, b) = (self.samples[i], self.samples[j]);
-        View { zoom: (a.zoom.ln() + (b.zoom.ln() - a.zoom.ln()) * k).exp(), cx: a.cx + (b.cx - a.cx) * k, cy: a.cy + (b.cy - a.cy) * k }
+        let zoom = if (a.zoom - b.zoom).abs() <= 1e-12 { a.zoom } else { (a.zoom.ln() + (b.zoom.ln() - a.zoom.ln()) * k).exp() };
+        View { zoom, cx: a.cx + (b.cx - a.cx) * k, cy: a.cy + (b.cy - a.cy) * k }
     }
 
     pub fn len(&self) -> usize {

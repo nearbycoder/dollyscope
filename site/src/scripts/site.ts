@@ -10,13 +10,36 @@ function effectiveTheme(): 'light' | 'dark' {
   return prefersLight.matches ? 'light' : 'dark';
 }
 
+function syncThemeColor(theme: 'light' | 'dark') {
+  const color = theme === 'light' ? '#F3EFE6' : '#08080A';
+  const explicit = root.getAttribute('data-theme');
+  let override = document.querySelector<HTMLMetaElement>('meta[name="theme-color"][data-theme-override]');
+  if (explicit === 'light' || explicit === 'dark') {
+    if (!override) {
+      override = document.createElement('meta');
+      override.name = 'theme-color';
+      override.dataset.themeOverride = '1';
+      document.head.appendChild(override);
+    }
+    override.content = color;
+  } else if (override) {
+    override.remove();
+  }
+}
+
 function syncToggles() {
-  const light = effectiveTheme() === 'light';
+  const theme = effectiveTheme();
+  const light = theme === 'light';
   document.querySelectorAll<HTMLButtonElement>('[data-theme-toggle]').forEach((b) => {
     b.setAttribute('aria-pressed', String(light));
   });
-  document.dispatchEvent(new CustomEvent('ds:theme', { detail: effectiveTheme() }));
+  syncThemeColor(theme);
+  document.dispatchEvent(new CustomEvent('ds:theme', { detail: theme }));
 }
+
+document.addEventListener('visibilitychange', () => {
+  root.classList.toggle('page-hidden', document.hidden);
+});
 
 document.querySelectorAll<HTMLButtonElement>('[data-theme-toggle]').forEach((button) => {
   button.addEventListener('click', () => {

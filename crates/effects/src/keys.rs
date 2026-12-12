@@ -2,6 +2,8 @@
 //! "Enter ×3"). Plain typing only shows in [`KeystrokeMode::All`], so a password typed during a
 //! recording never ends up in an export by default.
 
+use std::borrow::Cow;
+
 use model::{KeyPress, KeystrokeMode, Mods};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,83 +38,68 @@ const FADE_OUT: f64 = 0.28;
 /// Most chips shown at once.
 pub const MAX_CHIPS: usize = 3;
 
-const SPECIAL: &[&str] = &[
-    "Enter", "Return", "Escape", "Esc", "Tab", "Delete", "Up", "Down", "Left", "Right", "Home", "End", "PageUp", "PageDown", "F1", "F2", "F3", "F4", "F5",
-    "F6", "F7", "F8", "F9", "F10", "F11", "F12",
-];
+fn is_special(key: &str) -> bool {
+    matches!(
+        key,
+        "Enter"
+            | "Return"
+            | "Escape"
+            | "Esc"
+            | "Tab"
+            | "Delete"
+            | "Up"
+            | "Down"
+            | "Left"
+            | "Right"
+            | "Home"
+            | "End"
+            | "PageUp"
+            | "PageDown"
+            | "F1"
+            | "F2"
+            | "F3"
+            | "F4"
+            | "F5"
+            | "F6"
+            | "F7"
+            | "F8"
+            | "F9"
+            | "F10"
+            | "F11"
+            | "F12"
+    )
+}
 
-fn key_label(key: &str, platform: Platform) -> String {
+fn key_label(key: &str, platform: Platform) -> Cow<'_, str> {
     let mac = platform == Platform::Mac;
     match key {
-        "Enter" | "Return" => {
-            if mac {
-                "↩".into()
+        "Enter" | "Return" => Cow::Borrowed(if mac { "↩" } else { "Enter" }),
+        "Escape" | "Esc" => Cow::Borrowed(if mac { "⎋" } else { "Esc" }),
+        "Tab" => Cow::Borrowed(if mac { "⇥" } else { "Tab" }),
+        "Backspace" => Cow::Borrowed(if mac { "⌫" } else { "Backspace" }),
+        "Delete" => Cow::Borrowed(if mac { "⌦" } else { "Del" }),
+        "Space" | " " => Cow::Borrowed(if mac { "␣" } else { "Space" }),
+        "Up" => Cow::Borrowed("↑"),
+        "Down" => Cow::Borrowed("↓"),
+        "Left" => Cow::Borrowed("←"),
+        "Right" => Cow::Borrowed("→"),
+        "PageUp" => Cow::Borrowed(if mac { "⇞" } else { "PgUp" }),
+        "PageDown" => Cow::Borrowed(if mac { "⇟" } else { "PgDn" }),
+        k => {
+            let mut it = k.chars();
+            if let (Some(ch), None) = (it.next(), it.next()) {
+                if ch.is_ascii_uppercase() { Cow::Borrowed(k) } else { Cow::Owned(ch.to_uppercase().collect()) }
             } else {
-                "Enter".into()
+                Cow::Borrowed(k)
             }
         }
-        "Escape" | "Esc" => {
-            if mac {
-                "⎋".into()
-            } else {
-                "Esc".into()
-            }
-        }
-        "Tab" => {
-            if mac {
-                "⇥".into()
-            } else {
-                "Tab".into()
-            }
-        }
-        "Backspace" => {
-            if mac {
-                "⌫".into()
-            } else {
-                "Backspace".into()
-            }
-        }
-        "Delete" => {
-            if mac {
-                "⌦".into()
-            } else {
-                "Del".into()
-            }
-        }
-        "Space" | " " => {
-            if mac {
-                "␣".into()
-            } else {
-                "Space".into()
-            }
-        }
-        "Up" => "↑".into(),
-        "Down" => "↓".into(),
-        "Left" => "←".into(),
-        "Right" => "→".into(),
-        "PageUp" => {
-            if mac {
-                "⇞".into()
-            } else {
-                "PgUp".into()
-            }
-        }
-        "PageDown" => {
-            if mac {
-                "⇟".into()
-            } else {
-                "PgDn".into()
-            }
-        }
-        k if k.chars().count() == 1 => k.to_uppercase(),
-        k => k.to_string(),
     }
 }
 
 /// The text a chip shows for one press, or None if this press isn't shown in `mode`.
 pub fn press_label(k: &KeyPress, _mode: KeystrokeMode, platform: Platform) -> Option<String> {
     let key = k.key.as_deref()?;
-    let special = SPECIAL.contains(&key);
+    let special = is_special(key);
     let command = k.mods.any_command();
     if !command && !special {
         return None; // plain typing (or Shift+letter) is handled as text in All mode
@@ -123,7 +110,7 @@ pub fn press_label(k: &KeyPress, _mode: KeystrokeMode, platform: Platform) -> Op
 fn chord(m: Mods, key: &str, platform: Platform) -> String {
     match platform {
         Platform::Mac => {
-            let mut s = String::new();
+            let mut s = String::with_capacity(key.len() + 12);
             if m.ctrl {
                 s.push('⌃');
             }
@@ -140,21 +127,27 @@ fn chord(m: Mods, key: &str, platform: Platform) -> String {
             s
         }
         _ => {
-            let mut parts: Vec<&str> = Vec::new();
+            let mut s = String::with_capacity(key.len() + 24);
+            let mut push_part = |part: &str| {
+                if !s.is_empty() {
+                    s.push('+');
+                }
+                s.push_str(part);
+            };
             if m.ctrl {
-                parts.push("Ctrl");
+                push_part("Ctrl");
             }
             if m.alt {
-                parts.push("Alt");
+                push_part("Alt");
             }
             if m.shift {
-                parts.push("Shift");
+                push_part("Shift");
             }
             if m.cmd {
-                parts.push(if platform == Platform::Windows { "Win" } else { "Super" });
+                push_part(if platform == Platform::Windows { "Win" } else { "Super" });
             }
-            parts.push(key);
-            parts.join("+")
+            push_part(key);
+            s
         }
     }
 }
@@ -211,9 +204,14 @@ pub fn chips(keys: &[KeyPress], mode: KeystrokeMode, platform: Platform) -> Vec<
         }
     }
     for c in &mut out {
-        let n = c.text.chars().count();
-        if n > 28 {
-            c.text = format!("…{}", c.text.chars().skip(n - 27).collect::<String>());
+        if c.text.chars().count() > 28
+            && let Some((byte_idx, _)) = c.text.char_indices().rev().nth(26)
+        {
+            let tail = &c.text[byte_idx..];
+            let mut truncated = String::with_capacity('…'.len_utf8() + tail.len());
+            truncated.push('…');
+            truncated.push_str(tail);
+            c.text = truncated;
         }
     }
     out.retain(|c| !c.text.trim().is_empty());
@@ -222,18 +220,20 @@ pub fn chips(keys: &[KeyPress], mode: KeystrokeMode, platform: Platform) -> Vec<
 
 /// Chips visible at `t` with their opacity, newest last (at most [`MAX_CHIPS`]).
 pub fn visible(chips: &[Chip], t: f64) -> Vec<(&Chip, f32)> {
-    let mut v: Vec<(&Chip, f32)> = chips
-        .iter()
-        .filter(|c| t >= c.start && t < c.end + FADE_OUT)
-        .map(|c| {
+    // Chips are ordered by `start`, so nothing past `end_idx` can be visible at `t`.
+    let end_idx = chips.partition_point(|c| c.start <= t);
+    let mut v = Vec::with_capacity(MAX_CHIPS);
+    for c in chips[..end_idx].iter().rev() {
+        if t < c.end + FADE_OUT {
             let a_in = ((t - c.start) / FADE_IN).clamp(0.0, 1.0);
             let a_out = 1.0 - ((t - c.end) / FADE_OUT).clamp(0.0, 1.0);
-            (c, (a_in * a_out) as f32)
-        })
-        .collect();
-    if v.len() > MAX_CHIPS {
-        v.drain(..v.len() - MAX_CHIPS);
+            v.push((c, (a_in * a_out) as f32));
+            if v.len() == MAX_CHIPS {
+                break;
+            }
+        }
     }
+    v.reverse();
     v
 }
 

@@ -49,6 +49,7 @@ pub struct Mixer {
     edit: EditMap,
     mute_sped_up: bool,
     scratch: Vec<f32>,
+    speed_scratch: Vec<f32>,
 }
 
 impl Mixer {
@@ -65,7 +66,13 @@ impl Mixer {
                 Err(e) => log::warn!("audio track {}: {e}", m.file),
             }
         }
-        Self { tracks, edit: EditMap::new(&op.project.timeline, op.meta.duration), mute_sped_up: mix.mute_sped_up, scratch: Vec::new() }
+        Self {
+            tracks,
+            edit: EditMap::new(&op.project.timeline, op.meta.duration),
+            mute_sped_up: mix.mute_sped_up,
+            scratch: Vec::new(),
+            speed_scratch: Vec::new(),
+        }
     }
 
     pub fn is_silent(&self) -> bool {
@@ -96,16 +103,26 @@ impl Mixer {
                     tr.add(src, n, slice, &mut self.scratch);
                 }
             } else if !self.mute_sped_up {
-                // Played fast: read `n × speed` source frames and resample (pitch rises).
-                let src_frames = ((n as f64 * piece.speed).ceil() as usize).max(1);
-                let mut tmp = vec![0f32; src_frames * MIX_CHANNELS];
+                // Played fast: read `n × speed` source frames (+1 for linear interpolation).
+                let src_frames = ((n as f64 * piece.speed).ceil() as usize + 1).max(2);
+                self.speed_scratch.clear();
+                self.speed_scratch.resize(src_frames * MIX_CHANNELS, 0.0);
                 for tr in &mut self.tracks {
-                    tr.add(src, src_frames, &mut tmp, &mut self.scratch);
+                    tr.add(src, src_frames, &mut self.speed_scratch, &mut self.scratch);
                 }
+                let last = src_frames - 1;
                 for i in 0..n {
-                    let s = ((i as f64 * piece.speed) as usize).min(src_frames - 1);
+                    let pos = i as f64 * piece.speed;
+                    let s0 = (pos as usize).min(last);
+                    let s1 = (s0 + 1).min(last);
+                    let frac = (pos - s0 as f64).clamp(0.0, 1.0) as f32;
+                    let base0 = s0 * MIX_CHANNELS;
+                    let base1 = s1 * MIX_CHANNELS;
+                    let out_base = i * MIX_CHANNELS;
                     for c in 0..MIX_CHANNELS {
-                        slice[i * MIX_CHANNELS + c] = tmp[s * MIX_CHANNELS + c];
+                        let a = self.speed_scratch[base0 + c];
+                        let b = self.speed_scratch[base1 + c];
+                        slice[out_base + c] = a + (b - a) * frac;
                     }
                 }
             } else {
@@ -117,8 +134,9 @@ impl Mixer {
         }
         // Soft clip so loud mixes don't wrap.
         for s in out.iter_mut() {
-            if s.abs() > 0.95 {
-                *s = s.signum() * (0.95 + (s.abs() - 0.95).tanh() * 0.05);
+            let a = s.abs();
+            if a > 0.95 {
+                *s = s.signum() * (0.95 + (a - 0.95).tanh() * 0.05);
             }
         }
     }

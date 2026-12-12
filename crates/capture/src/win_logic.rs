@@ -5,6 +5,7 @@
 
 #![cfg_attr(not(windows), allow(dead_code))]
 
+use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 use crate::{Geometry, Permission};
@@ -315,13 +316,20 @@ fn halve_rows(src: Bgra<'_>, y0: usize, rows: usize, stride: usize, band: &mut [
 /// One output row of a separable bilinear scale: a vertical blend of the two source rows into
 /// `tmp`, then a horizontal blend into `out`.
 fn bilinear_row(src: Bgra<'_>, xs: &[Tap], ty: Tap, tmp: &mut [u8], out: &mut [u8]) {
-    let (r0, r1) = (src.row(ty.a), src.row(ty.b));
-    let (wa, wb) = (256 - ty.wb, ty.wb);
-    for ((t, &p), &q) in tmp.iter_mut().zip(r0).zip(r1) {
-        *t = ((p as u32 * wa + q as u32 * wb + 128) >> 8) as u8;
-    }
+    let row_src: &[u8] = if ty.wb == 0 {
+        src.row(ty.a)
+    } else if ty.wb == 256 {
+        src.row(ty.b)
+    } else {
+        let (r0, r1) = (src.row(ty.a), src.row(ty.b));
+        let (wa, wb) = (256 - ty.wb, ty.wb);
+        for ((t, &p), &q) in tmp.iter_mut().zip(r0).zip(r1) {
+            *t = ((p as u32 * wa + q as u32 * wb + 128) >> 8) as u8;
+        }
+        tmp
+    };
     for (o, x) in out.as_chunks_mut::<4>().0.iter_mut().zip(xs) {
-        let (pa, pb) = (&tmp[x.a * 4..x.a * 4 + 4], &tmp[x.b * 4..x.b * 4 + 4]);
+        let (pa, pb) = (&row_src[x.a * 4..x.a * 4 + 4], &row_src[x.b * 4..x.b * 4 + 4]);
         let (wa, wb) = (256 - x.wb, x.wb);
         for ((v, &p), &q) in o.iter_mut().zip(pa).zip(pb) {
             *v = ((p as u32 * wa + q as u32 * wb + 128) >> 8) as u8;
@@ -456,12 +464,27 @@ pub fn cursor_key(rgba: &[u8], width: u32, height: u32, hotspot: (u32, u32)) -> 
     Fnv::default().write(&width.to_le_bytes()).write(&height.to_le_bytes()).write(&hotspot.0.to_le_bytes()).write(&hotspot.1.to_le_bytes()).write(rgba).0
 }
 
+const CRC32_TABLE: [u32; 256] = {
+    let mut table = [0u32; 256];
+    let mut i = 0usize;
+    while i < 256 {
+        let mut c = i as u32;
+        let mut k = 0;
+        while k < 8 {
+            c = if c & 1 != 0 { (c >> 1) ^ 0xEDB8_8320 } else { c >> 1 };
+            k += 1;
+        }
+        table[i] = c;
+        i += 1;
+    }
+    table
+};
+
 fn crc32(parts: &[&[u8]]) -> u32 {
     let mut crc = !0u32;
-    for &b in parts.iter().flat_map(|p| p.iter()) {
-        crc ^= b as u32;
-        for _ in 0..8 {
-            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+    for part in parts {
+        for &b in *part {
+            crc = (crc >> 8) ^ CRC32_TABLE[((crc ^ b as u32) & 0xff) as usize];
         }
     }
     !crc
@@ -502,11 +525,12 @@ pub fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
     }
     z.extend_from_slice(&adler32(&raw).to_be_bytes());
 
-    let mut ihdr = Vec::with_capacity(13);
-    ihdr.extend_from_slice(&width.to_be_bytes());
-    ihdr.extend_from_slice(&height.to_be_bytes());
-    ihdr.extend_from_slice(&[8, 6, 0, 0, 0]); // 8-bit, RGBA, deflate, adaptive filters, no interlace
-    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut ihdr = [0u8; 13];
+    ihdr[0..4].copy_from_slice(&width.to_be_bytes());
+    ihdr[4..8].copy_from_slice(&height.to_be_bytes());
+    ihdr[8..13].copy_from_slice(&[8, 6, 0, 0, 0]); // 8-bit, RGBA, deflate, adaptive filters, no interlace
+    let mut png = Vec::with_capacity(8 + 12 + 13 + 12 + z.len() + 12);
+    png.extend_from_slice(b"\x89PNG\r\n\x1a\n");
     for (kind, data) in [(b"IHDR", &ihdr[..]), (b"IDAT", &z[..]), (b"IEND", &[][..])] {
         png.extend_from_slice(&(data.len() as u32).to_be_bytes());
         png.extend_from_slice(kind);
@@ -667,10 +691,20 @@ pub fn display_names(monitors: &[(Option<String>, bool)]) -> Vec<String> {
             _ => format!("Display {}", i + 1),
         })
         .collect();
+    let mut totals: HashMap<&str, usize> = HashMap::with_capacity(base.len());
+    for name in &base {
+        *totals.entry(name.as_str()).or_insert(0) += 1;
+    }
+    let mut seen: HashMap<&str, usize> = HashMap::with_capacity(totals.len());
     base.iter()
-        .enumerate()
-        .map(|(i, name)| {
-            if base.iter().filter(|n| *n == name).count() > 1 { format!("{name} ({})", base[..=i].iter().filter(|n| *n == name).count()) } else { name.clone() }
+        .map(|name| {
+            if totals[name.as_str()] > 1 {
+                let n = seen.entry(name.as_str()).or_insert(0);
+                *n += 1;
+                format!("{name} ({n})")
+            } else {
+                name.clone()
+            }
         })
         .collect()
 }
