@@ -29,14 +29,14 @@ pub struct EditMap {
 
 impl EditMap {
     pub fn new(timeline: &Timeline, source_duration: f64) -> Self {
-        let dur = source_duration.max(0.0);
-        let start = timeline.trim_start.clamp(0.0, dur);
-        let end = timeline.trim_end.unwrap_or(dur).clamp(start, dur);
+        let dur = if source_duration.is_finite() { source_duration.max(0.0) } else { 0.0 };
+        let start = if timeline.trim_start.is_finite() { timeline.trim_start.clamp(0.0, dur) } else { 0.0 };
+        let end = timeline.trim_end.filter(|t| t.is_finite()).unwrap_or(dur).clamp(start, dur);
 
         // Kept spans: [start, end] minus the union of cuts.
-        let mut cuts: Vec<Range> = timeline.cuts.iter().copied().filter(|c| !c.is_empty()).collect();
+        let mut cuts: Vec<Range> = timeline.cuts.iter().copied().filter(|c| c.start.is_finite() && c.end.is_finite() && !c.is_empty()).collect();
         cuts.sort_by(|a, b| a.start.total_cmp(&b.start));
-        let mut kept = Vec::new();
+        let mut kept = Vec::with_capacity(cuts.len() + 1);
         let mut cursor = start;
         for c in cuts {
             if c.end <= cursor {
@@ -55,14 +55,25 @@ impl EditMap {
         }
 
         // Split each kept span at speed boundaries.
-        let mut bounds: Vec<f64> = timeline.speed.iter().flat_map(|s| [s.start, s.end]).collect();
+        let mut bounds: Vec<f64> =
+            timeline.speed.iter().filter(|s| s.start.is_finite() && s.end.is_finite() && s.factor.is_finite()).flat_map(|s| [s.start, s.end]).collect();
         bounds.sort_by(f64::total_cmp);
-        let speed_at = |t: f64| timeline.speed.iter().rev().find(|s| t >= s.start && t < s.end).map(|s| s.factor.clamp(0.25, 16.0)).unwrap_or(1.0);
-        let mut pieces: Vec<Piece> = Vec::new();
+        bounds.dedup();
+        let speed_at =
+            |t: f64| timeline.speed.iter().rev().find(|s| s.factor.is_finite() && t >= s.start && t < s.end).map(|s| s.factor.clamp(0.25, 16.0)).unwrap_or(1.0);
+        let mut pieces: Vec<Piece> = Vec::with_capacity(kept.len() + bounds.len());
+        let mut edges: Vec<f64> = Vec::with_capacity(bounds.len() + 2);
         let mut out = 0.0;
         for (a, b) in kept {
-            let mut edges = vec![a];
-            edges.extend(bounds.iter().copied().filter(|&t| t > a && t < b));
+            edges.clear();
+            edges.push(a);
+            let lo = bounds.partition_point(|&t| t <= a);
+            for &t in &bounds[lo..] {
+                if t >= b {
+                    break;
+                }
+                edges.push(t);
+            }
             edges.push(b);
             for w in edges.windows(2) {
                 let (s, e) = (w[0], w[1]);
@@ -118,16 +129,21 @@ impl EditMap {
         self.piece_index_at_out(t).map(|i| &self.pieces[i])
     }
 
-    /// Source time shown at output time `t`, clamped into the output's range.
-    pub fn out_to_src(&self, t: f64) -> f64 {
+    /// Source time and playback speed at output time `t`, in a single lookup.
+    pub fn out_to_src_and_speed(&self, t: f64) -> (f64, f64) {
         match self.piece_index_at_out(t) {
-            None => 0.0,
+            None => (0.0, 1.0),
             Some(i) => {
                 let p = &self.pieces[i];
                 let local = (t - p.out_start).clamp(0.0, p.out_len());
-                (p.src_start + local * p.speed).min(p.src_end)
+                ((p.src_start + local * p.speed).min(p.src_end), p.speed)
             }
         }
+    }
+
+    /// Source time shown at output time `t`, clamped into the output's range.
+    pub fn out_to_src(&self, t: f64) -> f64 {
+        self.out_to_src_and_speed(t).0
     }
 
     /// Output time at which source time `t` plays, or None if it was cut or trimmed away.
@@ -142,19 +158,26 @@ impl EditMap {
 
     /// Output time for source time `t`, snapping cut or trimmed times to the nearest kept time.
     pub fn src_to_out_nearest(&self, t: f64) -> f64 {
-        if let Some(o) = self.src_to_out(t) {
-            return o;
+        if self.pieces.is_empty() {
+            return 0.0;
         }
-        let mut best = (f64::INFINITY, 0.0);
-        for p in &self.pieces {
-            for (s, o) in [(p.src_start, p.out_start), (p.src_end, p.out_end())] {
-                let d = (s - t).abs();
-                if d < best.0 {
-                    best = (d, o);
-                }
+        let i = self.pieces.partition_point(|p| p.src_start <= t);
+        if i == 0 {
+            return self.pieces[0].out_start;
+        }
+        let prev = &self.pieces[i - 1];
+        if t <= prev.src_end {
+            return prev.out_start + (t - prev.src_start) / prev.speed;
+        }
+        // `t` falls in a cut gap after `prev` (and possibly before `pieces[i]`).
+        let d_prev = (t - prev.src_end).abs();
+        if let Some(next) = self.pieces.get(i) {
+            let d_next = (next.src_start - t).abs();
+            if d_next < d_prev {
+                return next.out_start;
             }
         }
-        best.1
+        prev.out_end()
     }
 }
 
@@ -200,6 +223,9 @@ mod tests {
         assert!(close(m.src_to_out(6.0).unwrap(), 3.0));
         assert_eq!(m.pieces().len(), 3);
         assert_eq!(m.piece_at_out(2.5).unwrap().speed, 4.0);
+        assert_eq!(m.out_to_src_and_speed(2.5), (4.0, 4.0));
+        assert!(close(m.src_to_out_nearest(-1.0), 0.0));
+        assert!(close(m.src_to_out_nearest(99.0), 7.0));
     }
 
     #[test]

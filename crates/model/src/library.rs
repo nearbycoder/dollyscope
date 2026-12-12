@@ -40,9 +40,50 @@ impl ProjectDir {
     }
 
     pub fn save_project(&self, project: &Project) -> Result<()> {
-        let mut p = project.clone();
-        p.updated_at = RecordingMeta::now_rfc3339();
-        write_json(&self.file(PROJECT_FILE), &p)
+        // Serialize with a fresh `updated_at` without cloning the entire project document.
+        #[derive(serde::Serialize)]
+        struct ProjectOut<'a> {
+            version: u32,
+            title: &'a str,
+            updated_at: String,
+            timeline: &'a crate::Timeline,
+            zoom: &'a crate::ZoomSettings,
+            layout: &'a crate::Layout,
+            background: &'a crate::Background,
+            cursor: &'a crate::CursorSettings,
+            camera: &'a crate::CameraOverlay,
+            keystrokes: &'a crate::KeystrokeSettings,
+            captions: &'a crate::Captions,
+            audio: &'a crate::AudioMix,
+            export: &'a crate::ExportSettings,
+        }
+        let out = ProjectOut {
+            version: project.version,
+            title: &project.title,
+            updated_at: RecordingMeta::now_rfc3339(),
+            timeline: &project.timeline,
+            zoom: &project.zoom,
+            layout: &project.layout,
+            background: &project.background,
+            cursor: &project.cursor,
+            camera: &project.camera,
+            keystrokes: &project.keystrokes,
+            captions: &project.captions,
+            audio: &project.audio,
+            export: &project.export,
+        };
+        write_json(&self.file(PROJECT_FILE), &out)
+    }
+
+    /// Reads only the title field of `project.json` without parsing or sanitizing the full document.
+    pub fn load_title(&self) -> String {
+        #[derive(serde::Deserialize)]
+        struct Header {
+            #[serde(default)]
+            title: Option<String>,
+        }
+        let path = self.file(PROJECT_FILE);
+        read_json::<Header>(&path, "project").ok().and_then(|h| h.title).filter(|t| !t.is_empty()).unwrap_or_else(|| "Untitled recording".into())
     }
 
     pub fn load_input(&self, meta: &RecordingMeta) -> Result<InputLog> {
@@ -124,7 +165,7 @@ impl Library {
             .filter_map(|p| {
                 let dir = ProjectDir(p);
                 let meta = dir.load_recording().ok()?;
-                let title = dir.load_project(meta.duration).map(|p| p.title).unwrap_or_else(|_| "Untitled recording".into());
+                let title = dir.load_title();
                 Some(LibraryEntry {
                     has_thumbnail: dir.thumbnail().exists(),
                     title,
@@ -140,12 +181,26 @@ impl Library {
     }
 
     /// Moves a project folder to a `.trash` folder inside the library (recoverable), rather than
-    /// deleting it outright.
+    /// deleting it outright. Disambiguates if an entry with the same name is already in `.trash`.
     pub fn trash(&self, dir: &ProjectDir) -> Result<PathBuf> {
         let trash = self.root.join(".trash");
         std::fs::create_dir_all(&trash).map_err(|e| io_err(&trash, e))?;
         let name = dir.path().file_name().ok_or_else(|| ModelError::Invalid("project has no name".into()))?;
-        let dest = trash.join(name);
+        let mut dest = trash.join(name);
+        if dest.exists() {
+            let stem = dir.path().file_stem().and_then(|s| s.to_str()).unwrap_or("recording");
+            let ext = dir.path().extension().and_then(|s| s.to_str());
+            for n in 1u32..10_000 {
+                let candidate = match ext {
+                    Some(e) => trash.join(format!("{stem}-{n}.{e}")),
+                    None => trash.join(format!("{stem}-{n}")),
+                };
+                if !candidate.exists() {
+                    dest = candidate;
+                    break;
+                }
+            }
+        }
         std::fs::rename(dir.path(), &dest).map_err(|e| io_err(dir.path(), e))?;
         Ok(dest)
     }

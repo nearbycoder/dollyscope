@@ -1,13 +1,14 @@
 //! Everything the renderer needs for one output frame, computed from the project. The preview and
 //! the exporter both ask this for each frame, so what you scrub is exactly what you export.
 
-use model::{CameraShape, InputLog, OverlayPosition, Project, RecordingMeta};
+use std::sync::Arc;
+
+use model::{CameraShape, EditMap, InputLog, OverlayPosition, Project, RecordingMeta};
 
 use crate::camera::{CameraTrack, View};
 use crate::cursor::{self, CursorTrack};
 use crate::geometry::Canvas;
 use crate::keys::{self, Chip, Platform};
-use model::EditMap;
 
 /// Ripple size at full extent, in canvas units (fraction of the canvas height).
 pub const RIPPLE_RADIUS: f64 = 0.032;
@@ -69,23 +70,31 @@ pub struct Composition {
     pub camera: CameraTrack,
     pub cursor: CursorTrack,
     pub chips: Vec<Chip>,
-    pub input: InputLog,
+    pub input: Arc<InputLog>,
     pub project: Project,
     pub platform: Platform,
     /// Device pixels per point of the captured display.
     pub source_scale: f64,
     /// Seconds the camera track starts after the screen track (None: no camera track).
     pub webcam_offset: Option<f64>,
+    captions_sorted: bool,
 }
 
 impl Composition {
     pub fn new(project: &Project, meta: &RecordingMeta, input: InputLog) -> Self {
+        Self::with_shared_input(project, meta, Arc::new(input))
+    }
+
+    /// Like [`Self::new`], sharing an immutable `Arc<InputLog>` so editor rebuilds never clone the
+    /// full cursor/click/key history.
+    pub fn with_shared_input(project: &Project, meta: &RecordingMeta, input: Arc<InputLog>) -> Self {
         let canvas = Canvas::new(meta.screen.width, meta.screen.height, &project.layout);
         let edit = EditMap::new(&project.timeline, meta.duration);
         let cursor = CursorTrack::build(&input, project.cursor.smoothing);
         let camera = CameraTrack::simulate(&canvas, &project.zoom, &input, &cursor, &edit);
         let platform = Platform::from_name(&meta.platform);
         let chips = keys::chips(&input.keys, project.keystrokes.mode, platform);
+        let captions_sorted = project.captions.segments.is_sorted_by(|a, b| a.start <= b.start);
         Self {
             canvas,
             edit,
@@ -97,6 +106,7 @@ impl Composition {
             platform,
             source_scale: meta.screen.scale.max(0.5),
             webcam_offset: meta.camera.as_ref().map(|c| c.start_offset - meta.screen.start_offset),
+            captions_sorted,
         }
     }
 
@@ -106,8 +116,7 @@ impl Composition {
 
     pub fn frame(&self, t_out: f64) -> FrameState {
         let t_out = t_out.clamp(0.0, self.duration().max(0.0));
-        let t_src = self.edit.out_to_src(t_out);
-        let speed = self.edit.piece_at_out(t_out).map_or(1.0, |p| p.speed);
+        let (t_src, speed) = self.edit.out_to_src_and_speed(t_out);
         let view = self.camera.at(t_out);
         let p = &self.project;
         let px_to_canvas = self.canvas.card.h / self.canvas.source_crop.h;
@@ -131,7 +140,19 @@ impl Composition {
 
         let chips = if p.keystrokes.show { keys::visible(&self.chips, t_src).into_iter().map(|(c, a)| (c.text.clone(), a)).collect() } else { Vec::new() };
 
-        let caption = if p.captions.show { p.captions.segments.iter().find(|s| t_src >= s.start && t_src < s.end).map(|s| s.text.clone()) } else { None };
+        let caption = if p.captions.show && !p.captions.segments.is_empty() {
+            let segs = &p.captions.segments;
+            if self.captions_sorted {
+                // Binary search the last segment starting at or before `t_src`, then walk back across
+                // any overlapping segments to preserve first-match order.
+                let hi = segs.partition_point(|s| s.start <= t_src);
+                segs[..hi].iter().rev().take_while(|s| s.end > t_src).last().map(|s| s.text.clone())
+            } else {
+                segs.iter().find(|s| t_src >= s.start && t_src < s.end).map(|s| s.text.clone())
+            }
+        } else {
+            None
+        };
 
         let webcam = match (self.webcam_offset, p.camera.show) {
             (Some(offset), true) => Some(WebcamFrame {

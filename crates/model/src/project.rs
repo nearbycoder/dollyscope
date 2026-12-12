@@ -16,9 +16,28 @@ impl Rgba {
         Self([self.0[0], self.0[1], self.0[2], a])
     }
     pub fn to_hex(self) -> String {
+        let mut buf = [0u8; 9];
+        let len = self.write_hex(&mut buf);
+        std::str::from_utf8(&buf[..len]).expect("ascii hex").to_string()
+    }
+    fn write_hex(self, buf: &mut [u8; 9]) -> usize {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
         let c = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-        let [r, g, b, a] = self.0;
-        if c(a) == 255 { format!("#{:02x}{:02x}{:02x}", c(r), c(g), c(b)) } else { format!("#{:02x}{:02x}{:02x}{:02x}", c(r), c(g), c(b), c(a)) }
+        let [r, g, b, a] = self.0.map(c);
+        buf[0] = b'#';
+        buf[1] = HEX[(r >> 4) as usize];
+        buf[2] = HEX[(r & 0xf) as usize];
+        buf[3] = HEX[(g >> 4) as usize];
+        buf[4] = HEX[(g & 0xf) as usize];
+        buf[5] = HEX[(b >> 4) as usize];
+        buf[6] = HEX[(b & 0xf) as usize];
+        if a == 255 {
+            7
+        } else {
+            buf[7] = HEX[(a >> 4) as usize];
+            buf[8] = HEX[(a & 0xf) as usize];
+            9
+        }
     }
     pub fn parse(s: &str) -> Option<Self> {
         let h = s.strip_prefix('#')?;
@@ -35,14 +54,25 @@ impl Rgba {
 
 impl Serialize for Rgba {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_str(&self.to_hex())
+        let mut buf = [0u8; 9];
+        let len = self.write_hex(&mut buf);
+        s.serialize_str(std::str::from_utf8(&buf[..len]).expect("ascii hex"))
     }
 }
 
 impl<'de> Deserialize<'de> for Rgba {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let s = String::deserialize(d)?;
-        Rgba::parse(&s).ok_or_else(|| serde::de::Error::custom(format!("invalid colour {s:?}")))
+        struct RgbaVisitor;
+        impl serde::de::Visitor<'_> for RgbaVisitor {
+            type Value = Rgba;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a #rrggbb or #rrggbbaa hex colour")
+            }
+            fn visit_str<E: serde::de::Error>(self, s: &str) -> Result<Rgba, E> {
+                Rgba::parse(s).ok_or_else(|| E::custom(format!("invalid colour {s:?}")))
+            }
+        }
+        d.deserialize_str(RgbaVisitor)
     }
 }
 
@@ -529,6 +559,14 @@ impl Project {
         self.zoom.segments.sort_by(|a, b| a.start.total_cmp(&b.start));
         let max_id = self.zoom.segments.iter().map(|z| z.id).max().unwrap_or(0);
         self.zoom.next_id = self.zoom.next_id.max(max_id + 1);
+        let mut seen_ids = std::collections::HashSet::with_capacity(self.zoom.segments.len());
+        for z in &mut self.zoom.segments {
+            if z.id == 0 || !seen_ids.insert(z.id) {
+                z.id = self.zoom.next_id;
+                self.zoom.next_id += 1;
+                seen_ids.insert(z.id);
+            }
+        }
         self.layout.padding = finite_or(self.layout.padding, 0.08).clamp(0.0, 0.3);
         self.layout.radius = finite_or(self.layout.radius, 14.0).clamp(0.0, 80.0);
         self.layout.shadow = finite_or(self.layout.shadow, 0.6).clamp(0.0, 1.0);
@@ -541,6 +579,14 @@ impl Project {
             *p = finite_or(*p, 0.5).clamp(0.0, 1.0);
         }
         self.captions.size = finite_or(self.captions.size, 34.0).clamp(14.0, 96.0);
+        self.captions.segments.retain(|c| c.start.is_finite() && c.end.is_finite());
+        for c in &mut self.captions.segments {
+            let r = Range::new(clamp_t(c.start), clamp_t(c.end));
+            c.start = r.start;
+            c.end = r.end;
+        }
+        self.captions.segments.retain(|c| c.end > c.start);
+        self.captions.segments.sort_by(|a, b| a.start.total_cmp(&b.start));
         self.audio.mic_volume = finite_or(self.audio.mic_volume, 1.0).clamp(0.0, 2.0);
         self.audio.system_volume = finite_or(self.audio.system_volume, 0.8).clamp(0.0, 2.0);
         self.export.height = self.export.height.clamp(240, 4320);
@@ -548,8 +594,30 @@ impl Project {
         self.export.quality = finite_or(self.export.quality, 0.75).clamp(0.0, 1.0);
         self.export.gif_width = self.export.gif_width.clamp(160, 1920);
         self.export.gif_fps = self.export.gif_fps.clamp(5, 50);
-        if let Background::Blur { amount } = &mut self.background {
-            *amount = finite_or(*amount, 0.6).clamp(0.0, 1.0);
+        match &mut self.background {
+            Background::Blur { amount } => {
+                *amount = finite_or(*amount, 0.6).clamp(0.0, 1.0);
+            }
+            Background::Solid { color } => {
+                for ch in &mut color.0 {
+                    *ch = finite_or(*ch, 0.0).clamp(0.0, 1.0);
+                }
+            }
+            Background::Gradient { angle, stops } => {
+                *angle = finite_or(*angle, 135.0);
+                stops.retain(|(t, _)| t.is_finite());
+                for (t, c) in stops.iter_mut() {
+                    *t = t.clamp(0.0, 1.0);
+                    for ch in &mut c.0 {
+                        *ch = finite_or(*ch, 0.0).clamp(0.0, 1.0);
+                    }
+                }
+                stops.sort_by(|a, b| a.0.total_cmp(&b.0));
+                if stops.is_empty() {
+                    stops.push((0.0, Rgba::rgb(11, 13, 26)));
+                }
+            }
+            Background::Preset { .. } | Background::Image { .. } => {}
         }
     }
 }
@@ -617,5 +685,47 @@ mod tests {
         z.auto = false;
         assert_eq!(z.active().count(), 1);
         assert_eq!(z.next_id, 3);
+    }
+
+    #[test]
+    fn sanitize_cleans_gradients_captions_and_duplicate_zoom_ids() {
+        let mut p = Project {
+            background: Background::Gradient {
+                angle: f32::NAN,
+                stops: vec![(1.5, Rgba([2.0, -1.0, f32::NAN, 1.0])), (f32::NAN, Rgba::rgb(0, 0, 0)), (0.2, Rgba::rgb(10, 20, 30))],
+            },
+            captions: Captions {
+                segments: vec![
+                    CaptionSegment { start: 5.0, end: 3.0, text: "reversed".into() },
+                    CaptionSegment { start: f64::NAN, end: 2.0, text: "bad".into() },
+                    CaptionSegment { start: 0.5, end: 1.5, text: "first".into() },
+                ],
+                ..Captions::default()
+            },
+            zoom: ZoomSettings {
+                segments: vec![
+                    ZoomSegment { id: 0, start: 1.0, end: 2.0, level: 2.0, focus: ZoomFocus::Follow, origin: ZoomOrigin::Manual, enabled: true },
+                    ZoomSegment { id: 1, start: 3.0, end: 4.0, level: 2.0, focus: ZoomFocus::Follow, origin: ZoomOrigin::Manual, enabled: true },
+                    ZoomSegment { id: 1, start: 5.0, end: 6.0, level: 2.0, focus: ZoomFocus::Follow, origin: ZoomOrigin::Manual, enabled: true },
+                ],
+                ..ZoomSettings::default()
+            },
+            ..Project::default()
+        };
+        p.sanitize(10.0);
+        if let Background::Gradient { angle, stops } = &p.background {
+            assert_eq!(*angle, 135.0);
+            assert_eq!(stops.len(), 2);
+            assert!(stops[0].0 < stops[1].0);
+            assert_eq!(stops[1].1.0, [1.0, 0.0, 0.0, 1.0]);
+        } else {
+            panic!("expected gradient");
+        }
+        assert_eq!(p.captions.segments.len(), 2);
+        assert_eq!(p.captions.segments[0].text, "first");
+        assert_eq!(p.captions.segments[1].start, 3.0);
+        let ids: std::collections::HashSet<u32> = p.zoom.segments.iter().map(|z| z.id).collect();
+        assert_eq!(ids.len(), 3);
+        assert!(!ids.contains(&0));
     }
 }

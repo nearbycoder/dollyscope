@@ -40,14 +40,14 @@ pub type Result<T> = std::result::Result<T, PipelineError>;
 pub struct OpenProject {
     pub dir: ProjectDir,
     pub meta: RecordingMeta,
-    pub input: InputLog,
+    pub input: Arc<InputLog>,
     pub project: Project,
 }
 
 impl OpenProject {
     pub fn open(dir: ProjectDir) -> Result<Self> {
         let meta = dir.load_recording()?;
-        let input = dir.load_input(&meta)?;
+        let input = Arc::new(dir.load_input(&meta)?);
         let project = dir.load_project(meta.duration)?;
         Ok(Self { dir, meta, input, project })
     }
@@ -59,6 +59,6 @@ impl OpenProject {
 
     /// The composition for the current edits (cheap enough to rebuild on every change).
     pub fn composition(&self) -> Arc<Composition> {
-        Arc::new(Composition::new(&self.project, &self.meta, self.input.clone()))
+        Arc::new(Composition::with_shared_input(&self.project, &self.meta, Arc::clone(&self.input)))
     }
 }
