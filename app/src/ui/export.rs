@@ -351,10 +351,12 @@ pub fn start(s: &mut Ui, path: std::path::PathBuf) {
     let Some(ed) = s.editor.as_ref() else { return };
     let mut op = ed.op.clone();
     op.project.title = ed.title.text.to_string();
-    if let Some(a) = aspect {
+    let comp = if let Some(a) = aspect {
         op.project.layout.aspect = a;
-    }
-    let comp = op.composition();
+        op.composition()
+    } else {
+        ed.comp.clone()
+    };
     let job = ExportJob { format, path: path.clone(), width: w, height: h, fps, quality: s.export.quality };
     let progress = Arc::new(ExportProgress::default());
     s.export.progress = Some(progress.clone());

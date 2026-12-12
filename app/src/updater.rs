@@ -12,8 +12,8 @@ fn agent() -> ureq::Agent {
     ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(15))).build().into()
 }
 
-fn get(url: &str) -> Result<Vec<u8>, String> {
-    let mut res = agent()
+fn get(http: &ureq::Agent, url: &str) -> Result<Vec<u8>, String> {
+    let mut res = http
         .get(url)
         .header("User-Agent", concat!("Dollyscope/", env!("CARGO_PKG_VERSION")))
         .header("Accept", "application/vnd.github+json, application/octet-stream")
@@ -31,25 +31,40 @@ pub fn fetch_latest() -> Result<Option<UpdateManifest>, String> {
 /// The newest release with a valid signed manifest, as seen by version `current`.
 pub fn fetch_newest(current: &str) -> Result<Option<UpdateManifest>, String> {
     let key = updates::update_public_key().ok_or("this build has no update key")?;
-    let body = get(RELEASES)?;
+    let http = agent();
+    let body = get(&http, RELEASES)?;
     let releases: serde_json::Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
     let include_pre = updates::Version::parse(current).is_some_and(|v| v.is_prerelease());
-    let mut best: Option<UpdateManifest> = None;
+    let mut best: Option<(updates::Version, UpdateManifest)> = None;
     for r in releases.as_array().into_iter().flatten() {
         if r["draft"].as_bool() == Some(true) || (r["prerelease"].as_bool() == Some(true) && !include_pre) {
             continue;
         }
-        let assets = r["assets"].as_array().cloned().unwrap_or_default();
-        let url_of = |name: &str| assets.iter().find(|a| a["name"].as_str() == Some(name)).and_then(|a| a["browser_download_url"].as_str()).map(str::to_string);
+        // Skip older releases without fetching their manifest/signature once a newer verified release is found.
+        if let Some((best_ver, _)) = &best
+            && let Some(tag_ver) = r["tag_name"].as_str().and_then(updates::Version::parse)
+            && tag_ver <= *best_ver
+        {
+            continue;
+        }
+        let Some(assets) = r["assets"].as_array() else { continue };
+        let url_of = |name: &str| assets.iter().find(|a| a["name"].as_str() == Some(name)).and_then(|a| a["browser_download_url"].as_str());
         let (Some(json_url), Some(sig_url)) = (url_of("latest.json"), url_of("latest.json.sig")) else { continue };
-        let json = get(&json_url)?;
-        let sig = String::from_utf8(get(&sig_url)?).map_err(|e| e.to_string())?;
+        let json = get(&http, json_url)?;
+        let sig = String::from_utf8(get(&http, sig_url)?).map_err(|e| e.to_string())?;
         let m = updates::verify_manifest(&json, &sig, &key).map_err(|e| e.to_string())?;
-        if best.as_ref().is_none_or(|b| m.is_newer_than(&b.version)) {
-            best = Some(m);
+        let Some(ver) = updates::Version::parse(&m.version) else { continue };
+        if best.as_ref().is_none_or(|(b, _)| ver > *b) {
+            best = Some((ver, m));
         }
     }
-    Ok(best)
+    Ok(best.map(|(_, m)| m))
+}
+
+/// Strips any directory components from an update asset name so a malformed manifest can never
+/// write outside the downloads folder.
+fn safe_asset_name(name: &str) -> &str {
+    std::path::Path::new(name).file_name().and_then(|n| n.to_str()).filter(|n| !n.is_empty() && *n != "." && *n != "..").unwrap_or("Dollyscope-update")
 }
 
 /// Downloads this computer's installer next to the person's other downloads, checks it against the
@@ -64,7 +79,7 @@ pub fn download(s: &mut Ui) {
     info.progress = Some(0.0);
     info.error = None;
     info.file = None;
-    let dest = dirs::download_dir().unwrap_or_else(std::env::temp_dir).join(&asset.name);
+    let dest = dirs::download_dir().unwrap_or_else(std::env::temp_dir).join(safe_asset_name(&asset.name));
     let handle = s.handle.clone();
     s.spawn(
         move || {
@@ -135,4 +150,18 @@ pub fn check(s: &mut Ui, manual: bool) {
         Ok(None) => s.update = UpdateState::UpToDate,
         Err(e) => s.update = UpdateState::Failed(e),
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitizes_update_asset_names() {
+        assert_eq!(safe_asset_name("Dollyscope-1.0.1.dmg"), "Dollyscope-1.0.1.dmg");
+        assert_eq!(safe_asset_name("../../evil.dmg"), "evil.dmg");
+        assert_eq!(safe_asset_name("/etc/passwd"), "passwd");
+        assert_eq!(safe_asset_name(".."), "Dollyscope-update");
+        assert_eq!(safe_asset_name(""), "Dollyscope-update");
+    }
 }

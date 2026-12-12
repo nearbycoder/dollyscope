@@ -1,6 +1,7 @@
 //! Small building blocks shared by the screens.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use rune::tok::TextStyle;
 use rune::{Color, El, Icon, Tx, col, el, icon, row, text};
@@ -19,8 +20,9 @@ pub fn txt(s: impl Into<String>, size: f32, weight: f32, color: Color) -> El {
 
 /// Replaces the user's home directory prefix with `~` for cleaner display in headers and settings.
 pub fn short_path(path: &Path) -> String {
-    if let Some(home) = dirs::home_dir()
-        && let Ok(rest) = path.strip_prefix(&home)
+    static HOME: OnceLock<Option<PathBuf>> = OnceLock::new();
+    if let Some(home) = HOME.get_or_init(dirs::home_dir)
+        && let Ok(rest) = path.strip_prefix(home)
     {
         return if rest.as_os_str().is_empty() { "~".into() } else { format!("~/{}", rest.display()) };
     }

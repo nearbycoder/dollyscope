@@ -2,6 +2,7 @@
 //! thread, and opening the result in the editor.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use capture::{Recorder, RecordingRequest, Target};
 use media::encode::Codec;
@@ -89,6 +90,7 @@ pub fn start_countdown(s: &mut Ui, tx: &mut Tx) {
         return;
     }
     s.countdown = Some((std::time::Instant::now(), n));
+    s.sync_tray();
     set_hud(s, HudMode::Countdown(n));
     tx.wake_after(std::time::Duration::from_millis(100));
 }
@@ -96,6 +98,7 @@ pub fn start_countdown(s: &mut Ui, tx: &mut Tx) {
 pub fn cancel_countdown(s: &mut Ui) {
     s.countdown = None;
     s.pending_area = None;
+    s.sync_tray();
     set_hud(s, HudMode::Hidden);
     if let Some(h) = &s.handle {
         h.open();
@@ -172,17 +175,29 @@ pub fn start_now(s: &mut Ui, _tx: &mut Tx) {
     };
     let dir = req.dir.clone();
     let slot: Arc<Mutex<Option<Recorder>>> = Arc::new(Mutex::new(None));
-    s.recording = Some(Recording { recorder: slot.clone(), status: Default::default(), dir: dir.clone(), stopping: false });
+    let cancelled = Arc::new(AtomicBool::new(false));
+    s.recording = Some(Recording { recorder: slot.clone(), cancelled: cancelled.clone(), status: Default::default(), dir: dir.clone(), stopping: false });
+    s.sync_tray();
     set_hud(s, HudMode::Recording { elapsed: 0.0, paused: false, level: 0.0 });
     s.spawn(
         move || Recorder::start(req),
         move |s, result, tx| match result {
             Ok(rec) => {
+                // If the user discarded before capture finished initializing, tear down immediately.
+                if cancelled.load(Ordering::Relaxed) || s.recording.is_none() {
+                    std::thread::spawn(move || rec.cancel());
+                    return;
+                }
                 *slot.lock() = Some(rec);
                 tx.wake_after(std::time::Duration::from_millis(250));
             }
             Err(e) => {
+                if cancelled.load(Ordering::Relaxed) {
+                    let _ = std::fs::remove_dir_all(dir.path());
+                    return;
+                }
                 s.recording = None;
+                s.sync_tray();
                 let _ = std::fs::remove_dir_all(dir.path());
                 set_hud(s, HudMode::Hidden);
                 if let Some(h) = &s.handle {
@@ -214,7 +229,7 @@ pub fn pause_resume(s: &mut Ui) {
     if let Some(rec) = &s.recording
         && let Some(r) = rec.recorder.lock().as_ref()
     {
-        if r.status().paused { r.resume() } else { r.pause() }
+        if r.is_paused() { r.resume() } else { r.pause() }
     }
 }
 
@@ -240,6 +255,7 @@ pub fn stop(s: &mut Ui, _tx: &mut Tx) {
         },
         |s, result, _tx| {
             let dir = s.recording.take().map(|r| r.dir);
+            s.sync_tray();
             set_hud(s, HudMode::Hidden);
             if let Some(h) = &s.handle {
                 h.open();
@@ -269,6 +285,8 @@ pub fn stop(s: &mut Ui, _tx: &mut Tx) {
 /// Throws the recording away.
 pub fn discard(s: &mut Ui, restart: bool, tx: &mut Tx) {
     let Some(rec) = s.recording.take() else { return };
+    rec.cancelled.store(true, Ordering::Relaxed);
+    s.sync_tray();
     let slot = rec.recorder.clone();
     std::thread::spawn(move || {
         if let Some(r) = slot.lock().take() {

@@ -1,9 +1,10 @@
 //! The app's state and the actions that change it. Views read it; handlers and background jobs
 //! (through [`Ui::spawn`]) change it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use capture::{Display, Permissions, Window};
@@ -52,6 +53,18 @@ impl Tab {
             Tab::Camera => "Camera",
             Tab::Overlays => "Keys & Captions",
             Tab::Audio => "Audio",
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Tab::Background => "tab-background",
+            Tab::Frame => "tab-frame",
+            Tab::Cursor => "tab-cursor",
+            Tab::Zoom => "tab-zoom",
+            Tab::Camera => "tab-camera",
+            Tab::Overlays => "tab-keys-and-captions",
+            Tab::Audio => "tab-audio",
         }
     }
 }
@@ -159,6 +172,7 @@ impl Default for ExportUi {
 /// shortcut can all stop it).
 pub struct Recording {
     pub recorder: Arc<Mutex<Option<capture::Recorder>>>,
+    pub cancelled: Arc<AtomicBool>,
     pub status: capture::RecorderStatus,
     pub dir: ProjectDir,
     pub stopping: bool,
@@ -196,10 +210,14 @@ pub struct Ui {
     pub settings_tab: SettingsTab,
     pub library: Vec<LibraryEntry>,
     pub thumbs: HashMap<PathBuf, rune::Image>,
+    /// Recording dirs whose thumbnail couldn't be read, so `poll` doesn't retry on every frame.
+    pub failed_thumbs: HashSet<PathBuf>,
     pub images: Option<rune::ImageCache>,
     pub displays: Vec<Display>,
     pub windows: Vec<Window>,
     pub mics: Vec<String>,
+    /// Default input device name fetched on the background thread by [`Ui::refresh_sources`].
+    pub default_mic: Option<String>,
     pub perms: Permissions,
     pub recording: Option<Recording>,
     pub countdown: Option<(Instant, u32)>,
@@ -213,6 +231,8 @@ pub struct Ui {
     pub open_select: Option<&'static str>,
     pub confirm_delete: Option<ProjectDir>,
     pub handle: Option<AppHandle<Ui>>,
+    pub tray: Option<Arc<std::sync::Mutex<Option<rune::Tray>>>>,
+    pub tray_recording: Option<bool>,
     pub hud: Option<rune::OverlayHandle<crate::ui::hud::Hud>>,
     pub pickers: Vec<rune::OverlayHandle<crate::ui::hud::Picker>>,
     pub started: Instant,
@@ -221,6 +241,8 @@ pub struct Ui {
     pub hevc_available: bool,
     /// The encoders this computer has, and the optional OpenH264 download.
     pub codecs: crate::codecs::Codecs,
+    /// Cached result of whether the preferred Whisper model is downloaded and verified.
+    pub caption_model_downloaded: Option<bool>,
     /// Caption model download progress (0–1) while downloading.
     pub model_download: Option<f32>,
     /// Headless scene preview of the floating recording HUD pill.
@@ -247,10 +269,12 @@ impl Ui {
             settings_tab: SettingsTab::General,
             library: Vec::new(),
             thumbs: HashMap::new(),
+            failed_thumbs: HashSet::new(),
             images: None,
             displays: Vec::new(),
             windows: Vec::new(),
             mics: Vec::new(),
+            default_mic: None,
             perms: Permissions {
                 screen: capture::Permission::Unknown,
                 microphone: capture::Permission::Unknown,
@@ -269,6 +293,8 @@ impl Ui {
             open_select: None,
             confirm_delete: None,
             handle: None,
+            tray: None,
+            tray_recording: None,
             hud: None,
             pickers: Vec::new(),
             started: Instant::now(),
@@ -276,6 +302,7 @@ impl Ui {
             clock: 0.0,
             hevc_available: false,
             codecs: Default::default(),
+            caption_model_downloaded: None,
             model_download: None,
             hud_preview: None,
             jobs: Arc::default(),
@@ -294,6 +321,25 @@ impl Ui {
 
     pub fn refresh_library(&mut self) {
         self.library = model::Library::new(self.library_dir()).list();
+        let live: HashSet<&std::path::Path> = self.library.iter().map(|e| e.dir.path()).collect();
+        self.thumbs.retain(|p, _| live.contains(p.as_path()));
+        self.failed_thumbs.retain(|p| live.contains(p.as_path()));
+    }
+
+    /// Updates the menu bar tray title/menu whenever recording/countdown state transitions.
+    pub fn sync_tray(&mut self) {
+        let rec = self.recording.is_some() || self.countdown.is_some();
+        if self.tray_recording == Some(rec) {
+            return;
+        }
+        let Some(slot) = &self.tray else { return };
+        if let Ok(guard) = slot.lock()
+            && let Some(t) = guard.as_ref()
+        {
+            t.set_menu(crate::tray_menu(rec));
+            t.set_title(if rec { "●" } else { "" });
+            self.tray_recording = Some(rec);
+        }
     }
 
     pub fn toast(&mut self, kind: ToastKind, title: impl Into<String>, body: impl Into<String>) {
@@ -364,11 +410,19 @@ impl Ui {
             return;
         }
         self.spawn(
-            || (capture::displays().unwrap_or_default(), capture::windows().unwrap_or_default(), capture::mic::input_devices()),
-            |s, (d, w, m), _| {
+            || {
+                (
+                    capture::displays().unwrap_or_default(),
+                    capture::windows().unwrap_or_default(),
+                    capture::mic::input_devices(),
+                    capture::mic::default_input_name(),
+                )
+            },
+            |s, (d, w, m, default_mic), _| {
                 s.displays = d;
                 s.windows = w;
                 s.mics = m;
+                s.default_mic = default_mic;
             },
         );
     }
@@ -520,7 +574,8 @@ impl Editor {
         let st = self.comp.frame(self.playhead);
         let _ = src.seek(st.t_src, st.webcam.as_ref().map(|w| w.t));
         let (w, h) = fit_size(self.comp.canvas.width, self.preview_px);
-        r.render(&self.comp, &st, src.render_sources(st.webcam.is_some()), (w, h));
+        let (render_src, ids) = src.render_sources_and_ids(st.webcam.is_some());
+        r.render_with_ids(&self.comp, &st, render_src, ids, (w, h));
         self.pixels.set(w, h, r.read_rgba());
     }
 

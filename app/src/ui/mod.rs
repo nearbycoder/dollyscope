@@ -34,11 +34,11 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     let chrome = cx.chrome_insets();
     let mut layer: Vec<El> = Vec::new();
     let body = match s.screen {
-        Screen::Onboarding => onboarding::view(s, &k, &b),
-        Screen::Home => col().w_full().h_full().child(top_bar(s, &b, None, chrome)).child(home::view(s, &k, &b, &mut layer).grow(1.0).min_h(0.0)),
-        Screen::Editor => editor::view(s, &k, &b, chrome, &mut layer),
+        Screen::Onboarding => onboarding::view(s, k, &b),
+        Screen::Home => col().w_full().h_full().child(top_bar(s, &b, None, chrome)).child(home::view(s, k, &b, &mut layer).grow(1.0).min_h(0.0)),
+        Screen::Editor => editor::view(s, k, &b, chrome, &mut layer),
         Screen::Settings => {
-            col().w_full().h_full().child(top_bar(s, &b, Some("Settings"), chrome)).child(settings::view(s, &k, &b, &mut layer).grow(1.0).min_h(0.0))
+            col().w_full().h_full().child(top_bar(s, &b, Some("Settings"), chrome)).child(settings::view(s, k, &b, &mut layer).grow(1.0).min_h(0.0))
         }
     };
     let base = col().key("app").w_full().h_full().pt(chrome.top).fill(b.stage).child(body.grow(1.0).min_h(0.0));
@@ -46,7 +46,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
         layer.push(t);
     }
     if s.export.open && s.editor.is_some() {
-        layer.push(export::dialog(s, &k, &b));
+        layer.push(export::dialog(s, k, &b));
     }
     if s.confirm_delete.is_some() {
         layer.push(confirm_delete(s, &b));
