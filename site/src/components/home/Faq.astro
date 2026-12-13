@@ -1,6 +1,7 @@
 ---
 import Slate from '../Slate.astro';
 import { url, REPO_URL, BUILDING_URL, TROUBLESHOOTING_URL, REQUIREMENTS } from '../../lib/site';
+import { FAQ_ENTRIES } from '../../lib/faq';
 ---
 
 <section class="section faq" id="faq" aria-labelledby="faq-title">
@@ -18,7 +19,7 @@ import { url, REPO_URL, BUILDING_URL, TROUBLESHOOTING_URL, REQUIREMENTS } from '
     </div>
     <div class="faq__list">
       <details class="qa" name="faq">
-        <summary><span class="qa__no label" aria-hidden="true">01</span>Is Dollyscope really free and open source?</summary>
+        <summary><span class="qa__no label" aria-hidden="true">{FAQ_ENTRIES[0].no}</span>{FAQ_ENTRIES[0].question}</summary>
         <div class="qa__a">
           <p>
             Yes. Dollyscope is 100% free and released under the MIT License. There is no account, no watermark, no
@@ -28,7 +29,7 @@ import { url, REPO_URL, BUILDING_URL, TROUBLESHOOTING_URL, REQUIREMENTS } from '
         </div>
       </details>
       <details class="qa" name="faq">
-        <summary><span class="qa__no label" aria-hidden="true">02</span>Does Dollyscope collect any data?</summary>
+        <summary><span class="qa__no label" aria-hidden="true">{FAQ_ENTRIES[1].no}</span>{FAQ_ENTRIES[1].question}</summary>
         <div class="qa__a">
           <p>
             No. There is no sign-in and no telemetry, nothing is uploaded and the app works completely offline. It only
@@ -39,7 +40,7 @@ import { url, REPO_URL, BUILDING_URL, TROUBLESHOOTING_URL, REQUIREMENTS } from '
         </div>
       </details>
       <details class="qa" name="faq">
-        <summary><span class="qa__no label" aria-hidden="true">03</span>What do I need to run it?</summary>
+        <summary><span class="qa__no label" aria-hidden="true">{FAQ_ENTRIES[2].no}</span>{FAQ_ENTRIES[2].question}</summary>
         <div class="qa__a">
           <ul class="qa__reqs">
             <li><strong>macOS:</strong> {REQUIREMENTS.macos}</li>
@@ -49,7 +50,7 @@ import { url, REPO_URL, BUILDING_URL, TROUBLESHOOTING_URL, REQUIREMENTS } from '
         </div>
       </details>
       <details class="qa" name="faq">
-        <summary><span class="qa__no label" aria-hidden="true">04</span>Why does macOS or Windows warn me on first launch?</summary>
+        <summary><span class="qa__no label" aria-hidden="true">{FAQ_ENTRIES[3].no}</span>{FAQ_ENTRIES[3].question}</summary>
         <div class="qa__a">
           <p>
             Release installers are currently unsigned, so macOS Gatekeeper and Windows SmartScreen ask you to confirm
@@ -60,7 +61,7 @@ import { url, REPO_URL, BUILDING_URL, TROUBLESHOOTING_URL, REQUIREMENTS } from '
         </div>
       </details>
       <details class="qa" name="faq">
-        <summary><span class="qa__no label" aria-hidden="true">05</span>How do updates work?</summary>
+        <summary><span class="qa__no label" aria-hidden="true">{FAQ_ENTRIES[4].no}</span>{FAQ_ENTRIES[4].question}</summary>
         <div class="qa__a">
           <p>
             Dollyscope checks GitHub Releases once a day (optional — you can turn it off in Settings → About). Every
@@ -70,7 +71,7 @@ import { url, REPO_URL, BUILDING_URL, TROUBLESHOOTING_URL, REQUIREMENTS } from '
         </div>
       </details>
       <details class="qa" name="faq">
-        <summary><span class="qa__no label" aria-hidden="true">06</span>Does auto-zoom work on Linux and Wayland?</summary>
+        <summary><span class="qa__no label" aria-hidden="true">{FAQ_ENTRIES[5].no}</span>{FAQ_ENTRIES[5].question}</summary>
         <div class="qa__a">
           <p>
             Yes — on both X11 and Wayland with PipeWire. Because Wayland prevents apps from observing global clicks,
@@ -80,7 +81,7 @@ import { url, REPO_URL, BUILDING_URL, TROUBLESHOOTING_URL, REQUIREMENTS } from '
         </div>
       </details>
       <details class="qa" name="faq">
-        <summary><span class="qa__no label" aria-hidden="true">07</span>Is it an Electron app?</summary>
+        <summary><span class="qa__no label" aria-hidden="true">{FAQ_ENTRIES[6].no}</span>{FAQ_ENTRIES[6].question}</summary>
         <div class="qa__a">
           <p>
             No. Dollyscope is a native Rust desktop application built on Rune and wgpu — small download, instant startup
@@ -89,7 +90,7 @@ import { url, REPO_URL, BUILDING_URL, TROUBLESHOOTING_URL, REQUIREMENTS } from '
         </div>
       </details>
       <details class="qa" name="faq">
-        <summary><span class="qa__no label" aria-hidden="true">08</span>Can I build Dollyscope from source?</summary>
+        <summary><span class="qa__no label" aria-hidden="true">{FAQ_ENTRIES[7].no}</span>{FAQ_ENTRIES[7].question}</summary>
         <div class="qa__a">
           <p>
             Yes. Clone the repository and follow the step-by-step instructions for macOS, Windows and Linux in

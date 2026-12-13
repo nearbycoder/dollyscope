@@ -13,28 +13,44 @@ import OpenSource from '../components/home/OpenSource.astro';
 import Faq from '../components/home/Faq.astro';
 import Wrap from '../components/home/Wrap.astro';
 import { absoluteUrl, url, REPO_URL } from '../lib/site';
+import { FAQ_ENTRIES } from '../lib/faq';
 import release from '../data/release.json';
 
 const jsonLd = {
   '@context': 'https://schema.org',
-  '@type': 'SoftwareApplication',
-  name: 'Dollyscope',
-  softwareVersion: release.version,
-  applicationCategory: 'MultimediaApplication',
-  operatingSystem: 'macOS 13 or later, Windows 10, Windows 11, Linux',
-  license: 'https://opensource.org/license/mit',
-  isAccessibleForFree: true,
-  description:
-    'A free, open-source native screen recorder for macOS, Windows and Linux that makes recordings look professionally edited automatically: auto-zoom, cursor smoothing, backdrops and local captions.',
-  url: absoluteUrl(''),
-  downloadUrl: absoluteUrl('download/'),
-  codeRepository: REPO_URL,
-  image: absoluteUrl('og/home.png'),
-  offers: {
-    '@type': 'Offer',
-    price: '0',
-    priceCurrency: 'USD',
-  },
+  '@graph': [
+    {
+      '@type': 'SoftwareApplication',
+      name: 'Dollyscope',
+      softwareVersion: release.version,
+      applicationCategory: 'MultimediaApplication',
+      operatingSystem: 'macOS 13 or later, Windows 10, Windows 11, Linux',
+      license: 'https://opensource.org/license/mit',
+      isAccessibleForFree: true,
+      description:
+        'A free, open-source native screen recorder for macOS, Windows and Linux that makes recordings look professionally edited automatically: auto-zoom, cursor smoothing, backdrops and local captions.',
+      url: absoluteUrl(''),
+      downloadUrl: absoluteUrl('download/'),
+      codeRepository: REPO_URL,
+      image: absoluteUrl('og/home.png'),
+      offers: {
+        '@type': 'Offer',
+        price: '0',
+        priceCurrency: 'USD',
+      },
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: FAQ_ENTRIES.map((item) => ({
+        '@type': 'Question',
+        name: item.question,
+        acceptedAnswer: {
+          '@type': 'Answer',
+          text: item.plainAnswer,
+        },
+      })),
+    },
+  ],
 };
 ---
 

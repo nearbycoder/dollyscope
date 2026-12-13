@@ -5,8 +5,8 @@ import DemoVideo from '../DemoVideo.astro';
 ---
 
 <section class="hero" aria-labelledby="hero-title">
-  <div class="leak leak--amber hero__leak-a" aria-hidden="true"></div>
-  <div class="leak leak--red hero__leak-b" aria-hidden="true"></div>
+  <div class="leak leak--amber hero__leak-a" data-loop aria-hidden="true"></div>
+  <div class="leak leak--red hero__leak-b" data-loop aria-hidden="true"></div>
 
   <div class="wrap hero__inner">
     <div class="hero__credit label" aria-hidden="true">
@@ -160,7 +160,7 @@ import DemoVideo from '../DemoVideo.astro';
       animation: hero-fade 0.8s var(--ease) 0.2s both;
     }
     html.js .hero__stage {
-      animation: hero-fade 0.9s var(--ease) 0.3s both;
+      animation: hero-stage 0.7s var(--ease) both;
     }
   }
   @keyframes hero-rise {
@@ -172,6 +172,11 @@ import DemoVideo from '../DemoVideo.astro';
     from {
       opacity: 0;
       transform: translateY(18px);
+    }
+  }
+  @keyframes hero-stage {
+    from {
+      transform: translateY(12px);
     }
   }
   .hero__deck {

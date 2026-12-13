@@ -86,6 +86,7 @@ const keys = [
           {keys.map(({ at, k }) => <b style={`left:${at}%`}>{k}</b>)}
         </span>
       </div>
+      <span class="tracks__curtain"></span>
       <span class="tracks__playhead"></span>
     </div>
     <p class="tracks__foot label">Every track stays editable after the take</p>
@@ -144,7 +145,6 @@ const keys = [
     height: 100%;
     border-radius: 8px;
     overflow: hidden;
-    clip-path: inset(0 0 0 0 round 8px);
   }
   .clip-video {
     background:
@@ -216,23 +216,32 @@ const keys = [
     font-size: 0.6875rem;
   }
 
-  /* The take "writes" all lanes in sync with the playhead. */
+  .tracks__curtain {
+    display: none;
+  }
+  /* The take "writes" all lanes in sync with the playhead using a single composited curtain. */
   @media (prefers-reduced-motion: no-preference) {
     /* Negative delays: a paused (off-screen) loop still shows a mid-take frame. */
-    .lane__clip {
-      animation: take-write 7s linear -4.2s infinite;
+    .tracks__curtain {
+      display: block;
+      position: absolute;
+      inset: 0 0 0 var(--name-w);
+      background: var(--stage-2);
+      transform-origin: right;
+      pointer-events: none;
+      animation: take-curtain 7s linear -4.2s infinite;
     }
     .tracks__playhead {
       animation: take-head 7s linear -4.2s infinite;
     }
   }
-  @keyframes take-write {
+  @keyframes take-curtain {
     0% {
-      clip-path: inset(0 100% 0 0 round 8px);
+      transform: scaleX(1);
     }
     86%,
     100% {
-      clip-path: inset(0 0 0 0 round 8px);
+      transform: scaleX(0);
     }
   }
   @keyframes take-head {

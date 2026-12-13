@@ -69,7 +69,7 @@ const platforms = [
   current="download"
 >
   <section class="page-head dl-head" aria-labelledby="dl-title">
-    <div class="leak leak--amber dl-head__leak" aria-hidden="true"></div>
+    <div class="leak leak--amber dl-head__leak" data-loop aria-hidden="true"></div>
     <div class="wrap">
       <Slate sc="15" title="Download" note={`v${release.version} · MIT License`} />
       <h1 id="dl-title" class="display display--lg">Roll camera<span class="amber">.</span></h1>
@@ -207,24 +207,36 @@ const platforms = [
         <p class="muted">Pick a display, window or custom area, toggle audio or webcam, and hit Record (⇧⌘2 / Ctrl+Shift+2).</p>
       </div>
       <div class="dl__preview-frame">
-        <img
-          class="shot-img shot-img--dark"
-          src={url('images/home-dark.png')}
-          alt="Dollyscope Home screen with New recording controls on the left and saved recordings library on the right."
-          width="1600"
-          height="1042"
-          loading="lazy"
-          decoding="async"
-        />
-        <img
-          class="shot-img shot-img--light"
-          src={url('images/home-light.png')}
-          alt="Dollyscope Home screen in light theme with New recording controls on the left and saved recordings library on the right."
-          width="1600"
-          height="1042"
-          loading="lazy"
-          decoding="async"
-        />
+        <picture class="shot-img shot-img--dark">
+          <source
+            type="image/webp"
+            srcset={`${url('images/home-dark-800.webp')} 800w, ${url('images/home-dark-1600.webp')} 1600w`}
+            sizes="(max-width: 820px) 92vw, 1160px"
+          />
+          <img
+            src={url('images/home-dark.png')}
+            alt="Dollyscope Home screen with New recording controls on the left and saved recordings library on the right."
+            width="1600"
+            height="1042"
+            loading="lazy"
+            decoding="async"
+          />
+        </picture>
+        <picture class="shot-img shot-img--light">
+          <source
+            type="image/webp"
+            srcset={`${url('images/home-light-800.webp')} 800w, ${url('images/home-light-1600.webp')} 1600w`}
+            sizes="(max-width: 820px) 92vw, 1160px"
+          />
+          <img
+            src={url('images/home-light.png')}
+            alt="Dollyscope Home screen in light theme with New recording controls on the left and saved recordings library on the right."
+            width="1600"
+            height="1042"
+            loading="lazy"
+            decoding="async"
+          />
+        </picture>
       </div>
     </section>
 

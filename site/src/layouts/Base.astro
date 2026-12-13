@@ -4,6 +4,7 @@ import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import displayFont from '../fonts/display.woff2?url';
 import sansFont from '../fonts/inter.woff2?url';
+import monoFont from '../fonts/mono.woff2?url';
 import { url, absoluteUrl } from '../lib/site';
 
 interface Props {
@@ -29,10 +30,14 @@ const {
 const canonical = absoluteUrl(path);
 const ogImage = absoluteUrl(og);
 
+const themeScript = `(function(){var d=document.documentElement;d.classList.add('js');try{var t=localStorage.getItem('ds-theme');if(t==='light'||t==='dark')d.setAttribute('data-theme',t);}catch(e){}})();`;
+
 // Strict zero-third-party Content Security Policy (production builds).
+// __CSP_SCRIPT_HASHES__ is replaced per HTML page during `astro:build:done` with exact SHA-256
+// digests of every inline executable <script>, eliminating `script-src 'unsafe-inline'`.
 const policy = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
+  "script-src 'self' __CSP_SCRIPT_HASHES__",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
   "font-src 'self'",
@@ -64,6 +69,7 @@ const policy = [
     <link rel="manifest" href={url('site.webmanifest')} />
     <link rel="preload" href={displayFont} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={sansFont} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={monoFont} as="font" type="font/woff2" crossorigin />
     <slot name="head" />
 
     <meta property="og:type" content="website" />
@@ -81,16 +87,7 @@ const policy = [
     <meta name="twitter:image" content={ogImage} />
     <meta name="twitter:image:alt" content={ogAlt} />
 
-    <script is:inline>
-      (function () {
-        var d = document.documentElement;
-        d.classList.add('js');
-        try {
-          var t = localStorage.getItem('ds-theme');
-          if (t === 'light' || t === 'dark') d.setAttribute('data-theme', t);
-        } catch (e) {}
-      })();
-    </script>
+    <script is:inline set:html={themeScript} />
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>

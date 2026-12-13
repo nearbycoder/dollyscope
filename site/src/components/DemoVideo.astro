@@ -16,7 +16,7 @@ interface Props {
 const { id, src, poster, captions, description, eager = false, letterbox = false } = Astro.props;
 ---
 
-<figure class="screen push" data-video-group>
+<figure class:list={['screen', { push: !eager }]} data-video-group>
   <div class="screen__frame">
     <video
       class="screen__video"
@@ -47,7 +47,7 @@ const { id, src, poster, captions, description, eager = false, letterbox = false
     <span class="vf vf--tr" aria-hidden="true"></span>
     <span class="vf vf--bl" aria-hidden="true"></span>
     <span class="vf vf--br" aria-hidden="true"></span>
-    <div class="screen__osd label" aria-hidden="true">
+    <div class="screen__osd label" data-loop aria-hidden="true">
       <span class="osd-rec"><span class="rec-dot rec-dot--blink"></span>Rec</span>
       <span class="tc"></span>
     </div>

@@ -19,7 +19,9 @@ function syncThemeColor(theme: 'light' | 'dark') {
       override = document.createElement('meta');
       override.name = 'theme-color';
       override.dataset.themeOverride = '1';
-      document.head.appendChild(override);
+      // Browsers pick the first matching theme-color meta; insert before media-scoped defaults.
+      const first = document.head.querySelector('meta[name="theme-color"]');
+      document.head.insertBefore(override, first);
     }
     override.content = color;
   } else if (override) {
