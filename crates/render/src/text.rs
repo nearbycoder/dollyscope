@@ -2,7 +2,7 @@
 //! fontdue into the atlas, laid out left to right with greedy wrapping.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use fontdue::{Font, FontSettings};
 
@@ -10,10 +10,15 @@ use crate::atlas::{Atlas, Slot};
 
 static INTER_SEMIBOLD: &[u8] = include_bytes!("../../../assets/fonts/Inter-SemiBold.ttf");
 
+fn shared_font() -> &'static Font {
+    static FONT: OnceLock<Font> = OnceLock::new();
+    FONT.get_or_init(|| Font::from_bytes(INTER_SEMIBOLD, FontSettings { scale: 64.0, ..FontSettings::default() }).expect("bundled font"))
+}
+
 const MAX_LAYOUT_CACHE: usize = 64;
 
 pub struct Text {
-    font: Font,
+    font: &'static Font,
     atlas_gen: u64,
     glyphs: HashMap<(char, u32), (fontdue::Metrics, Option<Slot>)>,
     layouts: HashMap<(u32, u32), HashMap<String, Arc<Laid>>>,
@@ -47,8 +52,7 @@ impl Default for Text {
 
 impl Text {
     pub fn new() -> Self {
-        let font = Font::from_bytes(INTER_SEMIBOLD, FontSettings { scale: 64.0, ..FontSettings::default() }).expect("bundled font");
-        Self { font, atlas_gen: 0, glyphs: HashMap::new(), layouts: HashMap::new(), layout_count: 0 }
+        Self { font: shared_font(), atlas_gen: 0, glyphs: HashMap::new(), layouts: HashMap::new(), layout_count: 0 }
     }
 
     fn sync_atlas(&mut self, atlas: &Atlas) {
@@ -61,35 +65,32 @@ impl Text {
         }
     }
 
-    fn glyph(&mut self, atlas: &mut Atlas, ch: char, size: f32, size_u: u32) -> (fontdue::Metrics, Option<Slot>) {
+    fn glyph(&mut self, atlas: &mut Atlas, ch: char, size: f32, size_u: u32) -> (fontdue::Metrics, Option<Slot>, bool) {
         if let Some(&cached) = self.glyphs.get(&(ch, size_u)) {
-            return cached;
+            return (cached.0, cached.1, false);
         }
-        let metrics = self.font.metrics(ch, size);
-        let entry = if metrics.width == 0 || metrics.height == 0 {
-            (metrics, None)
+        let key = format!("g{}:{}", ch as u32, size_u);
+        let (entry, missed) = if let Some(slot) = atlas.get(&key) {
+            ((self.font.metrics(ch, size), Some(slot)), false)
         } else {
-            let key = format!("g{}:{}", ch as u32, size_u);
-            if let Some(slot) = atlas.get(&key) {
-                (metrics, Some(slot))
+            let (m, coverage) = self.font.rasterize(ch, size);
+            if m.width == 0 || m.height == 0 {
+                ((m, None), false)
             } else {
-                let (m, coverage) = self.font.rasterize(ch, size);
-                let mut rgba = vec![0u8; coverage.len() * 4];
-                for (dst, &c) in rgba.chunks_exact_mut(4).zip(coverage.iter()) {
-                    dst[0] = c;
-                    dst[1] = c;
-                    dst[2] = c;
-                    dst[3] = c;
+                let mut rgba = Vec::with_capacity(coverage.len() * 4);
+                for &c in &coverage {
+                    rgba.extend_from_slice(&[c, c, c, c]);
                 }
                 let slot = atlas.insert(&key, m.width as u32, m.height as u32, rgba);
-                (m, slot)
+                let missed = slot.is_none();
+                ((m, slot), missed)
             }
         };
         // Only cache when the glyph succeeded or has zero area (so a transient atlas-full miss can retry after clear).
-        if entry.1.is_some() || entry.0.width == 0 || entry.0.height == 0 {
+        if !missed {
             self.glyphs.insert((ch, size_u), entry);
         }
-        entry
+        (entry.0, entry.1, missed)
     }
 
     fn advance(&mut self, ch: char, size: f32, size_u: u32) -> f32 {
@@ -154,11 +155,13 @@ impl Text {
 
         let mut out = Laid { quads: Vec::with_capacity(s.len()), width: 0.0, height: lines.len() as f32 * line_h, lines: lines.len() };
         let mut by_line: Vec<f32> = Vec::with_capacity(lines.len());
+        let mut had_miss = false;
         for (i, line) in lines.iter().enumerate() {
             let mut x = 0.0f32;
             let baseline = i as f32 * line_h + ascent;
             for ch in line.chars() {
-                let (m, slot) = self.glyph(atlas, ch, size, size_u);
+                let (m, slot, missed) = self.glyph(atlas, ch, size, size_u);
+                had_miss |= missed;
                 if let Some(slot) = slot {
                     out.quads.push(GlyphQuad {
                         x: (x + m.xmin as f32).round(),
@@ -182,12 +185,14 @@ impl Text {
         }
 
         let laid = Arc::new(out);
-        if self.layout_count >= MAX_LAYOUT_CACHE {
-            self.layouts.clear();
-            self.layout_count = 0;
+        if !had_miss {
+            if self.layout_count >= MAX_LAYOUT_CACHE {
+                self.layouts.clear();
+                self.layout_count = 0;
+            }
+            self.layouts.entry((size_u, max_w_u)).or_default().insert(s.to_string(), Arc::clone(&laid));
+            self.layout_count += 1;
         }
-        self.layouts.entry((size_u, max_w_u)).or_default().insert(s.to_string(), Arc::clone(&laid));
-        self.layout_count += 1;
         laid
     }
 }

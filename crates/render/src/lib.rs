@@ -9,6 +9,8 @@ pub mod gpu;
 pub mod text;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use effects::{Composition, FrameState};
 use model::{Background, CameraShape, OverlayPosition};
@@ -86,6 +88,34 @@ struct Globals {
 struct PassParams {
     a: [f32; 4],
     b: [f32; 4],
+    taps: [[f32; 4]; 4],
+}
+
+/// Computes normalized center weight and 8 paired linear-sampling Gaussian taps covering [-16, +16].
+fn blur_pass_params(dx: f32, dy: f32, sigma: f32) -> PassParams {
+    let s = sigma.max(0.5);
+    let inv_2s2 = -0.5 / (s * s);
+    let g = |k: u32| -> f32 { ((k * k) as f32 * inv_2s2).exp() };
+    let mut raw = [(0.0f32, 0.0f32); 8];
+    let mut wsum = 1.0f32;
+    for (i, slot) in raw.iter_mut().enumerate() {
+        let k0 = (i as u32) * 2 + 1;
+        let k1 = k0 + 1;
+        let w0 = g(k0);
+        let w1 = g(k1);
+        let wp = w0 + w1;
+        let off = if wp > 0.0 { (k0 as f32 * w0 + k1 as f32 * w1) / wp } else { k0 as f32 };
+        *slot = (off, wp);
+        wsum += 2.0 * wp;
+    }
+    let inv = 1.0 / wsum;
+    let mut taps = [[0.0f32; 4]; 4];
+    for (i, pair) in taps.iter_mut().enumerate() {
+        let (o0, w0) = raw[i * 2];
+        let (o1, w1) = raw[i * 2 + 1];
+        *pair = [o0, w0 * inv, o1, w1 * inv];
+    }
+    PassParams { a: [dx, dy, inv, 0.0], b: [0.0; 4], taps }
 }
 
 fn premul(c: [f32; 4]) -> [f32; 4] {
@@ -136,9 +166,21 @@ impl ReadbackBuf {
         );
     }
 
+    fn map_async_status(&self) -> Arc<AtomicU8> {
+        let status = Arc::new(AtomicU8::new(0));
+        let st = Arc::clone(&status);
+        self.buf.slice(..).map_async(wgpu::MapMode::Read, move |res| {
+            st.store(if res.is_ok() { 1 } else { 2 }, Ordering::Release);
+        });
+        status
+    }
+
     fn copy_mapped_into(&self, out: &mut Vec<u8>) {
         let slice = self.buf.slice(..);
-        let data = slice.get_mapped_range().expect("mapped readback");
+        let Ok(data) = slice.get_mapped_range() else {
+            out.clear();
+            return;
+        };
         let total = (self.row * self.h) as usize;
         out.clear();
         out.reserve(total);
@@ -156,18 +198,28 @@ impl ReadbackBuf {
     }
 }
 
+struct Nv12Target {
+    y: wgpu::Texture,
+    y_view: wgpu::TextureView,
+    uv: wgpu::Texture,
+    uv_view: wgpu::TextureView,
+    group: wgpu::BindGroup,
+    readback: (ReadbackBuf, ReadbackBuf),
+}
+
 struct Target {
     w: u32,
     h: u32,
     rgba: wgpu::Texture,
     rgba_view: wgpu::TextureView,
-    y: wgpu::Texture,
-    y_view: wgpu::TextureView,
-    uv: wgpu::Texture,
-    uv_view: wgpu::TextureView,
-    nv12_groups: wgpu::BindGroup,
     rgba_readback: Option<ReadbackBuf>,
-    nv12_readback: Option<(ReadbackBuf, ReadbackBuf)>,
+    nv12: Option<Nv12Target>,
+}
+
+enum BgImageCache {
+    Empty,
+    Failed(String),
+    Loaded { path: String, _tex: wgpu::Texture, view: wgpu::TextureView, w: u32, h: u32 },
 }
 
 struct BlurState {
@@ -201,10 +253,11 @@ pub struct Renderer {
     atlas_tex: wgpu::Texture,
     atlas_group: wgpu::BindGroup,
     atlas: Atlas,
+    atlas_upload_scratch: Vec<u8>,
     text: Text,
     cursors: Vec<Option<CursorArt>>,
-    cursors_key: Option<(PathBuf, usize, bool)>,
-    bg_image: Option<(String, wgpu::Texture, wgpu::TextureView, u32, u32)>,
+    cursors_key: Option<(Option<PathBuf>, usize, bool, u64)>,
+    bg_image: BgImageCache,
     blur: Option<BlurState>,
     _blank_rgba: wgpu::Texture,
     blank_rgba_view: wgpu::TextureView,
@@ -374,11 +427,11 @@ impl Renderer {
         let pass_blur = make_pass("fs_blur", wgpu::TextureFormat::Rgba8Unorm);
         let pass_y = make_pass("fs_y", wgpu::TextureFormat::R8Unorm);
         let pass_uv = make_pass("fs_uv", wgpu::TextureFormat::Rg8Unorm);
-        let pass_params = (0..6)
+        let pass_params = (0..3)
             .map(|_| {
                 device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("pass params"),
-                    size: 32,
+                    size: std::mem::size_of::<PassParams>() as u64,
                     usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 })
@@ -437,10 +490,11 @@ impl Renderer {
             atlas_tex,
             atlas_group,
             atlas: Atlas::new(),
+            atlas_upload_scratch: Vec::new(),
             text: Text::new(),
             cursors: Vec::new(),
             cursors_key: None,
-            bg_image: None,
+            bg_image: BgImageCache::Empty,
             blur: None,
             _blank_rgba: blank_rgba,
             blank_rgba_view,
@@ -478,6 +532,9 @@ impl Renderer {
     }
 
     fn upload_nv12(&mut self, which: u8, f: Nv12<'_>, frame_gen: Option<u64>) {
+        if f.width == 0 || f.height == 0 {
+            return;
+        }
         let (slot, last_gen) = if which == 0 { (&mut self.screen, &mut self.screen_gen) } else { (&mut self.cam, &mut self.cam_gen) };
         if let Some(id) = frame_gen
             && *last_gen == Some(id)
@@ -510,13 +567,33 @@ impl Renderer {
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::TEXTURE_BINDING;
         let rgba = tex(device, "output", w, h, wgpu::TextureFormat::Rgba8Unorm, usage);
         let rgba_view = rgba.create_view(&Default::default());
-        let y = tex(device, "output y", w, h, wgpu::TextureFormat::R8Unorm, usage);
+        self.target = Some(Target { w, h, rgba, rgba_view, rgba_readback: None, nv12: None });
+    }
+
+    fn ensure_nv12_target(&mut self) {
+        let device = &self.gpu.device;
+        let Some(t) = self.target.as_mut() else { return };
+        if t.nv12.is_some() {
+            return;
+        }
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::TEXTURE_BINDING;
+        let (cw, ch) = ((t.w / 2).max(1), (t.h / 2).max(1));
+        let y = tex(device, "output y", t.w, t.h, wgpu::TextureFormat::R8Unorm, usage);
         let y_view = y.create_view(&Default::default());
-        let uv = tex(device, "output uv", w / 2, h / 2, wgpu::TextureFormat::Rg8Unorm, usage);
+        let uv = tex(device, "output uv", cw, ch, wgpu::TextureFormat::Rg8Unorm, usage);
         let uv_view = uv.create_view(&Default::default());
-        let nv12_groups = self.pass_group(0, &rgba_view, &rgba_view);
-        self.gpu.queue.write_buffer(&self.pass_params[0], 0, bytemuck::bytes_of(&PassParams { a: [0.0; 4], b: [w as f32, h as f32, 0.0, 0.0] }));
-        self.target = Some(Target { w, h, rgba, rgba_view, y, y_view, uv, uv_view, nv12_groups, rgba_readback: None, nv12_readback: None });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("pass nv12"),
+            layout: &self.pass_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: self.pass_params[0].as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&t.rgba_view) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&t.rgba_view) },
+            ],
+        });
+        let readback = (ReadbackBuf::new(device, "readback y", t.w, t.h, 1), ReadbackBuf::new(device, "readback uv", cw, ch, 2));
+        t.nv12 = Some(Nv12Target { y, y_view, uv, uv_view, group, readback });
     }
 
     fn pass_group(&self, params: usize, a: &wgpu::TextureView, b: &wgpu::TextureView) -> wgpu::BindGroup {
@@ -534,34 +611,52 @@ impl Renderer {
 
     /// Loads (or reuses) cursor images for a project.
     pub fn prepare_cursors(&mut self, comp: &Composition, project_dir: Option<&Path>) {
-        let dir = project_dir.unwrap_or(Path::new(""));
         let shapes_len = comp.input.shapes.len();
         let crisp = comp.project.cursor.crisp;
-        if self.cursors_key.as_ref().is_some_and(|(p, len, c)| p.as_path() == dir && *len == shapes_len && *c == crisp) {
+        let atlas_gen = self.atlas.generation();
+        if self.cursors_key.as_ref().is_some_and(|(p, len, c, g)| p.as_deref() == project_dir && *len == shapes_len && *c == crisp && *g == atlas_gen) {
             return;
         }
         if self.atlas.is_full_enough_to_reset() {
             self.atlas.clear();
         }
         self.cursors = cursors::load(&mut self.atlas, &comp.input.shapes, project_dir, crisp);
-        self.cursors_key = Some((dir.to_path_buf(), shapes_len, crisp));
+        self.cursors_key = Some((project_dir.map(Path::to_path_buf), shapes_len, crisp, self.atlas.generation()));
     }
 
     fn flush_atlas(&mut self) {
-        for (slot, rgba) in std::mem::take(&mut self.atlas.pending) {
+        let pending = std::mem::take(&mut self.atlas.pending);
+        for (slot, rgba) in pending {
             if rgba.len() as u32 >= slot.w * slot.h * 4 {
-                write_tex(&self.gpu.queue, &self.atlas_tex, &rgba, slot.w * 4, slot.w, slot.h, (slot.x, slot.y));
+                // Upload with a 1 px transparent gutter around each slot so linear taps never bleed
+                // stale pixels from prior allocations after `Atlas::clear()`.
+                let (gw, gh) = (slot.w + 2, slot.h + 2);
+                let g_row = (gw * 4) as usize;
+                let s_row = (slot.w * 4) as usize;
+                let total = g_row * gh as usize;
+                self.atlas_upload_scratch.clear();
+                self.atlas_upload_scratch.resize(total, 0);
+                for y in 0..slot.h as usize {
+                    let dst = (y + 1) * g_row + 4;
+                    let src = y * s_row;
+                    self.atlas_upload_scratch[dst..dst + s_row].copy_from_slice(&rgba[src..src + s_row]);
+                }
+                write_tex(&self.gpu.queue, &self.atlas_tex, &self.atlas_upload_scratch, gw * 4, gw, gh, (slot.x - 1, slot.y - 1));
             }
         }
     }
 
     fn ensure_bg_image(&mut self, path: &str) -> Option<(u32, u32)> {
-        if let Some((p, _, _, w, h)) = &self.bg_image
-            && p == path
-        {
-            return Some((*w, *h));
+        match &self.bg_image {
+            BgImageCache::Loaded { path: p, w, h, .. } if p == path => return Some((*w, *h)),
+            BgImageCache::Failed(p) if p == path => return None,
+            _ => {}
         }
-        let img = image::open(path).ok()?.to_rgba8();
+        let Ok(img) = image::open(path).map(|i| i.to_rgba8()) else {
+            self.bg_image = BgImageCache::Failed(path.to_string());
+            self.group0 = None;
+            return None;
+        };
         let max = self.gpu.max_texture_size().min(4096);
         let (tw, th) = fit_within(img.width(), img.height(), max);
         let img = if tw != img.width() || th != img.height() { image::imageops::resize(&img, tw, th, image::imageops::FilterType::Triangle) } else { img };
@@ -569,7 +664,7 @@ impl Renderer {
         let t = tex(&self.gpu.device, "background image", w, h, wgpu::TextureFormat::Rgba8Unorm, TEX_USAGE);
         write_tex(&self.gpu.queue, &t, img.as_raw(), w * 4, w, h, (0, 0));
         let view = t.create_view(&Default::default());
-        self.bg_image = Some((path.to_string(), t, view, w, h));
+        self.bg_image = BgImageCache::Loaded { path: path.to_string(), _tex: t, view, w, h };
         self.group0 = None;
         Some((w, h))
     }
@@ -578,7 +673,10 @@ impl Renderer {
     fn group0(&mut self, which: u64) -> &wgpu::BindGroup {
         if self.group0.as_ref().is_none_or(|(k, _)| *k != which) {
             let view = match which {
-                1 => self.bg_image.as_ref().map(|b| &b.2),
+                1 => match &self.bg_image {
+                    BgImageCache::Loaded { view, .. } => Some(view),
+                    _ => None,
+                },
                 2 => self.blur.as_ref().map(|b| &b.a_view),
                 _ => None,
             }
@@ -606,8 +704,116 @@ impl Renderer {
     /// Renders one frame at `size`, using optional monotonic frame IDs in `ids` to avoid
     /// re-uploading unchanged NV12 frames or re-running the blurred-backdrop passes.
     pub fn render_with_ids(&mut self, comp: &Composition, frame: &FrameState, src: Sources<'_>, ids: FrameIds, size: (u32, u32)) {
+        let enc = self.encode_frame(comp, frame, src, ids, size);
+        self.gpu.queue.submit([enc.finish()]);
+    }
+
+    /// Renders and reads back RGBA in a single command encoder and GPU submission.
+    pub fn render_to_rgba_into(&mut self, comp: &Composition, frame: &FrameState, src: Sources<'_>, ids: FrameIds, size: (u32, u32), out: &mut Vec<u8>) {
+        let mut enc = self.encode_frame(comp, frame, src, ids, size);
+        let device = &self.gpu.device;
+        let t = self.target.as_mut().expect("target ensured");
+        let rb = t.rgba_readback.get_or_insert_with(|| ReadbackBuf::new(device, "readback rgba", t.w, t.h, 4));
+        rb.encode_copy(&mut enc, &t.rgba, t.w);
+        self.gpu.queue.submit([enc.finish()]);
+        let status = rb.map_async_status();
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        if status.load(Ordering::Acquire) == 1 {
+            rb.copy_mapped_into(out);
+        } else {
+            out.clear();
+        }
+    }
+
+    /// Renders, converts to NV12 on the GPU, and copies planes into `y_out` / `uv_out` in a single
+    /// command encoder, submission, and GPU poll.
+    pub fn render_to_nv12_into(
+        &mut self,
+        comp: &Composition,
+        frame: &FrameState,
+        src: Sources<'_>,
+        ids: FrameIds,
+        size: (u32, u32),
+        y_out: &mut Vec<u8>,
+        uv_out: &mut Vec<u8>,
+    ) {
+        let mut enc = self.encode_frame(comp, frame, src, ids, size);
+        self.encode_nv12_and_copy(&mut enc);
+        self.gpu.queue.submit([enc.finish()]);
+        let device = &self.gpu.device;
+        let nv12 = self.target.as_ref().unwrap().nv12.as_ref().unwrap();
+        let sy = nv12.readback.0.map_async_status();
+        let suv = nv12.readback.1.map_async_status();
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        if sy.load(Ordering::Acquire) == 1 && suv.load(Ordering::Acquire) == 1 {
+            nv12.readback.0.copy_mapped_into(y_out);
+            nv12.readback.1.copy_mapped_into(uv_out);
+        } else {
+            if sy.load(Ordering::Acquire) == 1 {
+                nv12.readback.0.buf.unmap();
+            }
+            if suv.load(Ordering::Acquire) == 1 {
+                nv12.readback.1.buf.unmap();
+            }
+            y_out.clear();
+            uv_out.clear();
+        }
+    }
+
+    /// Renders, converts to NV12 on the GPU, and invokes `f(y, y_stride, uv, uv_stride)` directly
+    /// on the mapped staging buffers in a single encoder/submission/poll — zero intermediate CPU copy.
+    pub fn render_to_nv12_mapped<R>(
+        &mut self,
+        comp: &Composition,
+        frame: &FrameState,
+        src: Sources<'_>,
+        ids: FrameIds,
+        size: (u32, u32),
+        f: impl FnOnce(&[u8], usize, &[u8], usize) -> R,
+    ) -> Option<R> {
+        let mut enc = self.encode_frame(comp, frame, src, ids, size);
+        self.encode_nv12_and_copy(&mut enc);
+        self.gpu.queue.submit([enc.finish()]);
+        let device = &self.gpu.device;
+        let nv12 = self.target.as_ref().unwrap().nv12.as_ref().unwrap();
+        let sy = nv12.readback.0.map_async_status();
+        let suv = nv12.readback.1.map_async_status();
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        let ok_y = sy.load(Ordering::Acquire) == 1;
+        let ok_uv = suv.load(Ordering::Acquire) == 1;
+        let out = if ok_y && ok_uv {
+            let y_view = nv12.readback.0.buf.slice(..).get_mapped_range();
+            let uv_view = nv12.readback.1.buf.slice(..).get_mapped_range();
+            if let (Ok(y_data), Ok(uv_data)) = (y_view, uv_view) {
+                let r = f(&y_data, nv12.readback.0.padded as usize, &uv_data, nv12.readback.1.padded as usize);
+                drop(y_data);
+                drop(uv_data);
+                Some(r)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if ok_y {
+            nv12.readback.0.buf.unmap();
+        }
+        if ok_uv {
+            nv12.readback.1.buf.unmap();
+        }
+        out
+    }
+
+    fn encode_frame(&mut self, comp: &Composition, frame: &FrameState, src: Sources<'_>, ids: FrameIds, size: (u32, u32)) -> wgpu::CommandEncoder {
         let (w, h) = (size.0.max(2), size.1.max(2));
         self.ensure_target(w, h);
+        // Reset the glyph/cursor atlas before laying out text if it is near capacity, then reload
+        // cursors for the current project so no glyphs or cursors are ever dropped.
+        if self.atlas.is_full_enough_to_reset() {
+            let dir = self.cursors_key.as_ref().and_then(|(p, _, _, _)| p.clone());
+            self.atlas.clear();
+            self.prepare_cursors(comp, dir.as_deref());
+        }
         if let Some(s) = src.screen {
             self.upload_nv12(0, s, ids.screen);
         }
@@ -632,6 +838,23 @@ impl Renderer {
         // When the opaque screen card covers every pixel center of the output without visible
         // rounded corners, the background and drop shadows behind it are completely occluded.
         let card_covers_viewport = self.screen.is_some() && cx0 + radius <= 0.0 && cy0 + radius <= 0.0 && cx1 - radius >= w as f32 && cy1 - radius >= h as f32;
+        // Opaque interior box of the screen card (cov == 1.0, alpha == 1.0): punch this hole out of
+        // `KIND_BG` and `KIND_SHADOW` quads to eliminate ~70-85% of fragment overdraw.
+        let opaque_hole = if self.screen.is_some() {
+            let hx0 = (cx0 + radius + 1.0).ceil();
+            let hy0 = (cy0 + radius + 1.0).ceil();
+            let hx1 = (cx1 - radius - 1.0).floor();
+            let hy1 = (cy1 - radius - 1.0).floor();
+            (hx1 > hx0 && hy1 > hy0).then_some([hx0, hy0, hx1, hy1])
+        } else {
+            None
+        };
+
+        // Release up to 64 MB of cached background-image VRAM when switching to another backdrop.
+        if !matches!(comp.project.background, Background::Image { .. }) && matches!(self.bg_image, BgImageCache::Loaded { .. }) {
+            self.bg_image = BgImageCache::Empty;
+            self.group0 = None;
+        }
 
         // ---- background ----
         let mut g = Globals {
@@ -654,7 +877,12 @@ impl Renderer {
                 }
                 Background::Gradient { angle, stops } => {
                     g.d[0] = 1;
-                    g.c[2] = angle.to_radians();
+                    let rad = angle.to_radians();
+                    let dir = [rad.sin(), -rad.cos()];
+                    let len = (canvas.width as f32 * dir[0]).abs() + dir[1].abs();
+                    let inv_len = if len > 1e-6 { 1.0 / len } else { 1.0 };
+                    g.c[2] = rad;
+                    g.img = [dir[0] * inv_len, dir[1] * inv_len, 0.0, 0.0];
                     let n = stops.len().clamp(1, 8);
                     g.d[1] = n as u32;
                     for (i, (t, c)) in stops.iter().take(8).enumerate() {
@@ -701,7 +929,7 @@ impl Renderer {
         let mut inst = std::mem::take(&mut self.instances);
         inst.clear();
         if !card_covers_viewport {
-            inst.push(Inst::new(KIND_BG, [0.0, 0.0, w as f32, h as f32]));
+            push_rect_minus_hole(&mut inst, Inst::new(KIND_BG, [0.0, 0.0, w as f32, h as f32]), opaque_hole, w as f32, h as f32);
 
             let shadow = comp.project.layout.shadow;
             if shadow > 0.0 {
@@ -714,7 +942,7 @@ impl Renderer {
                     i.q = [card_px[0], card_px[1] + dy, card_px[2], card_px[3]];
                     i.p = [radius, sigma, 0.0, 0.0];
                     i.color = [0.0, 0.0, 0.0, alpha];
-                    inst.push(i);
+                    push_rect_minus_hole(&mut inst, i, opaque_hole, w as f32, h as f32);
                 }
             }
         }
@@ -739,11 +967,14 @@ impl Renderer {
 
         // Ripples under the cursor.
         let ripple = comp.project.cursor.ripple_color.0;
+        let ripple_thick = 2.5 * ref_scale * (view.zoom as f32).sqrt();
+        let ripple_margin = (ripple_thick * 1.6 + 2.0).ceil();
         for r in &frame.ripples {
             let (x, y) = to_px(r.x, r.y);
             let rad = (r.radius * s) as f32;
-            let mut i = Inst::new(KIND_RING, [x - rad - 4.0, y - rad - 4.0, 2.0 * rad + 8.0, 2.0 * rad + 8.0]);
-            i.p = [rad, 2.5 * ref_scale * (view.zoom as f32).sqrt(), 0.22, 0.35];
+            let extent = rad + ripple_margin;
+            let mut i = Inst::new(KIND_RING, [x - extent, y - extent, 2.0 * extent, 2.0 * extent]);
+            i.p = [rad, ripple_thick, 0.22, 0.35];
             i.color = premul([ripple[0], ripple[1], ripple[2], ripple[3] * r.alpha]);
             inst.push(i);
         }
@@ -772,13 +1003,15 @@ impl Renderer {
 
         // Webcam bubble (in output space: not affected by the camera).
         if let (Some(cam), Some(tex)) = (&frame.webcam, &self.cam) {
-            let size = (cam.size * h as f32).round();
             let margin = 0.025 * h as f32;
-            let cx = (cam.cx * w as f32).clamp(size * 0.5 + margin, w as f32 - size * 0.5 - margin);
-            let cy = (cam.cy * h as f32).clamp(size * 0.5 + margin, h as f32 - size * 0.5 - margin);
+            let max_size = (w.min(h) as f32 - 2.0 * margin).max(2.0);
+            let size = (cam.size * h as f32).round().clamp(2.0, max_size);
+            let half = size * 0.5 + margin;
+            let cx = if half * 2.0 >= w as f32 { w as f32 * 0.5 } else { (cam.cx * w as f32).clamp(half, w as f32 - half) };
+            let cy = if half * 2.0 >= h as f32 { h as f32 * 0.5 } else { (cam.cy * h as f32).clamp(half, h as f32 - half) };
             let rect = [cx - size * 0.5, cy - size * 0.5, size, size];
             let r = if cam.shape == CameraShape::Circle { size * 0.5 } else { size * 0.18 };
-            let pad = size * 0.12;
+            let pad = size * 0.14;
             let mut sh = Inst::new(KIND_SHADOW, [rect[0] - pad, rect[1] - pad, rect[2] + 2.0 * pad, rect[3] + 2.0 * pad]);
             sh.q = [rect[0], rect[1] + size * 0.02, rect[2], rect[3]];
             sh.p = [r, size * 0.04, 0.0, 0.0];
@@ -891,7 +1124,7 @@ impl Renderer {
             pass.set_vertex_buffer(0, self.inst_buf.slice(..));
             pass.draw(0..6, 0..n);
         }
-        self.gpu.queue.submit([enc.finish()]);
+        enc
     }
 
     /// Prepares cached textures, views, bind groups, and uniforms for the blurred-backdrop passes.
@@ -909,8 +1142,8 @@ impl Renderer {
             let b = tex(&self.gpu.device, "blur b", bw, bh, wgpu::TextureFormat::Rgba8Unorm, usage);
             let a_view = a.create_view(&Default::default());
             let b_view = b.create_view(&Default::default());
-            let g_h = self.pass_group(2, &a_view, &a_view);
-            let g_v = self.pass_group(3, &b_view, &b_view);
+            let g_h = self.pass_group(1, &a_view, &a_view);
+            let g_v = self.pass_group(2, &b_view, &b_view);
             self.blur = Some(BlurState { _a: a, _b: b, a_view, b_view, g_h, g_v, g_cover: None, w: bw, h: bh, last_key: None });
             self.group0 = None;
         }
@@ -922,7 +1155,7 @@ impl Renderer {
         let need_cover_bg = blur_cached.g_cover.as_ref().is_none_or(|(id, _)| *id != screen_tex_id);
         let new_cover = if need_cover_bg {
             let screen = self.screen.as_ref().unwrap();
-            Some(self.pass_group(1, &screen.y_view, &screen.uv_view))
+            Some(self.pass_group(0, &screen.y_view, &screen.uv_view))
         } else {
             None
         };
@@ -938,14 +1171,15 @@ impl Renderer {
         let cover = PassParams {
             a: [((1.0 - su) * 0.5) as f32, ((1.0 - sv) * 0.5) as f32, su as f32, sv as f32],
             b: [1.0 / screen_w as f32, 1.0 / screen_h as f32, 0.0, 0.0],
+            taps: [[0.0; 4]; 4],
         };
         let sigma = 2.0 + 10.0 * amount.clamp(0.0, 1.0);
-        let blur_h = PassParams { a: [1.0 / bw as f32, 0.0, sigma, 0.0], b: [0.0; 4] };
-        let blur_v = PassParams { a: [0.0, 1.0 / bh as f32, sigma, 0.0], b: [0.0; 4] };
+        let blur_h = blur_pass_params(1.0 / bw as f32, 0.0, sigma);
+        let blur_v = blur_pass_params(0.0, 1.0 / bh as f32, sigma);
         let q = &self.gpu.queue;
-        q.write_buffer(&self.pass_params[1], 0, bytemuck::bytes_of(&cover));
-        q.write_buffer(&self.pass_params[2], 0, bytemuck::bytes_of(&blur_h));
-        q.write_buffer(&self.pass_params[3], 0, bytemuck::bytes_of(&blur_v));
+        q.write_buffer(&self.pass_params[0], 0, bytemuck::bytes_of(&cover));
+        q.write_buffer(&self.pass_params[1], 0, bytemuck::bytes_of(&blur_h));
+        q.write_buffer(&self.pass_params[2], 0, bytemuck::bytes_of(&blur_v));
         true
     }
 
@@ -976,6 +1210,30 @@ impl Renderer {
         }
     }
 
+    fn encode_nv12_and_copy(&mut self, enc: &mut wgpu::CommandEncoder) {
+        self.ensure_nv12_target();
+        let t = self.target.as_ref().expect("render first");
+        let nv12 = t.nv12.as_ref().expect("nv12 ensured");
+        let cw = (t.w / 2).max(1);
+        for (pipe, view) in [(&self.pass_y, &nv12.y_view), (&self.pass_uv, &nv12.uv_view)] {
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("nv12"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                })],
+                ..Default::default()
+            });
+            pass.set_pipeline(pipe);
+            pass.set_bind_group(0, &nv12.group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        nv12.readback.0.encode_copy(enc, &nv12.y, t.w);
+        nv12.readback.1.encode_copy(enc, &nv12.uv, cw);
+    }
+
     /// Reads the last rendered frame as tightly packed RGBA into `out` (reusing its allocation).
     pub fn read_rgba_into(&mut self, out: &mut Vec<u8>) {
         let device = &self.gpu.device;
@@ -984,9 +1242,13 @@ impl Renderer {
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("readback") });
         rb.encode_copy(&mut enc, &t.rgba, t.w);
         self.gpu.queue.submit([enc.finish()]);
-        rb.buf.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        let status = rb.map_async_status();
         let _ = device.poll(wgpu::PollType::wait_indefinitely());
-        rb.copy_mapped_into(out);
+        if status.load(Ordering::Acquire) == 1 {
+            rb.copy_mapped_into(out);
+        } else {
+            out.clear();
+        }
     }
 
     /// The last rendered frame as tightly packed RGBA (sRGB, opaque).
@@ -999,35 +1261,27 @@ impl Renderer {
     /// Converts the last rendered frame to NV12 on the GPU (BT.709, limited range) and copies
     /// the Y and UV planes into `y_out` and `uv_out` in a single command submission and poll.
     pub fn read_nv12_into(&mut self, y_out: &mut Vec<u8>, uv_out: &mut Vec<u8>) {
-        let device = &self.gpu.device;
-        let t = self.target.as_mut().expect("render first");
-        let (cw, ch) = (t.w / 2, t.h / 2);
-        let (y_rb, uv_rb) =
-            t.nv12_readback.get_or_insert_with(|| (ReadbackBuf::new(device, "readback y", t.w, t.h, 1), ReadbackBuf::new(device, "readback uv", cw, ch, 2)));
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("nv12") });
-        for (pipe, view) in [(&self.pass_y, &t.y_view), (&self.pass_uv, &t.uv_view)] {
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("nv12"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
-                })],
-                ..Default::default()
-            });
-            pass.set_pipeline(pipe);
-            pass.set_bind_group(0, &t.nv12_groups, &[]);
-            pass.draw(0..3, 0..1);
-        }
-        y_rb.encode_copy(&mut enc, &t.y, t.w);
-        uv_rb.encode_copy(&mut enc, &t.uv, cw);
+        let mut enc = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("nv12") });
+        self.encode_nv12_and_copy(&mut enc);
         self.gpu.queue.submit([enc.finish()]);
-        y_rb.buf.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        uv_rb.buf.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        let device = &self.gpu.device;
+        let nv12 = self.target.as_ref().unwrap().nv12.as_ref().unwrap();
+        let sy = nv12.readback.0.map_async_status();
+        let suv = nv12.readback.1.map_async_status();
         let _ = device.poll(wgpu::PollType::wait_indefinitely());
-        y_rb.copy_mapped_into(y_out);
-        uv_rb.copy_mapped_into(uv_out);
+        if sy.load(Ordering::Acquire) == 1 && suv.load(Ordering::Acquire) == 1 {
+            nv12.readback.0.copy_mapped_into(y_out);
+            nv12.readback.1.copy_mapped_into(uv_out);
+        } else {
+            if sy.load(Ordering::Acquire) == 1 {
+                nv12.readback.0.buf.unmap();
+            }
+            if suv.load(Ordering::Acquire) == 1 {
+                nv12.readback.1.buf.unmap();
+            }
+            y_out.clear();
+            uv_out.clear();
+        }
     }
 
     /// The last rendered frame converted to NV12 on the GPU (BT.709, limited range).
@@ -1035,6 +1289,43 @@ impl Renderer {
         let (mut y, mut uv) = (Vec::new(), Vec::new());
         self.read_nv12_into(&mut y, &mut uv);
         (y, uv)
+    }
+}
+
+/// Emits `template` clipped to `[0, 0, clip_w, clip_h]` with an optional opaque interior `hole`
+/// punched out as up to 4 non-overlapping strips, avoiding redundant fragment shading under the
+/// opaque screen card.
+fn push_rect_minus_hole(inst: &mut Vec<Inst>, template: Inst, hole: Option<[f32; 4]>, clip_w: f32, clip_h: f32) {
+    let x0 = template.rect[0].max(0.0);
+    let y0 = template.rect[1].max(0.0);
+    let x1 = (template.rect[0] + template.rect[2]).min(clip_w);
+    let y1 = (template.rect[1] + template.rect[3]).min(clip_h);
+    if x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    let Some([hx0, hy0, hx1, hy1]) = hole else {
+        inst.push(Inst { rect: [x0, y0, x1 - x0, y1 - y0], ..template });
+        return;
+    };
+    let ox0 = x0.max(hx0);
+    let oy0 = y0.max(hy0);
+    let ox1 = x1.min(hx1);
+    let oy1 = y1.min(hy1);
+    if ox1 <= ox0 || oy1 <= oy0 {
+        inst.push(Inst { rect: [x0, y0, x1 - x0, y1 - y0], ..template });
+        return;
+    }
+    if oy0 > y0 {
+        inst.push(Inst { rect: [x0, y0, x1 - x0, oy0 - y0], ..template });
+    }
+    if y1 > oy1 {
+        inst.push(Inst { rect: [x0, oy1, x1 - x0, y1 - oy1], ..template });
+    }
+    if ox0 > x0 {
+        inst.push(Inst { rect: [x0, oy0, ox0 - x0, oy1 - oy0], ..template });
+    }
+    if x1 > ox1 {
+        inst.push(Inst { rect: [ox1, oy0, x1 - ox1, oy1 - oy0], ..template });
     }
 }
 
@@ -1094,7 +1385,31 @@ mod tests {
             for (i, b) in p.blobs.iter().enumerate() {
                 let direct = backgrounds::to_oklab(backgrounds::hex(b.color));
                 assert_eq!(cached.blobs[i], [direct[0], direct[1], direct[2], 1.0]);
+                assert!((cached.stops[i][2] - (-1.0 / (b.r * b.r).max(1e-4))).abs() < 1e-6);
             }
         }
+    }
+
+    #[test]
+    fn blur_pass_params_weights_sum_to_one() {
+        for sigma in [0.5f32, 2.0, 6.0, 12.0] {
+            let p = blur_pass_params(1.0 / 256.0, 0.0, sigma);
+            let mut sum = p.a[2];
+            for t in p.taps {
+                sum += 2.0 * (t[1] + t[3]);
+                assert!(t[0] >= 1.0 && t[0] <= 16.0 && t[2] >= 1.0 && t[2] <= 16.0);
+            }
+            assert!((sum - 1.0).abs() < 1e-5, "sigma {sigma} sum {sum}");
+        }
+    }
+
+    #[test]
+    fn push_rect_minus_hole_splits_without_overlap_and_preserves_area() {
+        let mut inst = Vec::new();
+        push_rect_minus_hole(&mut inst, Inst::new(KIND_BG, [0.0, 0.0, 1920.0, 1080.0]), Some([160.0, 100.0, 1760.0, 980.0]), 1920.0, 1080.0);
+        assert_eq!(inst.len(), 4);
+        let area: f32 = inst.iter().map(|i| i.rect[2] * i.rect[3]).sum();
+        let expected = 1920.0 * 1080.0 - 1600.0 * 880.0;
+        assert!((area - expected).abs() < 1e-2);
     }
 }

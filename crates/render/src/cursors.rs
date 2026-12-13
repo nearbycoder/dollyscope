@@ -2,7 +2,7 @@
 //! rasterized large so they stay sharp when enlarged and zoomed) and the captured OS bitmaps for
 //! everything else. Each gets a soft shadow sprite.
 
-use std::path::Path;
+use std::path::{Component, Path};
 
 use model::{CursorKind, CursorShape};
 
@@ -43,7 +43,14 @@ fn rasterize(svg: &str, px: u32) -> Option<Vec<u8>> {
     let mut pixmap = resvg::tiny_skia::Pixmap::new(px, px)?;
     let s = px as f32 / tree.size().width();
     resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(s, s), &mut pixmap.as_mut());
-    Some(pixmap.data().to_vec())
+    Some(pixmap.take())
+}
+
+fn is_safe_bundle_relpath(rel: &str) -> bool {
+    let p = Path::new(rel);
+    !rel.is_empty()
+        && !p.is_absolute()
+        && p.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
 }
 
 /// A soft black silhouette of `rgba` (premultiplied), blurred by `radius` pixels.
@@ -146,7 +153,9 @@ pub fn load(atlas: &mut Atlas, shapes: &[CursorShape], project_dir: Option<&Path
             if crisp && let Some(art) = builtin_art(atlas, shape.kind) {
                 return Some(art);
             }
-            if let (Some(dir), Some(file)) = (project_dir, &shape.image) {
+            if let (Some(dir), Some(file)) = (project_dir, &shape.image)
+                && is_safe_bundle_relpath(file)
+            {
                 let key = format!("cursor:{}:{i}:{file}", dir.display());
                 let scale = shape.scale.max(0.5);
                 if let Some(slot) = atlas.get(&key) {

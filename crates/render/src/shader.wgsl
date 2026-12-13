@@ -7,8 +7,8 @@ struct Globals {
     c: vec4<f32>,      // cam_w, cam_h, bg_angle (radians), grain
     d: vec4<u32>,      // bg_kind, bg_count, seed, _
     base: vec4<f32>,   // solid colour (srgb) or base colour (oklab)
-    img: vec4<f32>,    // canvas -> bg texture uv: (offset.xy, scale.xy)
-    stops: array<vec4<f32>, 8>,  // gradient: oklab.xyz + position | blobs: center.xy, radius, strength
+    img: vec4<f32>,    // image/blur: canvas -> bg texture uv (offset.xy, scale.xy) | gradient: precomputed dir/len in xy
+    stops: array<vec4<f32>, 8>,  // gradient: oklab.xyz + position | blobs: center.xy, -1/r^2, strength
     blobs: array<vec4<f32>, 8>,  // blob colours (oklab.xyz)
 };
 
@@ -73,9 +73,6 @@ fn vs(v: VIn) -> VOut {
 
 // ---- colour ----
 
-fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
-    return select(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, c <= vec3(0.04045));
-}
 fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> {
     let x = max(c, vec3(0.0));
     return select(1.055 * pow(x, vec3(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3(0.0031308));
@@ -103,9 +100,10 @@ fn yuv_to_rgb(y: f32, uv: vec2<f32>) -> vec3<f32> {
     return clamp(vec3(Y + 1.5748 * cr, Y - 0.1873 * cb - 0.4681 * cr, Y + 1.8556 * cb), vec3(0.0), vec3(1.0));
 }
 
+// Interleaved Gradient Noise (Jimenez 2014): trig-free and immune to 4K float32 sin() banding.
 fn hash(p: vec2<f32>) -> f32 {
-    let h = dot(p, vec2(127.1, 311.7)) + f32(g.d.z) * 0.618;
-    return fract(sin(h) * 43758.5453);
+    let q = p + vec2(f32(g.d.z) * 5.588238);
+    return fract(52.9829189 * fract(dot(q, vec2(0.06711056, 0.00583715))));
 }
 
 // ---- background, in canvas units (height 1, width canvas_w) ----
@@ -114,11 +112,8 @@ fn background(c: vec2<f32>, px: vec2<f32>) -> vec3<f32> {
     let kind = g.d.x;
     var col = g.base.rgb;
     if (kind == 1u) {
-        // Linear gradient, CSS angle convention, interpolated in OKLab.
-        let w = g.a.w;
-        let dir = vec2(sin(g.c.z), -cos(g.c.z));
-        let len = abs(w * dir.x) + abs(dir.y);
-        let t = clamp(dot(c - vec2(w * 0.5, 0.5), dir) / len + 0.5, 0.0, 1.0);
+        // Linear gradient, CSS angle convention (dir / len precomputed on CPU in g.img.xy), interpolated in OKLab.
+        let t = clamp(dot(c - vec2(g.a.w * 0.5, 0.5), g.img.xy) + 0.5, 0.0, 1.0);
         let n = max(g.d.y, 1u);
         var lab = g.stops[0].xyz;
         for (var i = 1u; i < n; i = i + 1u) {
@@ -130,14 +125,14 @@ fn background(c: vec2<f32>, px: vec2<f32>) -> vec3<f32> {
         }
         col = oklab_to_srgb(lab);
     } else if (kind == 2u) {
-        // Soft light pools over a base colour, blended in OKLab.
+        // Soft light pools over a base colour, blended in OKLab (s.z holds precomputed -1 / max(r^2, 1e-4)).
         let uv = vec2(c.x / g.a.w, c.y);
         let aspect = g.a.w;
         var lab = g.base.xyz;
         for (var i = 0u; i < g.d.y; i = i + 1u) {
             let s = g.stops[i];
             let d = (uv - s.xy) * vec2(aspect, 1.0);
-            let w = exp(-dot(d, d) / max(s.z * s.z, 1e-4)) * s.w;
+            let w = exp(dot(d, d) * s.z) * s.w;
             lab = mix(lab, g.blobs[i].xyz, clamp(w, 0.0, 1.0));
         }
         col = oklab_to_srgb(lab);
@@ -201,7 +196,7 @@ fn rounded_box_shadow(lower: vec2<f32>, upper: vec2<f32>, point: vec2<f32>, sigm
 }
 
 // Samples an NV12 texture pair, averaging over the pixel's footprint when shrinking so small
-// text doesn't shimmer.
+// text doesn't shimmer. Chroma (tuv) is half-resolution, so it needs 4x fewer taps than luma.
 fn sample_nv12(ty: texture_2d<f32>, tuv: texture_2d<f32>, uv: vec2<f32>, texels_per_px: vec2<f32>, tex_size: vec2<f32>) -> vec3<f32> {
     if (texels_per_px.x <= 2.0 && texels_per_px.y <= 2.0) {
         let y = textureSampleLevel(ty, samp, uv, 0.0).r;
@@ -210,18 +205,32 @@ fn sample_nv12(ty: texture_2d<f32>, tuv: texture_2d<f32>, uv: vec2<f32>, texels_
     }
     let n = vec2<i32>(clamp(ceil(texels_per_px * 0.5), vec2(1.0), vec2(4.0)));
     var y = 0.0;
-    var c = vec2(0.0);
     let step = texels_per_px / vec2<f32>(n) / tex_size;
     let origin = uv - step * (vec2<f32>(n) - 1.0) * 0.5;
     for (var j = 0; j < n.y; j = j + 1) {
         for (var i = 0; i < n.x; i = i + 1) {
             let s = origin + step * vec2(f32(i), f32(j));
             y = y + textureSampleLevel(ty, samp, s, 0.0).r;
-            c = c + textureSampleLevel(tuv, samp, s, 0.0).rg;
         }
     }
-    let k = 1.0 / f32(n.x * n.y);
-    return yuv_to_rgb(y * k, c * k);
+    y = y / f32(n.x * n.y);
+    var c: vec2<f32>;
+    if (texels_per_px.x <= 4.0 && texels_per_px.y <= 4.0) {
+        c = textureSampleLevel(tuv, samp, uv, 0.0).rg;
+    } else {
+        let nc = vec2<i32>(clamp(ceil(texels_per_px * 0.25), vec2(1.0), vec2(2.0)));
+        let cstep = texels_per_px / vec2<f32>(nc) / tex_size;
+        let corigin = uv - cstep * (vec2<f32>(nc) - 1.0) * 0.5;
+        c = vec2(0.0);
+        for (var j = 0; j < nc.y; j = j + 1) {
+            for (var i = 0; i < nc.x; i = i + 1) {
+                let s = corigin + cstep * vec2(f32(i), f32(j));
+                c = c + textureSampleLevel(tuv, samp, s, 0.0).rg;
+            }
+        }
+        c = c / f32(nc.x * nc.y);
+    }
+    return yuv_to_rgb(y, c);
 }
 
 @fragment

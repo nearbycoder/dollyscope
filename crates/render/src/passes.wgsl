@@ -2,8 +2,9 @@
 // Gaussian blur, and RGBA -> NV12 (BT.709 limited range) for the encoder.
 
 struct Params {
-    a: vec4<f32>,  // blur: direction.xy (texels), sigma, _ | cover: uv offset.xy, uv scale.xy
-    b: vec4<f32>,  // cover: screen texel size; nv12: output size
+    a: vec4<f32>,             // blur: direction.xy (texels), center_weight, _ | cover: uv offset.xy, uv scale.xy
+    b: vec4<f32>,             // cover: screen texel size.xy, _, _
+    taps: array<vec4<f32>, 4>, // blur: 8 paired bilinear taps (off0, w0, off1, w1) covering +-16 texels
 };
 
 @group(0) @binding(0) var<uniform> pr: Params;
@@ -37,34 +38,34 @@ fn yuv_to_rgb(y: f32, uv: vec2<f32>) -> vec3<f32> {
 @fragment
 fn fs_cover(v: VOut) -> @location(0) vec4<f32> {
     let uv = pr.a.xy + v.uv * pr.a.zw;
-    // A few taps: the target is small, so average a neighbourhood instead of point sampling.
-    var acc = vec3(0.0);
+    // Average luma & chroma over a 3x3 neighbourhood, then convert YUV -> RGB once.
+    var y = 0.0;
+    var c = vec2(0.0);
     let d = pr.b.xy * 2.0;
     for (var j = -1; j <= 1; j = j + 1) {
         for (var i = -1; i <= 1; i = i + 1) {
             let s = uv + vec2(f32(i), f32(j)) * d;
-            acc = acc + yuv_to_rgb(textureSampleLevel(src, samp, s, 0.0).r, textureSampleLevel(src_uv, samp, s, 0.0).rg);
+            y = y + textureSampleLevel(src, samp, s, 0.0).r;
+            c = c + textureSampleLevel(src_uv, samp, s, 0.0).rg;
         }
     }
-    return vec4(acc / 9.0, 1.0);
+    let k = 1.0 / 9.0;
+    return vec4(yuv_to_rgb(y * k, c * k), 1.0);
 }
 
 @fragment
 fn fs_blur(v: VOut) -> @location(0) vec4<f32> {
     let dir = pr.a.xy;
-    let sigma = max(pr.a.z, 0.5);
-    let inv_2s2 = -0.5 / (sigma * sigma);
-    var acc = textureSampleLevel(src, samp, v.uv, 0.0);
-    var wsum = 1.0;
-    // Symmetric linear-sampled taps: 8 exp() evaluations cover ±16 texels.
-    for (var i = 1; i <= 8; i = i + 1) {
-        let x = f32(i) * 2.0;
-        let w = exp((x * x) * inv_2s2);
-        let off = dir * x;
-        acc = acc + (textureSampleLevel(src, samp, v.uv + off, 0.0) + textureSampleLevel(src, samp, v.uv - off, 0.0)) * w;
-        wsum = wsum + 2.0 * w;
+    var acc = textureSampleLevel(src, samp, v.uv, 0.0) * pr.a.z;
+    // 8 precomputed paired bilinear taps sample all 33 texels in [-16, +16] with zero exp().
+    for (var i = 0u; i < 4u; i = i + 1u) {
+        let t = pr.taps[i];
+        let o0 = dir * t.x;
+        acc = acc + (textureSampleLevel(src, samp, v.uv + o0, 0.0) + textureSampleLevel(src, samp, v.uv - o0, 0.0)) * t.y;
+        let o1 = dir * t.z;
+        acc = acc + (textureSampleLevel(src, samp, v.uv + o1, 0.0) + textureSampleLevel(src, samp, v.uv - o1, 0.0)) * t.w;
     }
-    return acc / wsum;
+    return acc;
 }
 
 fn luma(c: vec3<f32>) -> f32 {
