@@ -44,10 +44,11 @@ pub fn begin(s: &mut Ui, tx: &mut Tx) {
     start_countdown(s, tx);
 }
 
-fn show_pickers(s: &mut Ui, _tx: &mut Tx) {
+fn show_pickers(s: &mut Ui, tx: &mut Tx) {
     if s.pickers.is_empty() {
         // No overlay support (headless or the platform declined): record the whole display.
         s.pending_area = None;
+        start_countdown(s, tx);
         return;
     }
     if let Some(h) = &s.handle {
@@ -176,7 +177,8 @@ pub fn start_now(s: &mut Ui, _tx: &mut Tx) {
     let dir = req.dir.clone();
     let slot: Arc<Mutex<Option<Recorder>>> = Arc::new(Mutex::new(None));
     let cancelled = Arc::new(AtomicBool::new(false));
-    s.recording = Some(Recording { recorder: slot.clone(), cancelled: cancelled.clone(), status: Default::default(), dir: dir.clone(), stopping: false });
+    s.recording =
+        Some(Recording { recorder: slot.clone(), cancelled: cancelled.clone(), status: Default::default(), last_hud: None, dir: dir.clone(), stopping: false });
     s.sync_tray();
     set_hud(s, HudMode::Recording { elapsed: 0.0, paused: false, level: 0.0 });
     s.spawn(
@@ -215,14 +217,18 @@ pub fn poll_recording(s: &mut Ui, tx: &mut Tx) -> bool {
     if rec.stopping {
         return false;
     }
+    tx.wake_after(std::time::Duration::from_millis(250));
     let status = rec.recorder.lock().as_ref().map(|r| r.status());
-    if let Some(st) = status {
-        let mode = HudMode::Recording { elapsed: st.elapsed, paused: st.paused, level: st.mic_level };
-        rec.status = st;
+    let Some(st) = status else { return false };
+    let key = (st.elapsed.max(0.0) as u64, st.paused, (st.mic_level.clamp(0.0, 1.0) * 32.0).round() as u8);
+    let hud_changed = rec.last_hud != Some(key);
+    rec.status = st;
+    if hud_changed {
+        rec.last_hud = Some(key);
+        let mode = HudMode::Recording { elapsed: rec.status.elapsed, paused: rec.status.paused, level: rec.status.mic_level };
         set_hud(s, mode);
     }
-    tx.wake_after(std::time::Duration::from_millis(250));
-    true
+    false
 }
 
 pub fn pause_resume(s: &mut Ui) {
@@ -240,6 +246,7 @@ pub fn stop(s: &mut Ui, _tx: &mut Tx) {
     }
     rec.stopping = true;
     let slot = rec.recorder.clone();
+    let cancelled = rec.cancelled.clone();
     set_hud(s, HudMode::Saving);
     s.spawn(
         move || {
@@ -251,6 +258,10 @@ pub fn stop(s: &mut Ui, _tx: &mut Tx) {
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
             let rec = slot.lock().take();
+            if rec.is_none() {
+                // Signal a late-finishing `Recorder::start` to cancel and clean up instead of leaking.
+                cancelled.store(true, Ordering::Relaxed);
+            }
             rec.map(|r| r.stop())
         },
         |s, result, _tx| {
@@ -271,12 +282,21 @@ pub fn stop(s: &mut Ui, _tx: &mut Tx) {
                 }
                 Some(Err(e)) => {
                     if let Some(d) = dir {
-                        let _ = std::fs::remove_dir_all(d.path());
+                        std::thread::spawn(move || {
+                            let _ = std::fs::remove_dir_all(d.path());
+                        });
                     }
                     s.toast(ToastKind::Error, "Recording failed", e.to_string());
                     s.screen = Screen::Home;
                 }
-                None => s.screen = Screen::Home,
+                None => {
+                    if let Some(d) = dir {
+                        std::thread::spawn(move || {
+                            let _ = std::fs::remove_dir_all(d.path());
+                        });
+                    }
+                    s.screen = Screen::Home;
+                }
             }
         },
     );

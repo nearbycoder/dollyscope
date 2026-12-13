@@ -148,12 +148,12 @@ fn record_panel(s: &Ui, k: &Kit, b: &Brand, layer: &mut Vec<El>) -> El {
         ));
 
     // Keep the primary Record CTA pinned at the bottom so it stays reachable even at minimum window height.
-    let shortcut = rune::Chord::parse(&s.settings.record_shortcut).map(|c| c.label()).unwrap_or_default();
+    let shortcut = s.record_shortcut_label();
     let mut footer = col().w_full().padding(16.0).gap(10.0).border_sides([1.0, 0.0, 0.0, 0.0], b.line);
     if s.recording.is_some() || s.countdown.is_some() {
         footer = footer.child(chip("Recording…", Color::WHITE, b.tally).key("recording-chip"));
     } else {
-        footer = footer.child(record_button(b, "record", "Record", &shortcut, recording::begin));
+        footer = footer.child(record_button(b, "record", "Record", shortcut, recording::begin));
     }
     if s.perms.screen == capture::Permission::Unknown && cfg!(target_os = "macos") && !s.headless {
         footer = footer.child(
@@ -240,7 +240,13 @@ fn library(s: &Ui, k: &Kit, b: &Brand) -> El {
             .hover_fill(b.raised)
             .cursor(rune::Cursor::Pointer)
             .press_on_return()
-            .on_press(move |s: &mut Ui| s.open_editor(dir.clone()))
+            .on_press(move |s: &mut Ui| {
+                if s.recording.is_some() || s.countdown.is_some() {
+                    s.toast(ToastKind::Info, "Recording in progress", "Stop the recording to open a project.");
+                    return;
+                }
+                s.open_editor(dir.clone());
+            })
             .on_secondary_press(move |s: &mut Ui, _, _| s.confirm_delete = Some(dir2.clone()))
             .child(pic.child(duration_pill))
             .child(
@@ -257,7 +263,7 @@ fn library(s: &Ui, k: &Kit, b: &Brand) -> El {
                             .child(txt(&entry.title, 13.5, 650.0, b.ink).truncate())
                             .child(txt(format!("{} · {}", short_date(&entry.created_at), entry.source), 11.5, 400.0, b.muted).truncate()),
                     )
-                    .child(icon_button(b, &format!("rec-delete-{i}"), &icons::TRASH, "Move to trash", false, move |s, _| {
+                    .child(icon_button(b, &format!("rec-delete-{i}"), &icons::TRASH, &format!("Move {} to trash", entry.title), false, move |s, _| {
                         s.confirm_delete = Some(dir3.clone());
                     })),
             );
@@ -268,7 +274,7 @@ fn library(s: &Ui, k: &Kit, b: &Brand) -> El {
 }
 
 fn empty_state(s: &Ui, b: &Brand) -> El {
-    let shortcut = rune::Chord::parse(&s.settings.record_shortcut).map(|c| c.label()).unwrap_or_default();
+    let shortcut = s.record_shortcut_label();
     col()
         .key("library-empty")
         .w_full()
@@ -300,7 +306,7 @@ fn empty_state(s: &Ui, b: &Brand) -> El {
             .max_w(440.0)
             .wrap(),
         )
-        .child(row().gap(8.0).items_center().child(txt("Start or stop from anywhere with", 12.0, 400.0, b.faint)).child(keycap(b, &shortcut)))
+        .child(row().gap(8.0).items_center().child(txt("Start or stop from anywhere with", 12.0, 400.0, b.faint)).child(keycap(b, shortcut)))
 }
 
 fn short_date(rfc3339: &str) -> String {
@@ -315,26 +321,75 @@ fn short_date(rfc3339: &str) -> String {
     }
 }
 
-/// Loads library thumbnails into the image cache (once per recording).
+/// Loads library thumbnails into the image cache (once per recording), reading PNG bytes off the
+/// UI thread when running interactively.
 pub fn load_thumbnails(s: &mut Ui) {
-    let Some(cache) = &s.images else { return };
-    for e in &s.library {
-        let p = e.dir.path();
-        if !e.has_thumbnail || s.thumbs.contains_key(p) || s.failed_thumbs.contains(p) {
-            continue;
+    if s.images.is_none() {
+        return;
+    }
+    let pending: Vec<(std::path::PathBuf, std::path::PathBuf)> = s
+        .library
+        .iter()
+        .filter(|e| {
+            let p = e.dir.path();
+            e.has_thumbnail && !s.thumbs.contains_key(p) && !s.failed_thumbs.contains(p) && !s.loading_thumbs.contains(p)
+        })
+        .map(|e| (e.dir.path().to_path_buf(), e.dir.thumbnail()))
+        .collect();
+    if pending.is_empty() {
+        return;
+    }
+    if !s.headless && s.handle.is_some() {
+        for (dir, _) in &pending {
+            s.loading_thumbs.insert(dir.clone());
         }
-        match std::fs::read(e.dir.thumbnail()) {
+        s.spawn(
+            move || {
+                pending
+                    .into_iter()
+                    .map(|(dir, thumb)| {
+                        let bytes = match std::fs::read(&thumb) {
+                            Ok(b) => Some(b),
+                            Err(err) => {
+                                log::debug!("thumbnail {}: {err}", dir.display());
+                                None
+                            }
+                        };
+                        (dir, bytes)
+                    })
+                    .collect::<Vec<_>>()
+            },
+            |s, loaded, _| {
+                let Some(cache) = s.images.as_ref() else { return };
+                for (dir, bytes) in loaded {
+                    s.loading_thumbs.remove(&dir);
+                    match bytes {
+                        Some(b) => {
+                            let img = cache.load(b);
+                            s.thumbs.insert(dir, img);
+                        }
+                        None => {
+                            s.failed_thumbs.insert(dir);
+                        }
+                    }
+                }
+            },
+        );
+        return;
+    }
+    let Some(cache) = &s.images else { return };
+    for (dir, thumb) in pending {
+        match std::fs::read(&thumb) {
             Ok(bytes) => {
                 let img = cache.load(bytes);
-                s.thumbs.insert(p.to_path_buf(), img);
+                s.thumbs.insert(dir, img);
             }
             Err(err) => {
-                log::debug!("thumbnail {}: {err}", p.display());
-                s.failed_thumbs.insert(p.to_path_buf());
+                log::debug!("thumbnail {}: {err}", dir.display());
+                s.failed_thumbs.insert(dir);
             }
         }
     }
-    let _ = ToastKind::Info;
 }
 
 #[cfg(test)]

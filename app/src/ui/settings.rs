@@ -1,5 +1,7 @@
 //! Settings: general, recording, about & updates.
 
+use std::sync::OnceLock;
+
 use capture::Permission;
 use model::settings::ThemePreference;
 use rune::{El, col, el, icon, row};
@@ -11,15 +13,19 @@ use crate::theme::{Brand, icons};
 use crate::ui::widgets::*;
 use crate::ui::{REPO_URL, SITE_URL};
 
-const TABS: [(SettingsTab, &str); 3] = [(SettingsTab::General, "General"), (SettingsTab::Recording, "Recording"), (SettingsTab::About, "About")];
+const TABS: [(SettingsTab, &str, &str); 3] = [
+    (SettingsTab::General, "General", "settings-tab-general"),
+    (SettingsTab::Recording, "Recording", "settings-tab-recording"),
+    (SettingsTab::About, "About", "settings-tab-about"),
+];
 
 pub fn view(s: &Ui, k: &Kit, b: &Brand, _layer: &mut Vec<El>) -> El {
     let mut nav = col().key("settings-nav").w(196.0).gap(4.0).padding(14.0).role("tablist").label("Settings sections");
-    for (tab, label) in TABS {
+    for (tab, label, key) in TABS {
         let active = s.settings_tab == tab;
         nav = nav.child(
             row()
-                .key(format!("settings-tab-{}", label.to_lowercase()))
+                .key(key)
                 .role("tab")
                 .label(label)
                 .checked(active)
@@ -174,7 +180,7 @@ fn recording(s: &Ui, k: &Kit, b: &Brand) -> El {
                 .items_center()
                 .justify_between()
                 .child(col().gap(2.0).child(txt("Start / stop recording", 12.5, 500.0, b.ink)).child(txt("Works from any app.", 11.5, 400.0, b.muted)))
-                .child(keycap(b, &rune::Chord::parse(&s.settings.record_shortcut).map(|c| c.label()).unwrap_or_default())),
+                .child(keycap(b, s.record_shortcut_label())),
         )
         .child(section(b, "Video encoder"))
         .child(encoder_settings(s, b))
@@ -318,14 +324,13 @@ fn about(s: &Ui, k: &Kit, b: &Brand) -> El {
                 s.save_settings();
             },
         ))
-        .child(row().w_full().gap(12.0).items_center().justify_between().child(txt(status, 12.5, 500.0, b.muted).key("update-status")).child(button(
-            b,
-            "updates-check",
-            "Check for updates",
-            None,
-            false,
-            |s, _| crate::updater::check(s, true),
-        )));
+        .child(row().w_full().gap(12.0).items_center().justify_between().child(txt(status, 12.5, 500.0, b.muted).key("update-status")).child(
+            if matches!(s.update, UpdateState::Checking) || s.update_info.as_ref().is_some_and(|i| i.progress.is_some()) {
+                button_disabled(b, "updates-check", "Check for updates", None, false)
+            } else {
+                button(b, "updates-check", "Check for updates", None, false, |s, _| crate::updater::check(s, true))
+            },
+        ));
 
     if let Some(info) = &s.update_info {
         let url = info.url.clone();
@@ -400,8 +405,13 @@ fn about(s: &Ui, k: &Kit, b: &Brand) -> El {
                 .child(row().gap(8.0).items_center().child(icon(&icons::SHIELD, 16.0).color(b.good)).child(txt("Private by design", 13.0, 650.0, b.ink)))
                 .child(txt("No account. No telemetry. Recordings never leave your computer. Captions are transcribed on this computer.", 12.0, 400.0, b.muted).wrap()),
         )
-        .child(txt(format!("Built with Rune, wgpu and FFmpeg ({}, LGPL-2.1+, dynamically linked). Third-party notices are listed in THIRD_PARTY_NOTICES.md inside the app.", media::ffmpeg_version()), 11.5, 400.0, b.faint).wrap())
+        .child(txt(format!("Built with Rune, wgpu and FFmpeg ({}, LGPL-2.1+, dynamically linked). Third-party notices are listed in THIRD_PARTY_NOTICES.md inside the app.", cached_ffmpeg_version()), 11.5, 400.0, b.faint).wrap())
         .child(txt(format!("{} {openh264}", media::openh264::ATTRIBUTION), 11.5, 400.0, b.faint).wrap().key("about-openh264"))
+}
+
+fn cached_ffmpeg_version() -> &'static str {
+    static VER: OnceLock<String> = OnceLock::new();
+    VER.get_or_init(media::ffmpeg_version).as_str()
 }
 
 /// The release notes' first paragraph as plain text (the manifest carries Markdown).

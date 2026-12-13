@@ -15,6 +15,8 @@ use crate::spring::{FixedStepSpring, Spring, SpringState, smoothstep};
 
 /// Rate the camera is simulated and sampled at (output time).
 pub const CAMERA_RATE: f64 = 120.0;
+/// Maximum simulated duration (24 hours) so corrupt durations cannot OOM.
+const MAX_SIM_DURATION: f64 = 24.0 * 3600.0;
 
 /// Tunables for auto zoom.
 #[derive(Debug, Clone, Copy)]
@@ -64,18 +66,18 @@ fn activity(input: &InputLog, source_w: f32, source_h: f32) -> Vec<Act> {
     let inside = |x: f32, y: f32| x >= 0.0 && y >= 0.0 && x <= source_w && y <= source_h;
     let diag_sq = source_w * source_w + source_h * source_h;
     let mut key_cursor_hint = 0usize;
+    let mut act_ptr = 0usize;
+    let mut click_ptr = 0usize;
 
     for k in &input.keys {
         // Pure modifier taps and shortcuts don't move the camera; typing does.
         if k.mods.any_command() {
             continue;
         }
-        let near_change = nearest_activity(&input.activity, k.t, 0.6).filter(|a| a.amount < 0.25);
-        let click_idx = input.clicks.partition_point(|c| c.t <= k.t);
-        let last_click = click_idx.checked_sub(1).map(|i| &input.clicks[i]).filter(|c| k.t - c.t < 30.0);
+        let near_change = nearest_activity_hint(&input.activity, k.t, 0.6, &mut act_ptr).filter(|a| a.amount < 0.25);
         let (x, y) = if let Some(a) = near_change {
             a.center()
-        } else if let Some(c) = last_click {
+        } else if let Some(c) = last_click_hint(&input.clicks, k.t, 30.0, &mut click_ptr) {
             (c.x, c.y)
         } else if let Some(p) = input.cursor_at_hint(k.t, &mut key_cursor_hint) {
             p
@@ -116,9 +118,31 @@ fn activity(input: &InputLog, source_w: f32, source_h: f32) -> Vec<Act> {
     acts
 }
 
-fn nearest_activity(regions: &[ActivityRegion], t: f64, window: f64) -> Option<ActivityRegion> {
-    let i = regions.partition_point(|a| a.t < t - window);
+fn nearest_activity_hint(regions: &[ActivityRegion], t: f64, window: f64, hint: &mut usize) -> Option<ActivityRegion> {
+    let lo_t = t - window;
+    let mut i = (*hint).min(regions.len());
+    if i > 0 && regions[i - 1].t >= lo_t {
+        i = regions.partition_point(|a| a.t < lo_t);
+    } else {
+        while i < regions.len() && regions[i].t < lo_t {
+            i += 1;
+        }
+    }
+    *hint = i;
     regions[i..].iter().take_while(|a| a.t <= t + window).filter(|a| a.amount > 0.0).min_by(|a, b| (a.t - t).abs().total_cmp(&(b.t - t).abs())).copied()
+}
+
+fn last_click_hint<'a>(clicks: &'a [model::Click], t: f64, max_age: f64, hint: &mut usize) -> Option<&'a model::Click> {
+    let mut i = (*hint).min(clicks.len());
+    if i > 0 && clicks[i - 1].t > t {
+        i = clicks.partition_point(|c| c.t <= t);
+    } else {
+        while i < clicks.len() && clicks[i].t <= t {
+            i += 1;
+        }
+    }
+    *hint = i;
+    i.checked_sub(1).map(|idx| &clicks[idx]).filter(|c| t - c.t < max_age)
 }
 
 /// Proposes zoom segments from the input log. Each covers a burst of nearby activity and holds for
@@ -176,13 +200,26 @@ pub fn auto_segments(input: &InputLog, source_w: u32, source_h: u32, duration: f
 /// Replaces the project's auto segments with fresh ones, keeping manual ones.
 pub fn regenerate_auto(zoom: &mut ZoomSettings, input: &InputLog, source_w: u32, source_h: u32, duration: f64) {
     zoom.segments.retain(|s| s.origin == ZoomOrigin::Manual);
+    let manual_count = zoom.segments.len();
     let level = zoom.level;
-    for seg in auto_segments(input, source_w, source_h, duration, level, &AutoZoomParams::default()) {
+    let params = AutoZoomParams { hold: zoom.idle_out, ..AutoZoomParams::default() };
+    let proposed = auto_segments(input, source_w, source_h, duration, level, &params);
+    if zoom.next_id == 0 || zoom.next_id.checked_add(proposed.len() as u32).is_none() {
+        zoom.renumber_ids();
+    }
+    let mut added = false;
+    for mut seg in proposed {
         // Don't stack an auto zoom on top of a manual one.
-        if zoom.segments.iter().any(|m| m.origin == ZoomOrigin::Manual && m.start < seg.end && seg.start < m.end) {
+        if zoom.segments[..manual_count].iter().any(|m| m.start < seg.end && seg.start < m.end) {
             continue;
         }
-        zoom.add(seg);
+        seg.id = zoom.next_id;
+        zoom.next_id = zoom.next_id.saturating_add(1);
+        zoom.segments.push(seg);
+        added = true;
+    }
+    if added {
+        zoom.segments.sort_by(|a, b| a.start.total_cmp(&b.start));
     }
 }
 
@@ -237,9 +274,17 @@ pub fn clamp_center(canvas: &Canvas, zoom: f64, cx: f64, cy: f64) -> (f64, f64) 
     ClampBounds::new(canvas).clamp(zoom, cx, cy)
 }
 
+#[derive(Debug, Clone, Copy)]
+struct CameraSample {
+    zoom: f64,
+    ln_zoom: f64,
+    cx: f64,
+    cy: f64,
+}
+
 #[derive(Debug, Clone)]
 pub struct CameraTrack {
-    samples: Vec<View>,
+    samples: Vec<CameraSample>,
 }
 
 /// Fraction of the view kept as a calm zone: the pointer can move inside it without the camera
@@ -249,14 +294,17 @@ const COMFORT: f64 = 0.62;
 impl CameraTrack {
     /// A camera that never moves (auto zoom off and no segments).
     pub fn still(canvas: &Canvas) -> Self {
-        Self { samples: vec![View { zoom: 1.0, cx: canvas.width * 0.5, cy: 0.5 }] }
+        Self { samples: vec![CameraSample { zoom: 1.0, ln_zoom: 0.0, cx: canvas.width * 0.5, cy: 0.5 }] }
     }
 
     pub fn simulate(canvas: &Canvas, zoom: &ZoomSettings, input: &InputLog, cursor: &CursorTrack, edit: &EditMap) -> Self {
-        let segments: Vec<&ZoomSegment> = zoom.active().collect();
-        let duration = edit.out_duration();
-        if segments.is_empty() || duration <= 0.0 {
+        let mut segments: Vec<&ZoomSegment> = zoom.active().collect();
+        let duration = edit.out_duration().min(MAX_SIM_DURATION);
+        if segments.is_empty() || !duration.is_finite() || duration <= 0.0 {
             return Self::still(canvas);
+        }
+        if !segments.is_sorted_by(|a, b| a.start <= b.start) {
+            segments.sort_by(|a, b| a.start.total_cmp(&b.start));
         }
         let response = zoom.speed.response();
         let dt = 1.0 / CAMERA_RATE;
@@ -264,7 +312,7 @@ impl CameraTrack {
         // The camera starts moving before a segment so it has mostly arrived when it begins.
         let lead = 0.45 * response;
         let (sw, sh) = (canvas.source_w as f32, canvas.source_h as f32);
-        let acts = activity(input, sw, sh);
+        let acts = if segments.iter().any(|s| matches!(s.focus, ZoomFocus::Follow)) { activity(input, sw, sh) } else { Vec::new() };
         let clamp = ClampBounds::new(canvas);
 
         let home = (canvas.width * 0.5, 0.5);
@@ -386,9 +434,10 @@ impl CameraTrack {
                 fixed_spring.step_state(&mut cx, target_c.0);
                 fixed_spring.step_state(&mut cy, target_c.1);
             }
-            let z = if lz.x <= 0.0 { 1.0 } else { lz.x.exp() };
+            let ln_z = lz.x.max(0.0);
+            let z = if ln_z == 0.0 { 1.0 } else { ln_z.exp() };
             let (vx, vy) = clamp.clamp(z, cx.x, cy.x);
-            samples.push(View { zoom: z, cx: vx, cy: vy });
+            samples.push(CameraSample { zoom: z, ln_zoom: ln_z, cx: vx, cy: vy });
         }
         Self { samples }
     }
@@ -396,14 +445,15 @@ impl CameraTrack {
     /// The view at output time `t`, interpolated between samples.
     pub fn at(&self, t: f64) -> View {
         if self.samples.len() == 1 {
-            return self.samples[0];
+            let s = self.samples[0];
+            return View { zoom: s.zoom, cx: s.cx, cy: s.cy };
         }
         let f = (t * CAMERA_RATE).max(0.0);
         let i = (f.floor() as usize).min(self.samples.len() - 1);
         let j = (i + 1).min(self.samples.len() - 1);
         let k = (f - i as f64).clamp(0.0, 1.0);
         let (a, b) = (self.samples[i], self.samples[j]);
-        let zoom = if (a.zoom - b.zoom).abs() <= 1e-12 { a.zoom } else { (a.zoom.ln() + (b.zoom.ln() - a.zoom.ln()) * k).exp() };
+        let zoom = if (a.ln_zoom - b.ln_zoom).abs() <= 1e-12 { a.zoom } else { (a.ln_zoom + (b.ln_zoom - a.ln_zoom) * k).exp() };
         View { zoom, cx: a.cx + (b.cx - a.cx) * k, cy: a.cy + (b.cy - a.cy) * k }
     }
 

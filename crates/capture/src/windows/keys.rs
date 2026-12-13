@@ -3,6 +3,8 @@
 
 use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -39,15 +41,20 @@ thread_local! {
 
 pub fn key_listener(cb: Callback) -> Option<Box<dyn KeyListener>> {
     let (ready_tx, ready_rx) = channel();
-    let thread = std::thread::Builder::new().name("dollyscope-keys".into()).spawn(move || run_hook(cb, ready_tx)).ok()?;
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let cancelled2 = cancelled.clone();
+    let thread = std::thread::Builder::new().name("dollyscope-keys".into()).spawn(move || run_hook(cb, ready_tx, cancelled2)).ok()?;
     match ready_rx.recv_timeout(Duration::from_secs(2)) {
         Ok(Some(thread_id)) => Some(Box::new(WinKeys { thread_id, thread: Some(thread) })),
         Ok(None) => {
             let _ = thread.join();
             None
         }
-        // Not seen in practice; the thread is left to finish on its own rather than block here.
-        Err(_) => None,
+        // Signal the thread to exit cleanly so a late startup never leaves an orphaned global hook.
+        Err(_) => {
+            cancelled.store(true, Ordering::Release);
+            None
+        }
     }
 }
 
@@ -80,7 +87,10 @@ impl Drop for WinKeys {
     }
 }
 
-fn run_hook(cb: Callback, ready: Sender<Option<u32>>) {
+fn run_hook(cb: Callback, ready: Sender<Option<u32>>, cancelled: Arc<AtomicBool>) {
+    if cancelled.load(Ordering::Acquire) {
+        return;
+    }
     let mut msg = MSG::default();
     // SAFETY: creates this thread's message queue (so WM_QUIT can be posted to it) and removes
     // nothing.
@@ -95,7 +105,12 @@ fn run_hook(cb: Callback, ready: Sender<Option<u32>>) {
         return;
     };
     // SAFETY: no arguments.
-    let _ = ready.send(Some(unsafe { GetCurrentThreadId() }));
+    let sent = ready.send(Some(unsafe { GetCurrentThreadId() })).is_ok();
+    if !sent || cancelled.load(Ordering::Acquire) {
+        let _ = unsafe { UnhookWindowsHookEx(hook) };
+        CALLBACK.set(None);
+        return;
+    }
     // Low-level hooks are called through this thread's message loop. GetMessageW returns 0 for
     // WM_QUIT and -1 on error.
     // SAFETY: `msg` is ours to fill and read.

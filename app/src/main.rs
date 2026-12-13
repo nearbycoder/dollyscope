@@ -56,20 +56,31 @@ fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     if let Some(min) = s.toasts.iter().map(|t| t.until).reduce(f64::min) {
         tx.wake_after(std::time::Duration::from_secs_f64((min - clock).max(0.05)));
     }
+    let mut save_err = None;
     if let Some(ed) = s.editor.as_mut() {
-        if let Some(pb) = &ed.playback {
-            ed.playhead = pb.now();
-            if pb.finished() {
-                ed.playback = None;
+        if s.screen == Screen::Editor {
+            if let Some(pb) = &ed.playback {
+                ed.playhead = pb.now();
+                if pb.finished() {
+                    ed.playback = None;
+                }
+                tx.wake_after(std::time::Duration::from_millis(16));
+                changed = true;
             }
-            tx.wake_after(std::time::Duration::from_millis(16));
-            changed = true;
+            ed.request_preview();
         }
-        ed.request_preview();
         if ed.dirty_since.is_some() {
-            ed.save_if_idle();
-            tx.wake_after(std::time::Duration::from_millis(400));
+            save_err = ed.save_if_idle();
+            if ed.dirty_since.is_some() {
+                tx.wake_after(std::time::Duration::from_millis(400));
+            } else {
+                changed = true;
+            }
         }
+    }
+    if let Some(err) = save_err {
+        s.toast(ToastKind::Error, "Couldn't save changes", err);
+        changed = true;
     }
     if let Some(p) = &s.export.progress
         && s.export.result.is_none()
@@ -78,7 +89,11 @@ fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         tx.wake_after(std::time::Duration::from_millis(100));
         changed = true;
     }
-    if s.images.is_some() && s.library.iter().any(|e| e.has_thumbnail && !s.thumbs.contains_key(e.dir.path()) && !s.failed_thumbs.contains(e.dir.path())) {
+    if s.images.is_some()
+        && s.library.iter().any(|e| {
+            e.has_thumbnail && !s.thumbs.contains_key(e.dir.path()) && !s.failed_thumbs.contains(e.dir.path()) && !s.loading_thumbs.contains(e.dir.path())
+        })
+    {
         ui::home::load_thumbnails(s);
         changed = true;
     }
@@ -86,17 +101,23 @@ fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     changed
 }
 
+fn modal_or_onboarding(s: &Ui) -> bool {
+    s.screen == Screen::Onboarding || s.export.open || s.confirm_delete.is_some()
+}
+
 fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    match &ev.key {
-        rune::Key::Command(',') => {
-            s.screen = Screen::Settings;
-            return true;
+    if !modal_or_onboarding(s) {
+        match &ev.key {
+            rune::Key::Command(',') => {
+                s.open_settings(None);
+                return true;
+            }
+            rune::Key::Command('n') if s.screen != Screen::Editor => {
+                recording::begin(s, tx);
+                return true;
+            }
+            _ => {}
         }
-        rune::Key::Command('n') if s.screen != Screen::Editor => {
-            recording::begin(s, tx);
-            return true;
-        }
-        _ => {}
     }
     if s.screen == Screen::Editor && ui::editor::on_key(s, ev, tx) {
         return true;
@@ -162,23 +183,35 @@ pub fn tray_menu(recording: bool) -> Vec<TrayItem> {
 fn menu_items() -> Vec<MenuItem<Ui>> {
     vec![
         MenuItem::about("About Dollyscope", |s: &mut Ui, _| {
-            s.screen = Screen::Settings;
-            s.settings_tab = SettingsTab::About;
+            if !modal_or_onboarding(s) {
+                s.open_settings(Some(SettingsTab::About));
+            }
         })
         .id("about"),
-        MenuItem::new("Settings…", |s: &mut Ui, _| s.screen = Screen::Settings).id("settings").key_equivalent("cmd+,".parse().expect("chord")),
+        MenuItem::new("Settings…", |s: &mut Ui, _| {
+            if !modal_or_onboarding(s) {
+                s.open_settings(None);
+            }
+        })
+        .id("settings")
+        .key_equivalent("cmd+,".parse().expect("chord")),
         MenuItem::new("Check for Updates…", |s: &mut Ui, _| {
-            s.screen = Screen::Settings;
-            s.settings_tab = SettingsTab::About;
-            crate::updater::check(s, true);
+            if !modal_or_onboarding(s) {
+                s.open_settings(Some(SettingsTab::About));
+                crate::updater::check(s, true);
+            }
         })
         .id("check-updates"),
-        MenuItem::new("New Recording", |s: &mut Ui, tx| recording::begin(s, tx))
-            .id("new-recording")
-            .menu("File")
-            .key_equivalent("cmd+n".parse().expect("chord")),
+        MenuItem::new("New Recording", |s: &mut Ui, tx| {
+            if !modal_or_onboarding(s) {
+                recording::begin(s, tx);
+            }
+        })
+        .id("new-recording")
+        .menu("File")
+        .key_equivalent("cmd+n".parse().expect("chord")),
         MenuItem::new("Export…", |s: &mut Ui, _| {
-            if s.editor.is_some() {
+            if s.screen == Screen::Editor && s.editor.is_some() && s.confirm_delete.is_none() {
                 s.export.open = true;
             }
         })
@@ -384,20 +417,26 @@ fn main() {
     let _ = rune_notify::register(&rune_notify::Identity::new(APP_ID, "Dollyscope"));
     rune::prewarm_gpu();
 
-    rune::run_windows(|displays| {
+    let record_shortcut = {
+        let saved = model::AppSettings::load(&paths::Paths::system().settings_file()).record_shortcut;
+        if rune::Chord::parse(&saved).is_ok() { saved } else { "mod+shift+2".into() }
+    };
+    rune::run_windows(move |displays| {
         let mut app = App::new(spec())
             .app_id(APP_ID)
             .titlebar(rune::Titlebar::new(52.0))
             .keep_running()
             .on_open_files(on_open_files)
-            .global_shortcut("mod+shift+2", |s: &mut Ui, tx: &mut Tx| recording::toggle(s, tx));
+            .global_shortcut(&record_shortcut, |s: &mut Ui, tx: &mut Tx| recording::toggle(s, tx));
         for item in menu_items() {
             app = app.menu_item(item);
         }
         let handle = app.handle();
 
         let hud = app.overlay(
-            OverlaySpec { margin: 14.0, interactive: true, ..OverlaySpec::new("Dollyscope recording", (480.0, 60.0), ui::hud::view) }
+            OverlaySpec::new("Dollyscope recording", (480.0, 60.0), ui::hud::view)
+                .margin(14.0)
+                .interactive(true)
                 .options(OverlayOptions { exclude_from_capture: true, ..Default::default() }),
             ui::hud::Hud { app: Some(handle.clone()), ..Default::default() },
         );
@@ -408,7 +447,8 @@ fn main() {
             let mut picker = ui::hud::Picker::new(d.native_bounds());
             picker.app = Some(handle.clone());
             let ov = app.overlay(
-                OverlaySpec { interactive: true, ..OverlaySpec::new("Dollyscope area", (800.0, 600.0), ui::hud::picker_view) }
+                OverlaySpec::new("Dollyscope area", (800.0, 600.0), ui::hud::picker_view)
+                    .interactive(true)
                     .options(OverlayOptions {
                         display: target,
                         placement: Some(rune::OverlayPlacement::FullScreen),

@@ -698,6 +698,7 @@ pub(crate) struct Scaler {
     plan: Option<((u32, u32, u32, u32), Plan)>,
     tmp: Vec<u8>,
     acc: Vec<u32>,
+    last_dst: Option<(u32, u32, Rect)>,
 }
 
 impl Scaler {
@@ -749,6 +750,25 @@ fn copy(src: &Image, dst: &mut ImageMut, swap_rb: bool) {
 
 fn box_shrink(src: &Image, dst: &mut ImageMut, k: usize, swap_rb: bool) {
     let (dw, dh) = (dst.width as usize, dst.height as usize);
+    if k == 2 {
+        for y in 0..dh {
+            let r0 = &src.data[(y * 2) * src.stride..(y * 2) * src.stride + dw * 8];
+            let r1 = &src.data[(y * 2 + 1) * src.stride..(y * 2 + 1) * src.stride + dw * 8];
+            let out = &mut dst.data[y * dst.stride..y * dst.stride + dw * 4];
+            for ((px, p), q) in out.chunks_exact_mut(4).zip(r0.chunks_exact(8)).zip(r1.chunks_exact(8)) {
+                let c0 = ((p[0] as u32 + p[4] as u32 + q[0] as u32 + q[4] as u32 + 2) >> 2) as u8;
+                let c1 = ((p[1] as u32 + p[5] as u32 + q[1] as u32 + q[5] as u32 + 2) >> 2) as u8;
+                let c2 = ((p[2] as u32 + p[6] as u32 + q[2] as u32 + q[6] as u32 + 2) >> 2) as u8;
+                let c3 = ((p[3] as u32 + p[7] as u32 + q[3] as u32 + q[7] as u32 + 2) >> 2) as u8;
+                if swap_rb {
+                    px.copy_from_slice(&[c2, c1, c0, c3]);
+                } else {
+                    px.copy_from_slice(&[c0, c1, c2, c3]);
+                }
+            }
+        }
+        return;
+    }
     let (n, half) = ((k * k) as u32, (k * k / 2) as u32);
     for y in 0..dh {
         let out = &mut dst.data[y * dst.stride..y * dst.stride + dw * 4];
@@ -776,32 +796,45 @@ fn box_shrink(src: &Image, dst: &mut ImageMut, k: usize, swap_rb: bool) {
 }
 
 fn area(src: &Image, dst: &mut ImageMut, h: &Axis, v: &Axis, tmp: &mut Vec<u8>, acc: &mut Vec<u32>, swap_rb: bool) {
-    let (sh, dw, dh) = (src.height as usize, dst.width as usize, dst.height as usize);
+    let (dw, dh) = (dst.width as usize, dst.height as usize);
     let row = dw * 4;
-    // Horizontal pass: every source row to the output width.
-    tmp.resize(row * sh, 0);
-    for y in 0..sh {
-        let s = &src.data[y * src.stride..];
-        let t = &mut tmp[y * row..(y + 1) * row];
-        for (x, &(start, off, n)) in h.spans.iter().enumerate() {
-            let mut a = [0u32; 4];
-            for (i, &w) in h.weights[off..off + n].iter().enumerate() {
-                let p = &s[(start + i) * 4..(start + i) * 4 + 4];
+    // Rolling ring buffer of horizontally scaled source rows: keeps only the rows in the active
+    // vertical span (~24 KB instead of a 22 MB full-frame intermediate).
+    let slots = v.spans.iter().take(dh).map(|&(_, _, n)| n).max().unwrap_or(1).max(1);
+    let ring_bytes = row * slots;
+    if tmp.len() != ring_bytes {
+        tmp.resize(ring_bytes, 0);
+    }
+    if acc.len() != row {
+        acc.resize(row, 0);
+    }
+    let mut next_src_y = 0usize;
+    for (y, &(start, off, n)) in v.spans.iter().enumerate().take(dh) {
+        if next_src_y < start {
+            next_src_y = start;
+        }
+        while next_src_y < start + n {
+            let s = &src.data[next_src_y * src.stride..];
+            let slot = next_src_y % slots;
+            let t = &mut tmp[slot * row..(slot + 1) * row];
+            for (x, &(hx, hoff, hn)) in h.spans.iter().enumerate() {
+                let mut a = [0u32; 4];
+                for (i, &w) in h.weights[hoff..hoff + hn].iter().enumerate() {
+                    let p = &s[(hx + i) * 4..(hx + i) * 4 + 4];
+                    for c in 0..4 {
+                        a[c] += w * p[c] as u32;
+                    }
+                }
                 for c in 0..4 {
-                    a[c] += w * p[c] as u32;
+                    t[x * 4 + c] = ((a[c] + ONE / 2) >> 14) as u8;
                 }
             }
-            for c in 0..4 {
-                t[x * 4 + c] = ((a[c] + ONE / 2) >> 14) as u8;
-            }
+            next_src_y += 1;
         }
-    }
-    // Vertical pass: weighted sums of the horizontally scaled rows (with optional R/B swap fused).
-    acc.resize(row, 0);
-    for (y, &(start, off, n)) in v.spans.iter().enumerate().take(dh) {
         acc.fill(0);
         for (j, &w) in v.weights[off..off + n].iter().enumerate() {
-            let t = &tmp[(start + j) * row..(start + j + 1) * row];
+            let slot = (start + j) % slots;
+            let t = &tmp[slot * row..(slot + 1) * row];
             for (a, &p) in acc.iter_mut().zip(t) {
                 *a += w * p as u32;
             }
@@ -827,10 +860,16 @@ fn area(src: &Image, dst: &mut ImageMut, h: &Axis, v: &Axis, tmp: &mut Vec<u8>, 
 /// smaller than its size says.
 pub(crate) fn compose(scaler: &mut Scaler, src: &Image, p: &Placement, canvas: &mut Vec<u8>, out_w: u32, out_h: u32, swap_rb: bool) -> bool {
     let stride = out_w as usize * 4;
-    canvas.resize(stride * out_h as usize, 0);
-    if p.dst != Rect::new(0, 0, out_w, out_h) {
+    let need = stride * out_h as usize;
+    let resized = canvas.len() != need;
+    if resized {
+        canvas.resize(need, 0);
+    }
+    let key = (out_w, out_h, p.dst);
+    if p.dst != Rect::new(0, 0, out_w, out_h) && (resized || scaler.last_dst != Some(key)) {
         canvas.fill(0);
     }
+    scaler.last_dst = Some(key);
     if p.dst.is_empty() {
         return true;
     }
@@ -985,6 +1024,52 @@ pub(crate) fn first_frame_time(now: f64, frames: usize, rate: u32) -> f64 {
 /// Peak absolute sample (the level meter).
 pub(crate) fn peak(samples: &[f32]) -> f32 {
     samples.iter().fold(0.0f32, |m, s| m.max(s.abs()))
+}
+
+/// Fused single-pass F32LE byte decode + NaN/Inf sanitize + channel remix into `out`, returning
+/// the peak absolute amplitude of the appended samples.
+pub(crate) fn remix_f32le_into(bytes: &[u8], from: usize, to: usize, out: &mut Vec<f32>) -> f32 {
+    if from == 0 || to == 0 {
+        return 0.0;
+    }
+    let frame_bytes = from * 4;
+    let frames = bytes.len() / frame_bytes;
+    if frames == 0 {
+        return 0.0;
+    }
+    let read_f32 = |chunk: &[u8]| {
+        let s = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        if s.is_finite() { s } else { 0.0 }
+    };
+    out.reserve(frames * to);
+    let mut max_peak = 0.0f32;
+    if from == to {
+        for b in bytes[..frames * frame_bytes].chunks_exact(4) {
+            let s = read_f32(b);
+            max_peak = max_peak.max(s.abs());
+            out.push(s);
+        }
+    } else if to == 1 {
+        let inv = 1.0 / from as f32;
+        for frame in bytes[..frames * frame_bytes].chunks_exact(frame_bytes) {
+            let mut sum = 0.0f32;
+            for b in frame.chunks_exact(4) {
+                sum += read_f32(b);
+            }
+            let s = sum * inv;
+            max_peak = max_peak.max(s.abs());
+            out.push(s);
+        }
+    } else {
+        for frame in bytes[..frames * frame_bytes].chunks_exact(frame_bytes) {
+            let l = read_f32(&frame[0..4]);
+            let r = if from >= 2 { read_f32(&frame[4..8]) } else { l };
+            max_peak = max_peak.max(l.abs()).max(r.abs());
+            out.push(l);
+            out.push(r);
+        }
+    }
+    max_peak
 }
 
 // ---- X11 state masks ----
@@ -1413,6 +1498,11 @@ mod tests {
         assert!(remix(&[0.1, 0.2], 0, 2).is_empty() && remix(&[0.1], 1, 0).is_empty());
         assert_eq!(peak(&[0.1, -0.8, 0.5]), 0.8);
         assert_eq!(peak(&[]), 0.0);
+        // Fused F32LE decode + remix + peak matches the two-step path.
+        let mut fused = Vec::new();
+        let p = remix_f32le_into(&bytes, 2, 2, &mut fused);
+        assert_eq!(fused, vec![0.5, -0.25, 0.0, 0.0]);
+        assert!((p - 0.5).abs() < 1e-6);
     }
 
     #[test]

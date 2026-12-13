@@ -6,7 +6,8 @@ import { url, REPO_URL } from '../lib/site';
 <Base title="Scene not found | Dollyscope" description="This page isn’t in the final cut." path="404/" noindex>
   <section class="nf" aria-labelledby="nf-title">
     <div class="wrap nf__inner">
-      <div class="nf__leader" aria-hidden="true">
+      <div class="nf__leader" data-loop aria-hidden="true">
+        <span class="nf__sweep"></span>
         <span class="nf__ring"></span>
         <span class="nf__cross"></span>
         <span class="nf__num">404</span>
@@ -36,20 +37,21 @@ import { url, REPO_URL } from '../lib/site';
     gap: clamp(32px, 6vw, 88px);
     align-items: center;
   }
-  @property --nf-sweep {
-    syntax: '<angle>';
-    inherits: false;
-    initial-value: 0deg;
-  }
   .nf__leader {
     position: relative;
     width: clamp(180px, 24vw, 300px);
     aspect-ratio: 1;
     border-radius: 50%;
+    overflow: hidden;
     display: grid;
     place-items: center;
-    background: conic-gradient(from var(--nf-sweep), color-mix(in srgb, var(--ink) 16%, transparent) 0 25%, var(--stage-3) 0);
+    background: var(--stage-3);
     border: 1px solid var(--line-strong);
+  }
+  .nf__sweep {
+    position: absolute;
+    inset: 0;
+    background: conic-gradient(from 0deg, color-mix(in srgb, var(--ink) 16%, transparent) 0 25%, transparent 0);
   }
   .nf__ring {
     position: absolute;
@@ -87,13 +89,13 @@ import { url, REPO_URL } from '../lib/site';
     margin-top: 28px;
   }
   @media (prefers-reduced-motion: no-preference) {
-    .nf__leader {
+    .nf__sweep {
       animation: nf-spin 4s linear infinite;
     }
   }
   @keyframes nf-spin {
     to {
-      --nf-sweep: 360deg;
+      transform: rotate(360deg);
     }
   }
   @media (max-width: 720px) {

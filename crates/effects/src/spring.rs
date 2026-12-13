@@ -18,14 +18,14 @@ impl Spring {
 
     /// Advances position `x` with velocity `v` toward `target` by `dt` seconds.
     pub fn step(&self, x: f64, v: f64, target: f64, dt: f64) -> (f64, f64) {
-        if dt <= 0.0 {
+        if !dt.is_finite() || dt <= 0.0 {
             return (x, v);
         }
-        if self.response <= 1e-6 {
+        if !self.response.is_finite() || self.response <= 1e-6 {
             return (target, 0.0);
         }
         let w = std::f64::consts::TAU / self.response;
-        let z = self.damping.max(0.0);
+        let z = if self.damping.is_finite() { self.damping.max(0.0) } else { 1.0 };
         let a = x - target;
         if (z - 1.0).abs() < 1e-6 {
             // Critically damped: x(t) = target + (a + b t) e^{-wt}, b = v + w a.
@@ -55,74 +55,53 @@ impl Spring {
     }
 }
 
-/// A [`Spring`] precomputed for a fixed time step `dt`, avoiding repeated `exp`/`sin_cos`/`sqrt`
-/// calls in tight simulation loops (120 Hz camera, 240 Hz cursor).
+/// A [`Spring`] precomputed for a fixed time step `dt` as a branchless 2×2 state-transition matrix,
+/// avoiding repeated `exp`/`sin_cos`/`sqrt` calls and enum dispatch in tight simulation loops
+/// (120 Hz camera, 240 Hz cursor).
 #[derive(Debug, Clone, Copy)]
 pub struct FixedStepSpring {
-    kind: FixedStepKind,
-}
-
-#[derive(Debug, Clone, Copy)]
-enum FixedStepKind {
-    Noop,
-    Snap,
-    Critical { w: f64, dt: f64, e: f64 },
-    Underdamped { zw: f64, wd: f64, inv_wd: f64, e: f64, s: f64, c: f64 },
-    Overdamped { r1: f64, r2: f64, inv_dr: f64, e1: f64, e2: f64 },
+    m00: f64,
+    m01: f64,
+    m10: f64,
+    m11: f64,
 }
 
 impl FixedStepSpring {
     pub fn new(spring: Spring, dt: f64) -> Self {
-        if dt <= 0.0 {
-            return Self { kind: FixedStepKind::Noop };
+        if !dt.is_finite() || dt <= 0.0 {
+            return Self { m00: 1.0, m01: 0.0, m10: 0.0, m11: 1.0 };
         }
-        if spring.response <= 1e-6 {
-            return Self { kind: FixedStepKind::Snap };
+        if !spring.response.is_finite() || spring.response <= 1e-6 {
+            return Self { m00: 0.0, m01: 0.0, m10: 0.0, m11: 0.0 };
         }
         let w = std::f64::consts::TAU / spring.response;
-        let z = spring.damping.max(0.0);
-        let kind = if (z - 1.0).abs() < 1e-6 {
-            FixedStepKind::Critical { w, dt, e: (-w * dt).exp() }
+        let z = if spring.damping.is_finite() { spring.damping.max(0.0) } else { 1.0 };
+        if (z - 1.0).abs() < 1e-6 {
+            let e = (-w * dt).exp();
+            let wdt = w * dt;
+            Self { m00: (1.0 + wdt) * e, m01: dt * e, m10: -w * wdt * e, m11: (1.0 - wdt) * e }
         } else if z < 1.0 {
             let wd = w * (1.0 - z * z).sqrt();
             let zw = z * w;
             let e = (-zw * dt).exp();
             let (s, c) = (wd * dt).sin_cos();
-            FixedStepKind::Underdamped { zw, wd, inv_wd: 1.0 / wd, e, s, c }
+            let s_over_wd = s / wd;
+            let zw_s_over_wd = zw * s_over_wd;
+            Self { m00: e * (c + zw_s_over_wd), m01: e * s_over_wd, m10: -e * (w * w) * s_over_wd, m11: e * (c - zw_s_over_wd) }
         } else {
             let d = w * (z * z - 1.0).sqrt();
             let r1 = -z * w + d;
             let r2 = -z * w - d;
-            FixedStepKind::Overdamped { r1, r2, inv_dr: 1.0 / (r2 - r1), e1: (r1 * dt).exp(), e2: (r2 * dt).exp() }
-        };
-        Self { kind }
+            let inv_dr = 1.0 / (r2 - r1);
+            let (e1, e2) = ((r1 * dt).exp(), (r2 * dt).exp());
+            Self { m00: (r2 * e1 - r1 * e2) * inv_dr, m01: (e2 - e1) * inv_dr, m10: r1 * r2 * (e1 - e2) * inv_dr, m11: (r2 * e2 - r1 * e1) * inv_dr }
+        }
     }
 
     #[inline]
     pub fn step(&self, x: f64, v: f64, target: f64) -> (f64, f64) {
-        match self.kind {
-            FixedStepKind::Noop => (x, v),
-            FixedStepKind::Snap => (target, 0.0),
-            FixedStepKind::Critical { w, dt, e } => {
-                let a = x - target;
-                let b = v + w * a;
-                let ab = a + b * dt;
-                (target + ab * e, (b - w * ab) * e)
-            }
-            FixedStepKind::Underdamped { zw, wd, inv_wd, e, s, c } => {
-                let a = x - target;
-                let b = (v + zw * a) * inv_wd;
-                let nx = target + e * (a * c + b * s);
-                let nv = e * ((b * wd - zw * a) * c - (a * wd + zw * b) * s);
-                (nx, nv)
-            }
-            FixedStepKind::Overdamped { r1, r2, inv_dr, e1, e2 } => {
-                let a = x - target;
-                let c2 = (v - r1 * a) * inv_dr;
-                let c1 = a - c2;
-                (target + c1 * e1 + c2 * e2, c1 * r1 * e1 + c2 * r2 * e2)
-            }
-        }
+        let a = x - target;
+        (target + self.m00 * a + self.m01 * v, self.m10 * a + self.m11 * v)
     }
 
     #[inline]

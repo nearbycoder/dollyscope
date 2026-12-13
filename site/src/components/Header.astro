@@ -47,8 +47,14 @@ const links = [
           <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path></svg>
         </summary>
         <nav class="menu__panel" aria-label="Menu">
-          {links.map((l) => <a href={l.href}>{l.label}</a>)}
-          <a href={url('download/')}>Download</a>
+          {
+            links.map((l) => (
+              <a href={l.href} aria-current={current === l.key ? 'page' : undefined}>
+                {l.label}
+              </a>
+            ))
+          }
+          <a href={url('download/')} aria-current={current === 'download' ? 'page' : undefined}>Download</a>
           <a href={REPO_URL} rel="noopener">View source on GitHub</a>
         </nav>
       </details>

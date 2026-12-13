@@ -40,6 +40,8 @@ impl ProjectDir {
     }
 
     pub fn save_project(&self, project: &Project) -> Result<()> {
+        // Exhaustively destructure so adding a field to `Project` cannot silently drop data on save.
+        let Project { version, title, updated_at: _, timeline, zoom, layout, background, cursor, camera, keystrokes, captions, audio, export } = project;
         // Serialize with a fresh `updated_at` without cloning the entire project document.
         #[derive(serde::Serialize)]
         struct ProjectOut<'a> {
@@ -58,19 +60,19 @@ impl ProjectDir {
             export: &'a crate::ExportSettings,
         }
         let out = ProjectOut {
-            version: project.version,
-            title: &project.title,
+            version: *version,
+            title,
             updated_at: RecordingMeta::now_rfc3339(),
-            timeline: &project.timeline,
-            zoom: &project.zoom,
-            layout: &project.layout,
-            background: &project.background,
-            cursor: &project.cursor,
-            camera: &project.camera,
-            keystrokes: &project.keystrokes,
-            captions: &project.captions,
-            audio: &project.audio,
-            export: &project.export,
+            timeline,
+            zoom,
+            layout,
+            background,
+            cursor,
+            camera,
+            keystrokes,
+            captions,
+            audio,
+            export,
         };
         write_json(&self.file(PROJECT_FILE), &out)
     }
@@ -161,7 +163,7 @@ impl Library {
         let mut out: Vec<LibraryEntry> = read
             .filter_map(|e| e.ok())
             .map(|e| e.path())
-            .filter(|p| p.is_dir() && p.extension().and_then(|x| x.to_str()) == Some(BUNDLE_EXT))
+            .filter(|p| p.extension().and_then(|x| x.to_str()) == Some(BUNDLE_EXT) && p.is_dir())
             .filter_map(|p| {
                 let dir = ProjectDir(p);
                 let meta = dir.load_recording().ok()?;
@@ -169,7 +171,7 @@ impl Library {
                 Some(LibraryEntry {
                     has_thumbnail: dir.thumbnail().exists(),
                     title,
-                    created_at: meta.created_at.clone(),
+                    created_at: meta.created_at,
                     duration: meta.duration,
                     source: meta.source.describe(),
                     dir,
@@ -199,6 +201,13 @@ impl Library {
                     dest = candidate;
                     break;
                 }
+            }
+            if dest.exists() {
+                let id = RecordingMeta::new_id();
+                dest = match ext {
+                    Some(e) => trash.join(format!("{stem}-{id}.{e}")),
+                    None => trash.join(format!("{stem}-{id}")),
+                };
             }
         }
         std::fs::rename(dir.path(), &dest).map_err(|e| io_err(dir.path(), e))?;

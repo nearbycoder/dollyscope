@@ -142,7 +142,7 @@ pub fn preset_oklab(id: &str) -> &'static PresetOklab {
                 let mut stops = [[0.0; 4]; 8];
                 let mut blobs = [[0.0; 4]; 8];
                 for (i, blob) in p.blobs.iter().take(8).enumerate() {
-                    stops[i] = [blob.x, blob.y, blob.r, blob.strength];
+                    stops[i] = [blob.x, blob.y, -1.0 / (blob.r * blob.r).max(1e-4), blob.strength];
                     let lab = to_oklab(hex(blob.color));
                     blobs[i] = [lab[0], lab[1], lab[2], 1.0];
                 }

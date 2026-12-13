@@ -52,8 +52,9 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
         layer.push(confirm_delete(s, &b));
     }
     if let Some(mode) = s.hud_preview {
-        let shortcut = rune::Chord::parse(&s.settings.record_shortcut).map(|c| c.label()).unwrap_or_default();
-        layer.push(row().key("hud-preview").pin(Some(0.0), None, Some(0.0), Some(24.0)).justify_center().child(hud::preview_pill(mode, &shortcut)));
+        layer.push(
+            row().key("hud-preview").pin(Some(0.0), None, Some(0.0), Some(24.0)).justify_center().child(hud::preview_pill(mode, s.record_shortcut_label())),
+        );
     }
     rune_kit::root(base, layer)
 }
@@ -63,18 +64,22 @@ pub fn top_bar(s: &Ui, b: &Brand, title: Option<&str>, chrome: rune::ChromeInset
     let mut left = row().gap(10.0).items_center().child(icon(&icons::MARK, 22.0).color(b.amber));
     match title {
         Some(t) => {
+            let back_label = if s.editor.is_some() { "Back to editor" } else { "Back to recordings" };
             left = left
-                .child(icon_button(b, "back", &icons::BACK, "Back to recordings", false, |s, _| {
-                    s.screen = Screen::Home;
-                    s.refresh_library();
+                .child(icon_button(b, "back", &icons::BACK, back_label, false, |s, _| {
+                    if s.editor.is_some() {
+                        s.screen = Screen::Editor;
+                    } else {
+                        s.screen = Screen::Home;
+                        s.refresh_library();
+                    }
                 }))
                 .child(txt(t, 15.0, 650.0, b.ink));
         }
         None => left = left.child(txt("Dollyscope", 15.0, 700.0, b.ink)),
     }
     let right = row().gap(6.0).items_center().child(icon_button(b, "open-settings", &icons::GEAR, "Settings", s.screen == Screen::Settings, |s, _| {
-        s.screen = Screen::Settings;
-        s.settings_tab = SettingsTab::General;
+        s.open_settings(Some(SettingsTab::General));
     }));
     row()
         .key("top-bar")
@@ -113,9 +118,11 @@ fn toasts(s: &Ui, b: &Brand) -> Option<El> {
             .fill(b.raised)
             .border(1.0, b.line)
             .shadow(8.0, 28.0, Color::BLACK.alpha(0.3))
-            .transition(rune::Transition::blur_replace())
             .child(el().w(3.0).h_full().min_h(30.0).radius(2.0).fill(accent))
             .child(col().gap(3.0).grow(1.0).shrink().child(txt(&t.title, 13.0, 650.0, b.ink)).child(txt(&t.body, 12.0, 400.0, b.muted).wrap()));
+        if !s.settings.reduce_motion {
+            card = card.transition(rune::Transition::blur_replace());
+        }
         if let Some(p) = &t.reveal {
             let p = p.clone();
             card = card.child(button(b, &format!("toast-reveal-{id}"), "Show", None, false, move |_, tx| {
@@ -129,7 +136,11 @@ fn toasts(s: &Ui, b: &Brand) -> Option<El> {
 }
 
 fn confirm_delete(s: &Ui, b: &Brand) -> El {
-    let name = s.confirm_delete.as_ref().and_then(|d| d.path().file_stem()).map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let name = s
+        .confirm_delete
+        .as_ref()
+        .and_then(|d| s.library.iter().find(|e| e.dir == *d).map(|e| e.title.clone()).or_else(|| d.path().file_stem().map(|n| n.to_string_lossy().to_string())))
+        .unwrap_or_default();
     let body = col()
         .gap(14.0)
         .w(400.0)

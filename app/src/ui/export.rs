@@ -53,8 +53,9 @@ pub fn plan(s: &Ui) -> Option<(u32, u32, f64, ExportFormat, Option<Aspect>)> {
     })
 }
 
-fn estimate_mb(s: &Ui) -> Option<f64> {
-    let (w, h, fps, fmt, _) = plan(s)?;
+const PRESET_LABELS: [&str; 5] = ["1080p", "4K", "720p", "9:16", "GIF"];
+
+fn estimate_mb(s: &Ui, w: u32, h: u32, fps: f64, fmt: ExportFormat) -> Option<f64> {
     let d = s.editor.as_ref()?.duration();
     Some(match fmt {
         ExportFormat::Mp4(_) => media::encode::VideoConfig::bitrate_for(w, h, fps, s.export.quality, false) as f64 * d / 8.0 / 1e6 + d * 0.024,
@@ -163,9 +164,8 @@ pub fn dialog(s: &Ui, k: &Kit, b: &Brand) -> El {
             }
         }
     } else {
-        let presets: Vec<&str> = ExportPreset::ALL.iter().map(|p| p.label()).collect();
         let pi = ExportPreset::ALL.iter().position(|p| *p == e.preset).unwrap_or(0);
-        body = body.child(segmented_row(k, b, "export-preset", "Preset", &presets, pi, |s, i| s.export.preset = ExportPreset::ALL[i]));
+        body = body.child(segmented_row(k, b, "export-preset", "Preset", &PRESET_LABELS, pi, |s, i| s.export.preset = ExportPreset::ALL[i]));
         let blocked = mp4_blocked(s);
         if blocked {
             body = body.child(codec_card(s, b));
@@ -217,7 +217,7 @@ pub fn dialog(s: &Ui, k: &Kit, b: &Brand) -> El {
                     .items_center()
                     .justify_between()
                     .child(
-                        txt(format!("{w} × {h} · {fps:.0} fps · about {:.0} MB", estimate_mb(s).unwrap_or(0.0).max(1.0)), 12.0, 500.0, b.ink)
+                        txt(format!("{w} × {h} · {fps:.0} fps · about {:.0} MB", estimate_mb(s, w, h, fps, fmt).unwrap_or(0.0).max(1.0)), 12.0, 500.0, b.ink)
                             .key("export-summary"),
                     )
                     .child(chip(fmt_label, b.muted, b.ink.alpha(0.07))),
@@ -244,9 +244,15 @@ pub fn dialog(s: &Ui, k: &Kit, b: &Brand) -> El {
         .child(body)
 }
 
-/// MP4 is picked but nothing here can encode H.264 (yet).
+/// MP4 is picked but nothing here can encode the chosen video codec (yet).
 fn mp4_blocked(s: &Ui) -> bool {
-    s.export.preset != ExportPreset::Gif && !s.codecs.can_export_h264()
+    if s.export.preset == ExportPreset::Gif {
+        return false;
+    }
+    if s.export.hevc && s.hevc_available {
+        return false;
+    }
+    !s.codecs.can_export_h264()
 }
 
 /// Shown in place of the MP4 settings on a computer with no H.264 encoder: the one-time,
@@ -347,16 +353,14 @@ fn choose_destination(s: &mut Ui, tx: &mut Tx) {
 
 /// Starts exporting to `path` on a worker thread.
 pub fn start(s: &mut Ui, path: std::path::PathBuf) {
+    if s.export.progress.is_some() && s.export.result.is_none() {
+        return;
+    }
     let Some((w, h, fps, format, aspect)) = plan(s) else { return };
     let Some(ed) = s.editor.as_ref() else { return };
     let mut op = ed.op.clone();
     op.project.title = ed.title.text.to_string();
-    let comp = if let Some(a) = aspect {
-        op.project.layout.aspect = a;
-        op.composition()
-    } else {
-        ed.comp.clone()
-    };
+    let base_comp = ed.comp.clone();
     let job = ExportJob { format, path: path.clone(), width: w, height: h, fps, quality: s.export.quality };
     let progress = Arc::new(ExportProgress::default());
     s.export.progress = Some(progress.clone());
@@ -366,19 +370,32 @@ pub fn start(s: &mut Ui, path: std::path::PathBuf) {
         s.save_settings();
     }
     s.spawn(
-        move || pipeline::export(&op, &comp, &job, &progress).map_err(|e| e.to_string()),
-        |s, result, _| {
-            match &result {
-                Ok(r) => {
-                    crate::notify("Export finished", &format!("{} is ready.", r.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()))
-                }
-                Err(e) if e.contains("cancelled") => {}
-                Err(e) => s.toast(ToastKind::Error, "Export failed", e.clone()),
+        move || {
+            let comp = if let Some(a) = aspect {
+                op.project.layout.aspect = a;
+                op.composition()
+            } else {
+                base_comp
+            };
+            match pipeline::export(&op, &comp, &job, &progress) {
+                Ok(r) => Some(Ok(r)),
+                Err(pipeline::PipelineError::Cancelled) => None,
+                Err(e) => Some(Err(e.to_string())),
             }
-            if matches!(&result, Err(e) if e.contains("cancelled")) {
+        },
+        |s, outcome, _| match outcome {
+            None => {
                 s.export.progress = None;
                 s.export.result = None;
-            } else {
+            }
+            Some(result) => {
+                match &result {
+                    Ok(r) => crate::notify(
+                        "Export finished",
+                        &format!("{} is ready.", r.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()),
+                    ),
+                    Err(e) => s.toast(ToastKind::Error, "Export failed", e.clone()),
+                }
                 s.export.result = Some(result);
             }
         },

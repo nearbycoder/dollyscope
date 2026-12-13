@@ -438,15 +438,16 @@ const backgrounds = [
     background: rgb(0 0 0 / 0.6);
     font-weight: 600;
     font-size: 1.0625rem;
-    color: rgb(244 241 234 / 0.55);
+    color: #fff;
     text-align: center;
   }
   .cap__line span {
     display: inline-block;
     margin-inline: 0.12em;
+    opacity: 0.5;
   }
   .cap__line span:nth-child(-n + 3) {
-    color: #fff;
+    opacity: 1;
   }
   @media (prefers-reduced-motion: no-preference) {
     .cap__line span {
@@ -456,15 +457,15 @@ const backgrounds = [
   }
   @keyframes cap-word {
     0% {
-      color: rgb(244 241 234 / 0.5);
+      opacity: 0.5;
     }
     4%,
     82% {
-      color: #fff;
+      opacity: 1;
     }
     92%,
     100% {
-      color: rgb(244 241 234 / 0.5);
+      opacity: 0.5;
     }
   }
 
@@ -695,7 +696,7 @@ const backgrounds = [
       animation: print-bar 5s cubic-bezier(0.3, 0, 0.6, 1) -3s infinite;
     }
     .print__pct {
-      animation: print-pct 5s cubic-bezier(0.3, 0, 0.6, 1) -3s infinite;
+      animation: print-pct 5s steps(20) -3s infinite;
     }
   }
   @keyframes print-bar {

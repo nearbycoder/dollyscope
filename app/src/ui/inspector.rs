@@ -35,7 +35,7 @@ pub fn view(s: &Ui, ed: &Editor, k: &Kit, b: &Brand, layer: &mut Vec<El>) -> El 
         .role("tablist")
         .label("Inspector");
     for t in Tab::ALL {
-        rail = rail.child(icon_button(b, t.key(), tab_icon(t), t.label(), ed.tab == t, move |s, _| {
+        rail = rail.child(tab_icon_button(b, t.key(), tab_icon(t), t.label(), ed.tab == t, move |s, _| {
             if let Some(ed) = s.editor.as_mut() {
                 ed.tab = t;
             }
@@ -264,13 +264,17 @@ fn background(ed: &Editor, k: &Kit, b: &Brand) -> El {
 
 // ---- Frame ----
 
+fn aspect_labels() -> &'static [&'static str] {
+    static LABELS: OnceLock<Vec<&'static str>> = OnceLock::new();
+    LABELS.get_or_init(|| Aspect::ALL.iter().map(|a| a.label()).collect())
+}
+
 fn frame(ed: &Editor, k: &Kit, b: &Brand) -> El {
     let l = &ed.op.project.layout;
     let aspect_idx = Aspect::ALL.iter().position(|a| *a == l.aspect).unwrap_or(0);
-    let labels: Vec<&str> = Aspect::ALL.iter().map(|a| a.label()).collect();
     col()
         .key("panel-frame")
-        .child(segmented_row(k, b, "aspect", "Aspect ratio", &labels, aspect_idx, |s, i| edit(s, "aspect", |p| p.layout.aspect = Aspect::ALL[i])))
+        .child(segmented_row(k, b, "aspect", "Aspect ratio", aspect_labels(), aspect_idx, |s, i| edit(s, "aspect", |p| p.layout.aspect = Aspect::ALL[i])))
         .child(slider_row(k, b, "padding", "Padding", l.padding, 0.0..=0.3, 0.005, format!("{:.0}%", l.padding * 100.0), |s, v| {
             edit(s, "padding", |p| p.layout.padding = v)
         }))
@@ -396,12 +400,15 @@ fn camera(ed: &Editor, k: &Kit, b: &Brand) -> El {
             .key("panel-camera")
             .child(txt("This recording has no camera track. Turn on the camera before recording to add a webcam bubble.", 12.5, 400.0, b.muted).wrap());
     }
-    let corners: [(&str, [f32; 2]); 4] = [("Top left", [0.14, 0.2]), ("Top right", [0.86, 0.2]), ("Bottom left", [0.14, 0.8]), ("Bottom right", [0.86, 0.8])];
+    const CORNERS: [(&str, &str, [f32; 2]); 4] = [
+        ("cam-top-left", "Top left", [0.14, 0.2]),
+        ("cam-top-right", "Top right", [0.86, 0.2]),
+        ("cam-bottom-left", "Bottom left", [0.14, 0.8]),
+        ("cam-bottom-right", "Bottom right", [0.86, 0.8]),
+    ];
     let mut corner_grid = el().w_full().equal_columns(2).gap(6.0);
-    for (name, pos) in corners {
-        corner_grid = corner_grid.child(button(b, &format!("cam-{}", name.to_lowercase().replace(' ', "-")), name, None, false, move |s, _| {
-            edit(s, "cam-pos", |p| p.camera.position = pos)
-        }));
+    for (key, name, pos) in CORNERS {
+        corner_grid = corner_grid.child(button(b, key, name, None, false, move |s, _| edit(s, "cam-pos", |p| p.camera.position = pos)));
     }
     col()
         .key("panel-camera")
@@ -454,11 +461,12 @@ fn overlays(s: &Ui, ed: &Editor, k: &Kit, b: &Brand) -> El {
     }
     match ed.captioning {
         Some(p) => {
+            let indicator = if s.settings.reduce_motion { icon(&icons::SPARKLE, 14.0).color(b.amber) } else { rune_kit::Spinner::new().size(14.0).build(k) };
             c = c.child(
                 row()
                     .gap(8.0)
                     .items_center()
-                    .child(rune_kit::Spinner::new().size(14.0).build(k))
+                    .child(indicator)
                     .child(txt(format!("Transcribing on this computer… {:.0}%", p * 100.0), 12.5, 500.0, b.muted).key("caption-progress")),
             );
         }

@@ -4,13 +4,16 @@
 #![allow(unsafe_code)]
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crossbeam_channel::{RecvTimeoutError, Sender, bounded};
 use model::{CursorKind, Mods, SourceKind};
 use screencapturekit::cm::{CMSampleBufferExt, SCFrameStatus};
 use screencapturekit::cv::CVPixelBufferLockFlags;
+use screencapturekit::error::SCError;
 use screencapturekit::prelude::*;
+use screencapturekit::stream::delegate_trait::SCStreamDelegateTrait;
 
 use crate::input::{KeyListener, Probe, RawKey, ShapeSample};
 use crate::{CaptureError, Display, Frame, FrameData, Geometry, Permission, Permissions, Result, ScreenStream, Sink, StreamConfig, Target, Window};
@@ -68,9 +71,10 @@ unsafe extern "C" {
     fn CFMachPortCreateRunLoopSource(alloc: *const c_void, port: *mut c_void, order: isize) -> *mut c_void;
     fn CFRunLoopGetCurrent() -> *mut c_void;
     fn CFRunLoopAddSource(rl: *mut c_void, source: *mut c_void, mode: *const c_void);
-    fn CFRunLoopRun();
+    fn CFRunLoopRunInMode(mode: *const c_void, seconds: f64, return_after_source_handled: u8) -> i32;
     fn CFRunLoopStop(rl: *mut c_void);
     static kCFRunLoopCommonModes: *const c_void;
+    static kCFRunLoopDefaultMode: *const c_void;
 }
 
 #[link(name = "AVFoundation", kind = "framework")]
@@ -254,10 +258,24 @@ fn window_bounds(id: u32) -> Option<CGRectRaw> {
 
 struct Handler {
     sink: Arc<dyn Sink>,
+    audio_buf: Mutex<Vec<f32>>,
+}
+
+struct StreamDelegate {
+    sink: Arc<dyn Sink>,
+}
+
+impl SCStreamDelegateTrait for StreamDelegate {
+    fn did_stop_with_error(&self, error: SCError) {
+        self.sink.error(format!("screen capture stopped: {error}"));
+    }
 }
 
 impl SCStreamOutputTrait for Handler {
     fn did_output_sample_buffer(&self, sample: CMSampleBuffer, kind: SCStreamOutputType) {
+        if !self.sink.is_accepting() {
+            return;
+        }
         let time = sample.presentation_timestamp().as_seconds().unwrap_or_else(crate::clock::now);
         match kind {
             SCStreamOutputType::Screen => {
@@ -284,6 +302,12 @@ impl SCStreamOutputTrait for Handler {
                 if n == 0 {
                     return;
                 }
+                let rate = sample
+                    .format_description()
+                    .and_then(|fd| fd.audio_sample_rate())
+                    .filter(|r| (8_000.0..=384_000.0).contains(r))
+                    .map(|r| r.round() as u32)
+                    .unwrap_or(48_000);
                 // ScreenCaptureKit delivers non-interleaved float32, one buffer per channel.
                 // Handle mono and stereo on the stack without allocating a Vec of channel slices.
                 let mut chans: [&[f32]; 2] = [&[], &[]];
@@ -300,7 +324,7 @@ impl SCStreamOutputTrait for Handler {
                 }
                 if channels == 1 {
                     if !chans[0].is_empty() {
-                        self.sink.system_audio(chans[0], 1, 48_000, time);
+                        self.sink.system_audio(chans[0], 1, rate, time);
                     }
                     return;
                 }
@@ -308,12 +332,14 @@ impl SCStreamOutputTrait for Handler {
                 if frames == 0 {
                     return;
                 }
-                let mut out = Vec::with_capacity(frames * 2);
+                let mut out = self.audio_buf.lock().unwrap();
+                out.clear();
+                out.reserve(frames * 2);
                 for (&l, &r) in chans[0][..frames].iter().zip(&chans[1][..frames]) {
                     out.push(l);
                     out.push(r);
                 }
-                self.sink.system_audio(&out, 2, 48_000, time);
+                self.sink.system_audio(&out, 2, rate, time);
             }
             _ => {}
         }
@@ -322,11 +348,32 @@ impl SCStreamOutputTrait for Handler {
 
 struct MacStream {
     stream: SCStream,
+    stopped: bool,
     size: (u32, u32),
     geometry: Arc<Mutex<Geometry>>,
-    tracker: Option<(Arc<AtomicBool>, std::thread::JoinHandle<()>)>,
+    tracker: Option<(Sender<()>, std::thread::JoinHandle<()>)>,
     kind: SourceKind,
     scale: f64,
+}
+
+impl MacStream {
+    fn stop_inner(&mut self) -> Result<()> {
+        if let Some((stop, t)) = self.tracker.take() {
+            drop(stop);
+            let _ = t.join();
+        }
+        if !self.stopped {
+            self.stopped = true;
+            return self.stream.stop_capture().map_err(|e| CaptureError::Failed(format!("stop: {e:?}")));
+        }
+        Ok(())
+    }
+}
+
+impl Drop for MacStream {
+    fn drop(&mut self) {
+        let _ = self.stop_inner();
+    }
 }
 
 impl ScreenStream for MacStream {
@@ -343,11 +390,7 @@ impl ScreenStream for MacStream {
         self.scale
     }
     fn stop(mut self: Box<Self>) -> Result<()> {
-        if let Some((stop, t)) = self.tracker.take() {
-            stop.store(true, Ordering::Relaxed);
-            let _ = t.join();
-        }
-        self.stream.stop_capture().map_err(|e| CaptureError::Failed(format!("stop: {e:?}")))
+        self.stop_inner()
     }
 }
 
@@ -385,7 +428,18 @@ pub fn start_screen(cfg: &StreamConfig, sink: Arc<dyn Sink>) -> Result<Box<dyn S
             let d = find_display(display).ok_or_else(|| CaptureError::Unavailable("no display".into()))?;
             let f = d.frame();
             let s = display_scale(d.display_id());
-            let [rx, ry, rw, rh] = *rect;
+            if rect.iter().any(|v| !v.is_finite()) {
+                return Err(CaptureError::Unavailable("The selected area is invalid.".into()));
+            }
+            let [x, y, rw_raw, rh_raw] = *rect;
+            let x0 = x.min(x + rw_raw).clamp(0.0, f.size.width);
+            let x1 = x.max(x + rw_raw).clamp(0.0, f.size.width);
+            let y0 = y.min(y + rh_raw).clamp(0.0, f.size.height);
+            let y1 = y.max(y + rh_raw).clamp(0.0, f.size.height);
+            let (rx, ry, rw, rh) = (x0, y0, x1 - x0, y1 - y0);
+            if rw < 2.0 || rh < 2.0 {
+                return Err(CaptureError::Unavailable("The selected area is too small to record.".into()));
+            }
             let (w, h) = fit(rw * s, rh * s, cfg.max_long_side);
             let filter =
                 SCContentFilter::create().with_display(d).with_excluding_applications(&own, &[]).build().map_err(|e| CaptureError::Failed(format!("{e:?}")))?;
@@ -432,20 +486,25 @@ pub fn start_screen(cfg: &StreamConfig, sink: Arc<dyn Sink>) -> Result<Box<dyn S
     if cfg.system_audio {
         config = config.with_captures_audio(true).with_sample_rate(48_000).with_channel_count(2).with_excludes_current_process_audio(true);
     }
-    let mut stream = SCStream::new(&filter, &config).map_err(|e| CaptureError::Failed(format!("{e:?}")))?;
-    stream.add_output_handler(Handler { sink: sink.clone() }, SCStreamOutputType::Screen).map_err(|e| CaptureError::Failed(format!("{e:?}")))?;
+    let mut stream =
+        SCStream::new_with_delegate(&filter, &config, StreamDelegate { sink: sink.clone() }).map_err(|e| CaptureError::Failed(format!("{e:?}")))?;
+    stream
+        .add_output_handler(Handler { sink: sink.clone(), audio_buf: Mutex::new(Vec::new()) }, SCStreamOutputType::Screen)
+        .map_err(|e| CaptureError::Failed(format!("{e:?}")))?;
     if cfg.system_audio {
-        stream.add_output_handler(Handler { sink: sink.clone() }, SCStreamOutputType::Audio).map_err(|e| CaptureError::Failed(format!("{e:?}")))?;
+        stream
+            .add_output_handler(Handler { sink: sink.clone(), audio_buf: Mutex::new(Vec::with_capacity(4096)) }, SCStreamOutputType::Audio)
+            .map_err(|e| CaptureError::Failed(format!("{e:?}")))?;
     }
     stream.start_capture().map_err(|e| CaptureError::Failed(format!("start: {e:?}")))?;
 
     let geometry = Arc::new(Mutex::new(geometry));
     // Window capture: follow the window as it moves.
     let tracker = window_id.map(|id| {
-        let stop = Arc::new(AtomicBool::new(false));
-        let (stop2, geo) = (stop.clone(), geometry.clone());
+        let (stop_tx, stop_rx) = bounded::<()>(1);
+        let geo = geometry.clone();
         let t = std::thread::spawn(move || {
-            while !stop2.load(Ordering::Relaxed) {
+            while let Err(RecvTimeoutError::Timeout) = stop_rx.recv_timeout(std::time::Duration::from_millis(100)) {
                 if let Some(r) = window_bounds(id) {
                     let mut g = geo.lock().unwrap();
                     g.scale_x = width as f64 / r.size.width.max(1.0);
@@ -453,12 +512,11 @@ pub fn start_screen(cfg: &StreamConfig, sink: Arc<dyn Sink>) -> Result<Box<dyn S
                     g.origin_x = r.origin.x;
                     g.origin_y = r.origin.y;
                 }
-                std::thread::sleep(std::time::Duration::from_millis(100));
             }
         });
-        (stop, t)
+        (stop_tx, t)
     });
-    Ok(Box::new(MacStream { stream, size: (width, height), geometry, tracker, kind, scale }))
+    Ok(Box::new(MacStream { stream, stopped: false, size: (width, height), geometry, tracker, kind, scale }))
 }
 
 // ---- input ----
@@ -499,13 +557,11 @@ impl Probe for MacProbe {
     fn shape(&mut self) -> Option<ShapeSample> {
         let last_key = self.last_shape_hash;
         match std::panic::catch_unwind(|| cursor::current(last_key)).ok().flatten()? {
-            cursor::Poll::Unchanged => self.last_sample.clone().map(|mut x| {
-                x.png = None;
-                x
-            }),
+            cursor::Poll::Unchanged => self.last_sample.clone(),
             cursor::Poll::Changed(s) => {
                 self.last_shape_hash = s.key;
-                self.last_sample = Some(s.clone());
+                // Keep metadata only so unchanged polls never clone PNG bytes.
+                self.last_sample = Some(ShapeSample { png: None, ..s });
                 Some(s)
             }
         }
@@ -600,14 +656,17 @@ mod cursor {
 
 struct TapState {
     cb: Box<dyn Fn(RawKey) + Send>,
-    tap: *mut c_void,
+    tap: AtomicPtr<c_void>,
 }
 
 extern "C" fn tap_callback(_proxy: *mut c_void, kind: u32, event: *mut c_void, user: *mut c_void) -> *mut c_void {
     let state = unsafe { &*(user as *const TapState) };
     // kCGEventTapDisabledByTimeout / ByUserInput: turn it back on.
     if kind == 0xFFFFFFFE || kind == 0xFFFFFFFF {
-        unsafe { CGEventTapEnable(state.tap, true) };
+        let tap = state.tap.load(Ordering::Acquire);
+        if !tap.is_null() {
+            unsafe { CGEventTapEnable(tap, true) };
+        }
         return event;
     }
     if kind != 10 {
@@ -675,12 +734,14 @@ fn us_key(code: u16) -> Option<&'static str> {
 }
 
 struct MacKeys {
+    stopped: Arc<AtomicBool>,
     runloop: Arc<Mutex<usize>>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
-impl KeyListener for MacKeys {
-    fn stop(mut self: Box<Self>) {
+impl MacKeys {
+    fn end(&mut self) {
+        self.stopped.store(true, Ordering::Release);
         let rl = *self.runloop.lock().unwrap();
         if rl != 0 {
             unsafe { CFRunLoopStop(rl as *mut c_void) };
@@ -688,6 +749,18 @@ impl KeyListener for MacKeys {
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
+    }
+}
+
+impl KeyListener for MacKeys {
+    fn stop(mut self: Box<Self>) {
+        self.end();
+    }
+}
+
+impl Drop for MacKeys {
+    fn drop(&mut self) {
+        self.end();
     }
 }
 
@@ -699,13 +772,15 @@ pub fn key_listener(cb: Box<dyn Fn(RawKey) + Send>) -> Option<Box<dyn KeyListene
     if !unsafe { CGPreflightListenEventAccess() } {
         return None;
     }
+    let stopped = Arc::new(AtomicBool::new(false));
+    let stopped2 = stopped.clone();
     let runloop = Arc::new(Mutex::new(0usize));
     let rl2 = runloop.clone();
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let thread = std::thread::Builder::new()
         .name("dollyscope-keys".into())
         .spawn(move || unsafe {
-            let state = Box::into_raw(Box::new(TapState { cb, tap: std::ptr::null_mut() }));
+            let state = Box::into_raw(Box::new(TapState { cb, tap: AtomicPtr::new(std::ptr::null_mut()) }));
             // kCGSessionEventTap = 1, kCGHeadInsertEventTap = 0, kCGEventTapOptionListenOnly = 1
             let tap = CGEventTapCreate(1, 0, 1, 1 << 10, tap_callback, state as *mut c_void);
             if tap.is_null() {
@@ -713,14 +788,19 @@ pub fn key_listener(cb: Box<dyn Fn(RawKey) + Send>) -> Option<Box<dyn KeyListene
                 drop(Box::from_raw(state));
                 return;
             }
-            (*state).tap = tap;
+            (*state).tap.store(tap, Ordering::Release);
             let source = CFMachPortCreateRunLoopSource(std::ptr::null(), tap, 0);
             let rl = CFRunLoopGetCurrent();
             CFRunLoopAddSource(rl, source, kCFRunLoopCommonModes);
             CGEventTapEnable(tap, true);
             *rl2.lock().unwrap() = rl as usize;
             let _ = ready_tx.send(true);
-            CFRunLoopRun();
+            // Poll in bounded slices checking `stopped` so `stop()` can never race ahead of
+            // entering the run loop and deadlock `thread.join()`.
+            while !stopped2.load(Ordering::Acquire) {
+                CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.25, 0);
+            }
+            *rl2.lock().unwrap() = 0;
             CGEventTapEnable(tap, false);
             CFRelease(source);
             CFRelease(tap);
@@ -728,7 +808,10 @@ pub fn key_listener(cb: Box<dyn Fn(RawKey) + Send>) -> Option<Box<dyn KeyListene
         })
         .ok()?;
     match ready_rx.recv_timeout(std::time::Duration::from_secs(2)) {
-        Ok(true) => Some(Box::new(MacKeys { runloop, thread: Some(thread) })),
-        _ => None,
+        Ok(true) => Some(Box::new(MacKeys { stopped, runloop, thread: Some(thread) })),
+        _ => {
+            stopped.store(true, Ordering::Release);
+            None
+        }
     }
 }

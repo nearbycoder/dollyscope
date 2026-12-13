@@ -7,14 +7,24 @@ use crate::spring::{FixedStepSpring, Spring, SpringState, ease_out_cubic, smooth
 
 /// Rate the smoothed path is sampled at.
 pub const CURSOR_RATE: f64 = 240.0;
+/// Maximum simulated span (24 hours) so corrupt timestamps in `input.json` cannot OOM.
+const MAX_SIM_SPAN: f64 = 24.0 * 3600.0;
 /// How long a click ripple lasts.
 pub const RIPPLE_SECS: f64 = 0.55;
 
 #[derive(Debug, Clone, Default)]
+enum TrackData {
+    #[default]
+    Empty,
+    /// Smoothing = 0: interpolate raw cursor samples directly without 240 Hz resampling.
+    Raw(Vec<(f64, [f32; 2])>),
+    /// Interleaved `(x, y)` pairs sampled at [`CURSOR_RATE`] starting at `t0` (single cache line).
+    Sampled { t0: f64, points: Vec<[f32; 2]> },
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct CursorTrack {
-    t0: f64,
-    xs: Vec<f32>,
-    ys: Vec<f32>,
+    data: TrackData,
     /// Times when the pointer moved or clicked, for the idle fade (thinned to ≥ 50 ms apart).
     activity: Vec<f64>,
 }
@@ -61,21 +71,15 @@ impl CursorTrack {
         let Some(first) = samples.first() else { return Self::default() };
         let last = samples.last().unwrap();
         let t0 = first.t;
-        let span = (last.t - t0).max(0.0);
-        let n = (span * CURSOR_RATE).ceil() as usize + 1;
         let response = smoothing_response(smoothing);
-        let dt = 1.0 / CURSOR_RATE;
-        let mut xs = Vec::with_capacity(n);
-        let mut ys = Vec::with_capacity(n);
-        let mut cursor_hint = 0usize;
-        if response <= 1e-6 {
-            for i in 0..n {
-                let t = t0 + i as f64 * dt;
-                let (tx, ty) = input.cursor_at_hint(t, &mut cursor_hint).unwrap_or((first.x, first.y));
-                xs.push(tx);
-                ys.push(ty);
-            }
+        let data = if response <= 1e-6 {
+            TrackData::Raw(samples.iter().map(|s| (s.t, [s.x, s.y])).collect())
         } else {
+            let span = (last.t - t0).clamp(0.0, MAX_SIM_SPAN);
+            let n = (span * CURSOR_RATE).ceil() as usize + 1;
+            let dt = 1.0 / CURSOR_RATE;
+            let mut points = Vec::with_capacity(n);
+            let mut cursor_hint = 0usize;
             let fixed = FixedStepSpring::new(Spring::new(response, 1.0), dt);
             // A critically damped spring trails a steadily moving target by response/π; aim that far
             // ahead (the whole recording is known) so the glide doesn't lag the clicks.
@@ -91,10 +95,10 @@ impl CursorTrack {
                     fixed.step_state(&mut sx, tx as f64);
                     fixed.step_state(&mut sy, ty as f64);
                 }
-                xs.push(sx.x as f32);
-                ys.push(sy.x as f32);
+                points.push([sx.x as f32, sy.x as f32]);
             }
-        }
+            TrackData::Sampled { t0, points }
+        };
 
         let mut activity = vec![t0];
         let mut prev = (first.x, first.y);
@@ -107,28 +111,56 @@ impl CursorTrack {
                 }
             }
         }
-        for c in &input.clicks {
-            activity.push(c.t);
+        if !input.clicks.is_empty() {
+            activity.extend(input.clicks.iter().map(|c| c.t));
+            activity.sort_by(f64::total_cmp);
+            activity.dedup();
         }
-        activity.sort_by(f64::total_cmp);
-        activity.dedup();
-        Self { t0, xs, ys, activity }
+        Self { data, activity }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.xs.is_empty()
+        matches!(self.data, TrackData::Empty)
     }
 
     /// Smoothed hot-spot position at source time `t`.
     pub fn pos(&self, t: f64) -> Option<(f32, f32)> {
-        if self.xs.is_empty() {
-            return None;
+        match &self.data {
+            TrackData::Empty => None,
+            TrackData::Raw(pts) => {
+                if pts.is_empty() {
+                    return None;
+                }
+                let i = pts.partition_point(|&(pt, _)| pt <= t);
+                if i == 0 {
+                    let p = pts[0].1;
+                    return Some((p[0], p[1]));
+                }
+                if i >= pts.len() {
+                    let p = pts[pts.len() - 1].1;
+                    return Some((p[0], p[1]));
+                }
+                let (t0, p0) = pts[i - 1];
+                let (t1, p1) = pts[i];
+                let dt = t1 - t0;
+                if dt <= 1e-9 {
+                    return Some((p1[0], p1[1]));
+                }
+                let k = ((t - t0) / dt).clamp(0.0, 1.0) as f32;
+                Some((p0[0] + (p1[0] - p0[0]) * k, p0[1] + (p1[1] - p0[1]) * k))
+            }
+            TrackData::Sampled { t0, points } => {
+                if points.is_empty() {
+                    return None;
+                }
+                let f = ((t - *t0) * CURSOR_RATE).max(0.0);
+                let i = (f.floor() as usize).min(points.len() - 1);
+                let j = (i + 1).min(points.len() - 1);
+                let k = (f - i as f64).clamp(0.0, 1.0) as f32;
+                let (a, b) = (points[i], points[j]);
+                Some((a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k))
+            }
         }
-        let f = ((t - self.t0) * CURSOR_RATE).max(0.0);
-        let i = (f.floor() as usize).min(self.xs.len() - 1);
-        let j = (i + 1).min(self.xs.len() - 1);
-        let k = (f - i as f64).clamp(0.0, 1.0) as f32;
-        Some((self.xs[i] + (self.xs[j] - self.xs[i]) * k, self.ys[i] + (self.ys[j] - self.ys[i]) * k))
     }
 
     /// Opacity from the idle fade: 1 while the pointer is in use, fading out after `idle` seconds

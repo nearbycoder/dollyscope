@@ -209,12 +209,23 @@ impl Default for ZoomSettings {
 
 impl ZoomSettings {
     pub fn add(&mut self, mut seg: ZoomSegment) -> u32 {
+        if self.next_id == 0 || self.next_id == u32::MAX {
+            self.renumber_ids();
+        }
         seg.id = self.next_id;
-        self.next_id += 1;
+        self.next_id = self.next_id.saturating_add(1);
         let id = seg.id;
         self.segments.push(seg);
         self.segments.sort_by(|a, b| a.start.total_cmp(&b.start));
         id
+    }
+
+    /// Reassigns contiguous unique ids starting from 1 (used when ids wrap near `u32::MAX`).
+    pub fn renumber_ids(&mut self) {
+        for (i, z) in self.segments.iter_mut().enumerate() {
+            z.id = (i as u32).saturating_add(1);
+        }
+        self.next_id = (self.segments.len() as u32).saturating_add(1);
     }
 
     /// Segments the camera should use right now.
@@ -524,7 +535,8 @@ impl Project {
     /// Clamps every numeric setting into its supported range, so a hand-edited or corrupted file
     /// can't make the renderer misbehave.
     pub fn sanitize(&mut self, duration: f64) {
-        let clamp_t = |t: f64| if t.is_finite() { t.clamp(0.0, duration.max(0.0)) } else { 0.0 };
+        let dur = if duration.is_finite() { duration.max(0.0) } else { 0.0 };
+        let clamp_t = |t: f64| if t.is_finite() { t.clamp(0.0, dur) } else { 0.0 };
         self.timeline.trim_start = clamp_t(self.timeline.trim_start);
         if let Some(end) = self.timeline.trim_end {
             let end = clamp_t(end);
@@ -545,6 +557,7 @@ impl Project {
         self.timeline.speed.retain(|s| s.end > s.start);
         self.zoom.level = finite_or(self.zoom.level, 1.8).clamp(1.0, 6.0);
         self.zoom.idle_out = if self.zoom.idle_out.is_finite() { self.zoom.idle_out.clamp(0.3, 10.0) } else { 1.6 };
+        self.zoom.segments.retain(|z| z.start.is_finite() && z.end.is_finite());
         for z in &mut self.zoom.segments {
             let r = Range::new(clamp_t(z.start), clamp_t(z.end));
             z.start = r.start;
@@ -558,13 +571,18 @@ impl Project {
         self.zoom.segments.retain(|z| z.end - z.start >= 0.1);
         self.zoom.segments.sort_by(|a, b| a.start.total_cmp(&b.start));
         let max_id = self.zoom.segments.iter().map(|z| z.id).max().unwrap_or(0);
-        self.zoom.next_id = self.zoom.next_id.max(max_id + 1);
-        let mut seen_ids = std::collections::HashSet::with_capacity(self.zoom.segments.len());
-        for z in &mut self.zoom.segments {
-            if z.id == 0 || !seen_ids.insert(z.id) {
-                z.id = self.zoom.next_id;
-                self.zoom.next_id += 1;
-                seen_ids.insert(z.id);
+        let needed_new = self.zoom.segments.len() as u32;
+        if max_id.checked_add(1).and_then(|n| n.checked_add(needed_new)).is_none() || self.zoom.next_id.checked_add(needed_new).is_none() {
+            self.zoom.renumber_ids();
+        } else {
+            self.zoom.next_id = self.zoom.next_id.max(max_id + 1);
+            let mut seen_ids = std::collections::HashSet::with_capacity(self.zoom.segments.len());
+            for z in &mut self.zoom.segments {
+                if z.id == 0 || !seen_ids.insert(z.id) {
+                    z.id = self.zoom.next_id;
+                    self.zoom.next_id += 1;
+                    seen_ids.insert(z.id);
+                }
             }
         }
         self.layout.padding = finite_or(self.layout.padding, 0.08).clamp(0.0, 0.3);
@@ -613,6 +631,7 @@ impl Project {
                     }
                 }
                 stops.sort_by(|a, b| a.0.total_cmp(&b.0));
+                stops.truncate(8);
                 if stops.is_empty() {
                     stops.push((0.0, Rgba::rgb(11, 13, 26)));
                 }
@@ -727,5 +746,34 @@ mod tests {
         let ids: std::collections::HashSet<u32> = p.zoom.segments.iter().map(|z| z.id).collect();
         assert_eq!(ids.len(), 3);
         assert!(!ids.contains(&0));
+    }
+
+    #[test]
+    fn sanitize_handles_u32_max_zoom_ids_nan_endpoints_and_excess_stops() {
+        let mut p = Project {
+            background: Background::Gradient { angle: 45.0, stops: (0..12).map(|i| (i as f32 / 11.0, Rgba::rgb(i * 20, 0, 0))).collect() },
+            zoom: ZoomSettings {
+                next_id: u32::MAX,
+                segments: vec![
+                    ZoomSegment { id: u32::MAX, start: 1.0, end: 3.0, level: 2.0, focus: ZoomFocus::Follow, origin: ZoomOrigin::Manual, enabled: true },
+                    ZoomSegment { id: u32::MAX, start: f64::NAN, end: 4.0, level: 2.0, focus: ZoomFocus::Follow, origin: ZoomOrigin::Manual, enabled: true },
+                    ZoomSegment { id: 7, start: 4.0, end: 6.0, level: 2.0, focus: ZoomFocus::Follow, origin: ZoomOrigin::Manual, enabled: true },
+                ],
+                ..ZoomSettings::default()
+            },
+            ..Project::default()
+        };
+        p.sanitize(10.0);
+        assert_eq!(p.zoom.segments.len(), 2, "NaN zoom segment dropped");
+        assert_eq!(p.zoom.segments[0].id, 1);
+        assert_eq!(p.zoom.segments[1].id, 2);
+        assert_eq!(p.zoom.next_id, 3);
+        if let Background::Gradient { stops, .. } = &p.background {
+            assert_eq!(stops.len(), 8);
+        } else {
+            panic!("expected gradient");
+        }
+        p.sanitize(f64::INFINITY);
+        assert!(p.zoom.segments.is_empty());
     }
 }

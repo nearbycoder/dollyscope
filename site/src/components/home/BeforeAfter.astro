@@ -119,11 +119,6 @@ import { url } from '../../lib/site';
   }
 
   /* Film leader: sweep, ring, crosshair, 3-2-1 */
-  @property --sweep {
-    syntax: '<angle>';
-    inherits: false;
-    initial-value: 0deg;
-  }
   .leader {
     position: relative;
     flex: none;
@@ -139,7 +134,12 @@ import { url } from '../../lib/site';
   .leader__sweep {
     position: absolute;
     inset: 0;
-    background: conic-gradient(from 0deg, color-mix(in srgb, var(--ink) 22%, transparent) var(--sweep), transparent 0);
+    background: conic-gradient(
+      from 0deg,
+      transparent 0deg,
+      color-mix(in srgb, var(--ink) 24%, transparent) 90deg,
+      transparent 90.5deg
+    );
   }
   .leader__ring {
     position: absolute;
@@ -180,7 +180,7 @@ import { url } from '../../lib/site';
   }
   @keyframes leader-sweep {
     to {
-      --sweep: 360deg;
+      transform: rotate(360deg);
     }
   }
   @keyframes leader-n {

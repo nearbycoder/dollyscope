@@ -61,4 +61,9 @@ impl OpenProject {
     pub fn composition(&self) -> Arc<Composition> {
         Arc::new(Composition::with_shared_input(&self.project, &self.meta, Arc::clone(&self.input)))
     }
+
+    /// Rebuilds the composition incrementally from `prev`, reusing unchanged simulated tracks.
+    pub fn composition_from(&self, prev: &Composition) -> Arc<Composition> {
+        Arc::new(prev.rebuild_from(&self.project, &self.meta))
+    }
 }

@@ -48,7 +48,7 @@ pub fn yuyv_to_nv12(src: &[u8], w: usize, h: usize, y: &mut Vec<u8>, uv: &mut Ve
 
 pub struct CameraCapture {
     stop: Arc<AtomicBool>,
-    thread: Option<JoinHandle<Result<(u64, f64, u32, u32)>>>,
+    thread: Option<JoinHandle<Result<(u64, f64, f64, u32, u32)>>>,
     frames: Arc<AtomicU64>,
     pub path: PathBuf,
     pub name: String,
@@ -78,10 +78,14 @@ impl CameraCapture {
         match ready_rx.recv_timeout(std::time::Duration::from_secs(8)) {
             Ok(Ok((name, codec))) => Ok(Self { stop, thread: Some(thread), frames, path: path.to_path_buf(), name, codec }),
             Ok(Err(e)) => {
+                stop.store(true, Ordering::Relaxed);
                 let _ = thread.join();
                 Err(e)
             }
-            Err(_) => Err(CaptureError::Unavailable("the camera didn't start".into())),
+            Err(_) => {
+                stop.store(true, Ordering::Relaxed);
+                Err(CaptureError::Unavailable("the camera didn't start".into()))
+            }
         }
     }
 
@@ -89,12 +93,21 @@ impl CameraCapture {
         self.frames.load(Ordering::Relaxed)
     }
 
-    /// Stops; returns (frames, start offset in recording seconds, width, height).
-    pub fn finish(mut self) -> Result<(u64, f64, u32, u32)> {
+    /// Stops; returns (frames, start offset in recording seconds, duration seconds, width, height).
+    pub fn finish(mut self) -> Result<(u64, f64, f64, u32, u32)> {
         self.stop.store(true, Ordering::Relaxed);
         match self.thread.take() {
             Some(t) => t.join().map_err(|_| CaptureError::Failed("camera thread panicked".into()))?,
-            None => Ok((0, 0.0, 0, 0)),
+            None => Ok((0, 0.0, 0.0, 0, 0)),
+        }
+    }
+}
+
+impl Drop for CameraCapture {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
         }
     }
 }
@@ -106,7 +119,7 @@ fn run(
     stop: Arc<AtomicBool>,
     frames: Arc<AtomicU64>,
     ready: std::sync::mpsc::Sender<Result<(String, String)>>,
-) -> Result<(u64, f64, u32, u32)> {
+) -> Result<(u64, f64, f64, u32, u32)> {
     let want = RequestedFormat::new::<RgbFormat>(RequestedFormatType::Closest(CameraFormat::new(Resolution::new(1280, 720), FrameFormat::YUYV, 30)));
     let mut cam = match nokhwa::Camera::new(index, want).and_then(|mut c| c.open_stream().map(|_| c)) {
         Ok(c) => c,
@@ -116,6 +129,10 @@ fn run(
             return Err(err);
         }
     };
+    if stop.load(Ordering::Relaxed) {
+        let _ = cam.stop_stream();
+        return Ok((0, 0.0, 0.0, 0, 0));
+    }
     let name = cam.info().human_name();
     let fmt = cam.camera_format();
     let (w, h) = ((fmt.width() & !1).max(2), (fmt.height() & !1).max(2));
@@ -126,17 +143,41 @@ fn run(
     let mut writer = match Mp4Writer::create(&rec, &cfg, None, WriterOptions { fragmented: true }) {
         Ok(w) => w,
         Err(e) => {
+            let _ = cam.stop_stream();
             let _ = ready.send(Err(CaptureError::Unavailable(format!("camera: {e}"))));
             return Err(e.into());
         }
     };
-    let _ = ready.send(Ok((name, writer.codec_description())));
+    if ready.send(Ok((name, writer.codec_description()))).is_err() || stop.load(Ordering::Relaxed) {
+        let _ = cam.stop_stream();
+        writer.abort();
+        let _ = std::fs::remove_file(&rec);
+        return Ok((0, 0.0, 0.0, 0, 0));
+    }
     let (mut y, mut uv) = (Vec::new(), Vec::new());
     let mut start: Option<f64> = None;
     let mut last = -1.0;
+    let mut consec_err = 0u32;
     while !stop.load(Ordering::Relaxed) {
-        let Ok(buf) = cam.frame() else { continue };
+        let buf = match cam.frame() {
+            Ok(b) => {
+                consec_err = 0;
+                b
+            }
+            Err(e) => {
+                consec_err += 1;
+                if consec_err >= 30 {
+                    log::warn!("camera stopped after {consec_err} consecutive errors: {e}");
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(15));
+                continue;
+            }
+        };
         let Some(t) = time.map(clock::now()) else { continue };
+        if t <= last {
+            continue;
+        }
         let res = buf.resolution();
         let (bw, bh) = ((res.width() & !1) as usize, (res.height() & !1) as usize);
         if bw as u32 != w || bh as u32 != h {
@@ -144,41 +185,44 @@ fn run(
         }
         let data = buf.buffer();
         match buf.source_frame_format() {
-            FrameFormat::YUYV => yuyv_to_nv12(data, bw, bh, &mut y, &mut uv),
+            FrameFormat::YUYV => {
+                yuyv_to_nv12(data, bw, bh, &mut y, &mut uv);
+                writer.write_video(t, Frame::Nv12 { y: &y, y_stride: bw, uv: &uv, uv_stride: bw })?;
+            }
             FrameFormat::NV12 => {
-                y.clear();
-                y.extend_from_slice(&data[..bw * bh]);
-                uv.clear();
-                uv.extend_from_slice(&data[bw * bh..bw * bh + bw * bh / 2]);
+                let y_len = bw * bh;
+                let uv_len = y_len / 2;
+                if data.len() < y_len + uv_len {
+                    continue;
+                }
+                writer.write_video(t, Frame::Nv12 { y: &data[..y_len], y_stride: bw, uv: &data[y_len..y_len + uv_len], uv_stride: bw })?;
             }
             _ => {
                 // MJPEG and others: decode to RGB(A) and let the encoder convert.
                 let Ok(img) = image::load_from_memory(data) else { continue };
                 let rgba = img.to_rgba8();
-                if t > last {
-                    writer.write_video(t, Frame::Rgba { data: rgba.as_raw(), stride: rgba.width() as usize * 4 })?;
-                    start.get_or_insert(t);
-                    last = t;
-                    frames.fetch_add(1, Ordering::Relaxed);
+                if rgba.width() != w || rgba.height() != h {
+                    continue;
                 }
-                continue;
+                writer.write_video(t, Frame::Rgba { data: rgba.as_raw(), stride: rgba.width() as usize * 4 })?;
             }
         }
-        if t > last {
-            writer.write_video(t, Frame::Nv12 { y: &y, y_stride: bw, uv: &uv, uv_stride: bw })?;
-            start.get_or_insert(t);
-            last = t;
-            frames.fetch_add(1, Ordering::Relaxed);
-        }
+        start.get_or_insert(t);
+        last = t;
+        frames.fetch_add(1, Ordering::Relaxed);
     }
     let _ = cam.stop_stream();
     let n = writer.frames_written();
-    writer.finish()?;
     if n > 0 {
+        writer.finish()?;
         media::encode::remux_to_mp4(&rec, path)?;
+    } else {
+        writer.abort();
     }
     let _ = std::fs::remove_file(&rec);
-    Ok((n, start.unwrap_or(0.0), w, h))
+    let start_t = start.unwrap_or(0.0);
+    let duration = if n > 0 { (last - start_t + 1.0 / 30.0).max(1.0 / 30.0) } else { 0.0 };
+    Ok((n, start_t, duration, w, h))
 }
 
 #[cfg(test)]

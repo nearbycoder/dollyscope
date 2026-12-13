@@ -19,7 +19,7 @@ log.workspace = true
 thiserror.workspace = true
 image.workspace = true
 fontdue.workspace = true
-resvg = { version = "0.45", default-features = false }
+resvg = { version = "0.50", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 wgpu = { workspace = true, features = ["metal"] }

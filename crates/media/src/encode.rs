@@ -11,7 +11,7 @@ use parking_lot::Mutex;
 
 use crate::color::{self, Matrix, YuvMap, YuvSpace};
 use crate::ff::packet::Mut as _;
-use crate::{Context, MediaError, Result, ff, hw, init, openh264};
+use crate::{Context, MediaError, Result, SwsScaler, ff, hw, init, openh264, sws_threads_for};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Codec {
@@ -211,8 +211,14 @@ fn works(name: &'static str, codec: Codec) -> bool {
         return openh264::is_active();
     }
     static PROBED: OnceLock<Mutex<HashMap<&'static str, bool>>> = OnceLock::new();
-    let mut probed = PROBED.get_or_init(Default::default).lock();
-    *probed.entry(name).or_insert_with(|| probe(name, codec))
+    let map = PROBED.get_or_init(Default::default);
+    if let Some(&ok) = map.lock().get(name) {
+        return ok;
+    }
+    // Probe outside the global mutex so concurrent screen + camera startup don't serialize.
+    let ok = probe(name, codec);
+    map.lock().insert(name, ok);
+    ok
 }
 
 /// The largest recording OpenH264 is asked to encode live (it runs on the CPU): 1440p, 30 fps.
@@ -222,8 +228,10 @@ pub const OPENH264_LIVE_MAX: (u32, u32, f64) = (2560, 1440, 30.0);
 /// OS/GPU encoder can do it; else H.264 through OpenH264 when it's turned on and the video is
 /// within [`OPENH264_LIVE_MAX`]; else Motion JPEG.
 pub fn recording_codec(preferred: Codec, width: u32, height: u32, fps: f64) -> Codec {
-    let mjpeg = !working_encoders(Codec::Mjpeg).is_empty();
-    if preferred == Codec::Mjpeg || (forced_encoder() == Some(ForcedEncoder::Mjpeg) && mjpeg) {
+    if preferred == Codec::Mjpeg {
+        return Codec::Mjpeg;
+    }
+    if forced_encoder() == Some(ForcedEncoder::Mjpeg) && !working_encoders(Codec::Mjpeg).is_empty() {
         return Codec::Mjpeg;
     }
     for codec in [preferred, Codec::H264] {
@@ -235,17 +243,17 @@ pub fn recording_codec(preferred: Codec, width: u32, height: u32, fps: f64) -> C
     if openh264::is_active() && width.max(height) <= mw && width.min(height) <= mh && fps <= mfps + 0.5 {
         return Codec::H264;
     }
-    if mjpeg { Codec::Mjpeg } else { preferred }
+    if !working_encoders(Codec::Mjpeg).is_empty() { Codec::Mjpeg } else { preferred }
 }
 
 fn probe(name: &'static str, codec: Codec) -> bool {
     let cfg = VideoConfig { width: 640, height: 360, fps: 30.0, codec, bitrate: 2_000_000, keyint_secs: 1.0, realtime: true };
-    let Ok((mut enc, upload)) = open_video_encoder(name, &cfg) else { return false };
+    let Ok((mut enc, mut upload)) = open_video_encoder(name, &cfg) else { return false };
     let (fmt, space) = ff_input(name);
     let mut frame = ff::frame::Video::new(fmt, 640, 360);
     fill_black(&mut frame, space);
     frame.set_pts(Some(0));
-    let sent = match &upload {
+    let sent = match &mut upload {
         Some(pool) => send_uploaded(&mut enc, pool, &frame).is_ok(),
         None => enc.send_frame(&frame).is_ok(),
     };
@@ -339,6 +347,9 @@ fn open_video_encoder_tuned(candidate: &'static str, cfg: &VideoConfig, tuned: b
     } else {
         enc.set_bit_rate(cfg.bitrate as usize);
         enc.set_max_bit_rate((cfg.bitrate as usize).saturating_mul(3) / 2);
+        unsafe {
+            (*enc.as_mut_ptr()).rc_buffer_size = (cfg.bitrate.min(i32::MAX as u64 / 2) as i32).saturating_mul(2);
+        }
         enc.set_gop((cfg.keyint_secs * fps).round().max(1.0) as u32);
         enc.set_max_b_frames(0);
         enc.set_flags(ff::codec::Flags::GLOBAL_HEADER);
@@ -412,12 +423,15 @@ fn open_video_encoder_tuned(candidate: &'static str, cfg: &VideoConfig, tuned: b
     Ok((opened, upload))
 }
 
-fn send_uploaded(enc: &mut ff::encoder::Video, pool: &hw::UploadPool, sw: &ff::frame::Video) -> Result<()> {
+#[inline]
+fn is_eagain(e: &ff::Error) -> bool {
+    matches!(e, ff::Error::Other { errno } if *errno == sys::EAGAIN)
+}
+
+fn send_uploaded(enc: &mut ff::encoder::Video, pool: &mut hw::UploadPool, sw: &ff::frame::Video) -> std::result::Result<(), ff::Error> {
     unsafe {
-        let mut hwf = sys::av_frame_alloc();
-        if hwf.is_null() {
-            return Err(MediaError::Other("out of memory".into()));
-        }
+        let hwf = pool.hw_frame.as_mut_ptr();
+        sys::av_frame_unref(hwf);
         let mut r = sys::av_hwframe_get_buffer(pool.frames.0, hwf, 0);
         if r >= 0 {
             r = sys::av_hwframe_transfer_data(hwf, sw.as_ptr(), 0);
@@ -426,9 +440,9 @@ fn send_uploaded(enc: &mut ff::encoder::Video, pool: &hw::UploadPool, sw: &ff::f
             (*hwf).pts = (*sw.as_ptr()).pts;
             r = sys::avcodec_send_frame(enc.as_mut_ptr(), hwf);
         }
-        sys::av_frame_free(&mut hwf);
+        sys::av_frame_unref(hwf);
         if r < 0 {
-            return Err(MediaError::Ffmpeg { context: "upload frame".into(), source: ff::Error::from(r) });
+            return Err(ff::Error::from(r));
         }
     }
     Ok(())
@@ -453,35 +467,68 @@ impl VideoEnc {
 }
 
 /// Turns caller frames into the encoder's picture: copied as is (NV12 encoders), rearranged
-/// (OpenH264's I420), converted to JPEG's colour space (Motion JPEG) or from RGB (swscale).
+/// (OpenH264's I420), converted to JPEG's colour space (Motion JPEG) or from RGB (multithreaded
+/// swscale). Holds a small pool of `AVFrame`s so async HW / multithreaded MJPEG encoders never
+/// trigger `av_frame_make_writable`'s full-frame copy of stale pixels.
 struct Picture {
-    frame: ff::frame::Video,
+    frames: Vec<ff::frame::Video>,
+    active: usize,
+    fmt: ff::format::Pixel,
+    width: u32,
+    height: u32,
+    max_pool: usize,
     space: YuvSpace,
     map: YuvMap,
-    scaler: Option<(ff::software::scaling::Context, ff::format::Pixel)>,
+    scaler: Option<(SwsScaler, ff::format::Pixel)>,
 }
 
 impl Picture {
-    fn new(fmt: ff::format::Pixel, space: YuvSpace, width: u32, height: u32) -> Self {
-        Self { frame: ff::frame::Video::new(fmt, width, height), space, map: YuvMap::new(YuvSpace::VIDEO, space), scaler: None }
+    fn new(fmt: ff::format::Pixel, space: YuvSpace, width: u32, height: u32, max_pool: usize) -> Self {
+        let mut frames = Vec::with_capacity(max_pool.max(1));
+        frames.push(ff::frame::Video::new(fmt, width, height));
+        Self { frames, active: 0, fmt, width, height, max_pool: max_pool.max(1), space, map: YuvMap::new(YuvSpace::VIDEO, space), scaler: None }
+    }
+
+    fn acquire_writable(&mut self) -> &mut ff::frame::Video {
+        // Reuse any already-writable frame in the pool (zero allocation, zero stale-pixel copy).
+        if let Some(idx) = self.frames.iter_mut().position(|f| unsafe { sys::av_frame_is_writable(f.as_mut_ptr()) != 0 }) {
+            self.active = idx;
+            return &mut self.frames[idx];
+        }
+        let fresh = ff::frame::Video::new(self.fmt, self.width, self.height);
+        if self.frames.len() < self.max_pool {
+            self.active = self.frames.len();
+            self.frames.push(fresh);
+        } else {
+            self.active = (self.active + 1) % self.frames.len();
+            self.frames[self.active] = fresh;
+        }
+        &mut self.frames[self.active]
+    }
+
+    fn current(&self) -> &ff::frame::Video {
+        &self.frames[self.active]
+    }
+
+    fn current_mut(&mut self) -> &mut ff::frame::Video {
+        &mut self.frames[self.active]
     }
 
     fn fill(&mut self, src: Frame<'_>) -> Result<()> {
-        unsafe {
-            if sys::av_frame_make_writable(self.frame.as_mut_ptr()) < 0 {
-                return Err(MediaError::Other("frame buffer unavailable".into()));
-            }
-        }
-        let (w, h) = (self.frame.width() as usize, self.frame.height() as usize);
+        let (w, h) = (self.width as usize, self.height as usize);
+        let fmt = self.fmt;
+        let map = self.map;
         match src {
-            Frame::Nv12 { y, y_stride, uv, uv_stride } if self.frame.format() == ff::format::Pixel::NV12 => {
-                copy_plane(&mut self.frame, 0, y, y_stride, w, h)?;
-                copy_plane(&mut self.frame, 1, uv, uv_stride, w, h / 2)?;
+            Frame::Nv12 { y, y_stride, uv, uv_stride } if fmt == ff::format::Pixel::NV12 => {
+                let frame = self.acquire_writable();
+                copy_plane(frame, 0, y, y_stride, w, h)?;
+                copy_plane(frame, 1, uv, uv_stride, w, h / 2)?;
             }
             Frame::Nv12 { y, y_stride, uv, uv_stride } => {
                 check_plane(0, y.len(), y_stride, w, h)?;
                 check_plane(1, uv.len(), uv_stride, w, h / 2)?;
-                color::nv12_to_i420(&self.map, w, h, (y, y_stride), (uv, uv_stride), planes_mut(&mut self.frame));
+                let frame = self.acquire_writable();
+                color::nv12_to_i420(&map, w, h, (y, y_stride), (uv, uv_stride), planes_mut(frame));
             }
             Frame::Bgra { data, stride } => self.convert(ff::format::Pixel::BGRA, data, stride)?,
             Frame::Rgba { data, stride } => self.convert(ff::format::Pixel::RGBA, data, stride)?,
@@ -490,14 +537,13 @@ impl Picture {
     }
 
     fn convert(&mut self, fmt: ff::format::Pixel, data: &[u8], stride: usize) -> Result<()> {
-        let (w, h) = (self.frame.width(), self.frame.height());
+        let (w, h) = (self.width, self.height);
         check_plane(0, data.len(), stride, w as usize * 4, h as usize)?;
         if stride > i32::MAX as usize {
             return Err(MediaError::Other("frame stride out of range".into()));
         }
         if self.scaler.as_ref().is_none_or(|(_, f)| *f != fmt) {
-            let ctx = ff::software::scaling::Context::get(fmt, w, h, self.frame.format(), w, h, ff::software::scaling::Flags::BILINEAR)
-                .ctx("create colour converter")?;
+            let mut scaler = SwsScaler::new(fmt, w, h, self.fmt, w, h, ff::software::scaling::Flags::BILINEAR.bits(), sws_threads_for(w, h))?;
             unsafe {
                 // RGB → this picture's YUV matrix and range (matching the stream's colour tags).
                 let cs = match self.space.matrix {
@@ -505,17 +551,19 @@ impl Picture {
                     Matrix::Bt601 => sys::SWS_CS_ITU601,
                 };
                 let coefs = sys::sws_getCoefficients(cs);
-                sys::sws_setColorspaceDetails(ctx.as_ptr() as *mut _, coefs, 1, coefs, i32::from(self.space.full_range), 0, 1 << 16, 1 << 16);
+                sys::sws_setColorspaceDetails(scaler.as_mut_ptr(), coefs, 1, coefs, i32::from(self.space.full_range), 0, 1 << 16, 1 << 16);
             }
-            self.scaler = Some((ctx, fmt));
+            self.scaler = Some((scaler, fmt));
         }
+        let _ = self.acquire_writable();
+        let active = self.active;
+        let dst_ptr = unsafe { self.frames[active].as_mut_ptr() };
         let (scaler, _) = self.scaler.as_mut().unwrap();
         // Convert directly from the caller's slice without allocating/copying an intermediate RGB AVFrame.
         let src_ptrs = [data.as_ptr(), std::ptr::null(), std::ptr::null(), std::ptr::null()];
         let src_strides = [stride as i32, 0, 0, 0];
         let r = unsafe {
-            let dst = self.frame.as_mut_ptr();
-            sys::sws_scale(scaler.as_mut_ptr(), src_ptrs.as_ptr(), src_strides.as_ptr(), 0, h as i32, (*dst).data.as_ptr(), (*dst).linesize.as_ptr())
+            sys::sws_scale(scaler.as_mut_ptr(), src_ptrs.as_ptr(), src_strides.as_ptr(), 0, h as i32, (*dst_ptr).data.as_ptr(), (*dst_ptr).linesize.as_ptr())
         };
         if r <= 0 {
             return Err(MediaError::Other("convert colours failed".into()));
@@ -537,6 +585,23 @@ fn planes_mut(frame: &mut ff::frame::Video) -> [color::PlaneMut<'_>; 3] {
     })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AudioSampleFmt {
+    F32Planar,
+    F32Packed,
+    I16Packed,
+}
+
+impl AudioSampleFmt {
+    fn ff_sample(self) -> ff::format::Sample {
+        match self {
+            Self::F32Planar => ff::format::Sample::F32(ff::format::sample::Type::Planar),
+            Self::F32Packed => ff::format::Sample::F32(ff::format::sample::Type::Packed),
+            Self::I16Packed => ff::format::Sample::I16(ff::format::sample::Type::Packed),
+        }
+    }
+}
+
 struct AudioOut {
     enc: ff::encoder::Audio,
     index: usize,
@@ -544,10 +609,49 @@ struct AudioOut {
     stream_tb: ff::Rational,
     frame_size: usize,
     channels: usize,
+    sample_fmt: AudioSampleFmt,
     fifo: VecDeque<f32>,
     frame: ff::frame::Audio,
     pkt: ff::Packet,
     next_pts: i64,
+}
+
+fn open_aac_encoder(a: AudioConfig) -> Result<(ff::Codec, ff::encoder::Audio, AudioSampleFmt)> {
+    let candidates: &[&str] = if cfg!(target_os = "macos") {
+        &["aac_at", "aac"]
+    } else if cfg!(target_os = "windows") {
+        &["aac_mf", "aac"]
+    } else {
+        &["aac"]
+    };
+    let mut last_err = None;
+    for &name in candidates {
+        let Some(codec) = ff::encoder::find_by_name(name) else { continue };
+        let fmts: &[AudioSampleFmt] = match name {
+            "aac_at" | "aac_mf" => &[AudioSampleFmt::I16Packed, AudioSampleFmt::F32Packed],
+            _ => &[AudioSampleFmt::F32Planar, AudioSampleFmt::F32Packed, AudioSampleFmt::I16Packed],
+        };
+        for &sfmt in fmts {
+            let Ok(mut enc) = ff::codec::context::Context::new_with_codec(codec).encoder().audio() else { continue };
+            enc.set_rate(a.sample_rate as i32);
+            enc.set_channel_layout(ff::ChannelLayout::default(a.channels as i32));
+            enc.set_format(sfmt.ff_sample());
+            enc.set_bit_rate(a.bitrate as usize);
+            enc.set_time_base(ff::Rational(1, a.sample_rate as i32));
+            enc.set_flags(ff::codec::Flags::GLOBAL_HEADER);
+            match enc.open() {
+                Ok(opened) => {
+                    log::debug!("opened AAC encoder {name}");
+                    return Ok((codec, opened, sfmt));
+                }
+                Err(e) => last_err = Some(e),
+            }
+        }
+    }
+    match last_err {
+        Some(source) => Err(MediaError::Ffmpeg { context: "open AAC encoder".into(), source }),
+        None => Err(MediaError::NoEncoder("AAC")),
+    }
 }
 
 /// Writes an MP4 with one video stream and optionally one AAC audio stream.
@@ -567,7 +671,10 @@ pub struct Mp4Writer {
     muxer_opts: Option<ff::Dictionary<'static>>,
     header_written: bool,
     /// OpenH264's SPS and PPS as written in the header, so repeats in keyframes are left out.
-    params: Option<(Vec<u8>, Vec<u8>)>,
+    sps: Option<Vec<u8>>,
+    pps: Option<Vec<u8>>,
+    /// Reusable Annex B access unit buffer for OpenH264 (zero per-NAL `Vec` allocs).
+    h264_au: Vec<u8>,
     /// Motion JPEG's per-frame quality (lambda).
     quality: Option<i32>,
     last_pts: i64,
@@ -662,27 +769,19 @@ impl Mp4Writer {
         let audio = match audio {
             None => None,
             Some(a) => {
-                let codec = ff::encoder::find_by_name("aac").ok_or(MediaError::NoEncoder("AAC"))?;
-                let mut enc = ff::codec::context::Context::new_with_codec(codec).encoder().audio().ctx("audio encoder context")?;
-                enc.set_rate(a.sample_rate as i32);
-                enc.set_channel_layout(ff::ChannelLayout::default(a.channels as i32));
-                enc.set_format(ff::format::Sample::F32(ff::format::sample::Type::Planar));
-                enc.set_bit_rate(a.bitrate as usize);
-                enc.set_time_base(ff::Rational(1, a.sample_rate as i32));
-                enc.set_flags(ff::codec::Flags::GLOBAL_HEADER);
-                let enc = enc.open().ctx("open AAC encoder")?;
+                let (codec, enc, sample_fmt) = open_aac_encoder(a)?;
                 let mut ost = octx.add_stream(Some(codec)).ctx("add audio stream")?;
                 ost.set_parameters(&enc);
                 ost.set_time_base(ff::Rational(1, a.sample_rate as i32));
-                let frame_size = (enc.frame_size() as usize).max(1);
-                let frame =
-                    ff::frame::Audio::new(ff::format::Sample::F32(ff::format::sample::Type::Planar), frame_size, ff::ChannelLayout::default(a.channels as i32));
+                let frame_size = (enc.frame_size() as usize).max(1024);
+                let frame = ff::frame::Audio::new(sample_fmt.ff_sample(), frame_size, ff::ChannelLayout::default(a.channels as i32));
                 Some(AudioOut {
                     index: ost.index(),
                     tb: ff::Rational(1, a.sample_rate as i32),
                     stream_tb: ff::Rational(1, a.sample_rate as i32),
                     frame_size,
                     channels: a.channels as usize,
+                    sample_fmt,
                     fifo: VecDeque::with_capacity(frame_size * a.channels as usize * 4),
                     frame,
                     pkt: ff::Packet::empty(),
@@ -707,11 +806,12 @@ impl Mp4Writer {
             VideoEnc::Ff { .. } => ff_input(encoder),
             VideoEnc::OpenH264(_) => (ff::format::Pixel::YUV420P, YuvSpace::VIDEO),
         };
+        let pool_cap = if codec == Codec::Mjpeg { mjpeg_threads() + 2 } else { 4 };
         let lazy_header = matches!(venc, VideoEnc::OpenH264(_));
         let mut writer = Self {
             octx,
             video: venc,
-            picture: Picture::new(fmt, space, video.width, video.height),
+            picture: Picture::new(fmt, space, video.width, video.height, pool_cap),
             v_pkt: ff::Packet::empty(),
             v_index,
             v_tb: ff::Rational(1, 90_000),
@@ -721,7 +821,9 @@ impl Mp4Writer {
             codec,
             muxer_opts: Some(muxer_opts),
             header_written: false,
-            params: None,
+            sps: None,
+            pps: None,
+            h264_au: Vec::new(),
             quality: (codec == Codec::Mjpeg).then_some(MJPEG_QSCALE * FF_QP2LAMBDA),
             last_pts: -1,
             frames: 0,
@@ -775,78 +877,99 @@ impl Mp4Writer {
             ticks = self.last_pts + 1;
         }
         self.last_pts = ticks;
-        self.picture.frame.set_pts(Some(ticks));
+        self.picture.current_mut().set_pts(Some(ticks));
         if let Some(q) = self.quality {
-            unsafe { (*self.picture.frame.as_mut_ptr()).quality = q };
+            unsafe { (*self.picture.current_mut().as_mut_ptr()).quality = q };
         }
-        let picture = &self.picture.frame;
-        let h264 = match &mut self.video {
-            VideoEnc::Ff { enc, upload } => {
-                match upload {
-                    Some(pool) => send_uploaded(enc, pool, picture)?,
-                    None => enc.send_frame(picture).ctx("encode video frame")?,
+        let h264_key = match &mut self.video {
+            VideoEnc::Ff { .. } => {
+                loop {
+                    let picture = self.picture.current();
+                    let res = match &mut self.video {
+                        VideoEnc::Ff { enc, upload: Some(pool) } => send_uploaded(enc, pool, picture),
+                        VideoEnc::Ff { enc, upload: None } => enc.send_frame(picture),
+                        VideoEnc::OpenH264(_) => unreachable!(),
+                    };
+                    match res {
+                        Ok(()) => break,
+                        Err(e) if is_eagain(&e) => {
+                            self.drain_video()?;
+                        }
+                        Err(e) => return Err(MediaError::Ffmpeg { context: "encode video frame".into(), source: e }),
+                    }
                 }
                 None
             }
-            VideoEnc::OpenH264(enc) => Some(enc.encode(picture, (ticks / 90) as u64)?),
+            VideoEnc::OpenH264(enc) => {
+                let picture = self.picture.current();
+                Some(enc.encode_into(picture, (ticks / 90) as u64, &mut self.h264_au, &mut self.sps, &mut self.pps)?)
+            }
         };
         self.frames += 1;
-        match h264 {
+        match h264_key {
             None => self.drain_video(),
-            Some((key, nals)) => self.write_h264(ticks, key, nals),
+            Some(key) => self.write_h264(ticks, key),
         }
     }
 
     fn drain_video(&mut self) -> Result<()> {
         let VideoEnc::Ff { enc, .. } = &mut self.video else { return Ok(()) };
-        while enc.receive_packet(&mut self.v_pkt).is_ok() {
-            self.v_pkt.set_stream(self.v_index);
-            // Variable frame rate: give every packet the nominal duration so the muxer knows how
-            // long the last frame lasts (otherwise the edit list cuts it off).
-            if self.v_pkt.duration() <= 0 {
-                self.v_pkt.set_duration(self.frame_ticks);
+        loop {
+            match enc.receive_packet(&mut self.v_pkt) {
+                Ok(()) => {
+                    self.v_pkt.set_stream(self.v_index);
+                    // Variable frame rate: give every packet the nominal duration so the muxer knows how
+                    // long the last frame lasts (otherwise the edit list cuts it off).
+                    if self.v_pkt.duration() <= 0 {
+                        self.v_pkt.set_duration(self.frame_ticks);
+                    }
+                    self.v_pkt.rescale_ts(self.v_tb, self.v_stream_tb);
+                    self.v_pkt.write_interleaved(&mut self.octx).ctx("write video packet")?;
+                }
+                Err(e) if is_eagain(&e) || matches!(e, ff::Error::Eof) => break,
+                Err(e) => return Err(MediaError::Ffmpeg { context: "receive video packet".into(), source: e }),
             }
-            self.v_pkt.rescale_ts(self.v_tb, self.v_stream_tb);
-            self.v_pkt.write_interleaved(&mut self.octx).ctx("write video packet")?;
         }
         Ok(())
     }
 
-    /// Muxes one OpenH264 picture: the first one's SPS/PPS become the header's `avcC` (FFmpeg
-    /// turns Annex B into length-prefixed NAL units), and the packet gets the same timing as an
-    /// FFmpeg encoder's: pts = dts (no B-frames), the nominal duration.
-    fn write_h264(&mut self, ticks: i64, key: bool, nals: Vec<Vec<u8>>) -> Result<()> {
-        if nals.is_empty() {
-            return Ok(());
-        }
+    /// Muxes one OpenH264 picture directly from `self.h264_au` into `self.v_pkt` (zero per-NAL
+    /// allocations): the first picture's SPS/PPS become the header's `avcC`.
+    fn write_h264(&mut self, ticks: i64, key: bool) -> Result<()> {
         if !self.header_written {
-            let find = |t: u8| nals.iter().find(|n| n[0] & 0x1f == t).cloned();
-            let (Some(sps), Some(pps)) = (find(7), find(8)) else {
+            let (Some(sps), Some(pps)) = (self.sps.as_deref(), self.pps.as_deref()) else {
                 return Err(MediaError::Other("OpenH264's first picture has no SPS/PPS".into()));
             };
-            let extradata = annex_b([sps.as_slice(), pps.as_slice()]);
+            let mut extradata = Vec::with_capacity(8 + sps.len() + pps.len());
+            extradata.extend_from_slice(&[0, 0, 0, 1]);
+            extradata.extend_from_slice(sps);
+            extradata.extend_from_slice(&[0, 0, 0, 1]);
+            extradata.extend_from_slice(pps);
             self.set_video_extradata(&extradata)?;
             let opts = self.muxer_opts.take().unwrap_or_default();
             self.write_header(opts)?;
-            self.params = Some((sps, pps));
             // Audio that came before the first picture.
             self.drain_audio_fifo()?;
         }
-        let params = self.params.as_ref();
-        let au: Vec<&[u8]> = nals.iter().filter(|n| params.is_none_or(|(sps, pps)| *n != sps && *n != pps)).map(Vec::as_slice).collect();
-        if au.is_empty() {
+        if self.h264_au.is_empty() {
             return Ok(());
         }
-        let mut pkt = ff::Packet::copy(&annex_b(au));
-        pkt.set_pts(Some(ticks));
-        pkt.set_dts(Some(ticks));
-        pkt.set_duration(self.frame_ticks);
-        if key {
-            pkt.set_flags(ff::packet::Flags::KEY);
+        unsafe {
+            let pkt_ptr = self.v_pkt.as_mut_ptr();
+            sys::av_packet_unref(pkt_ptr);
+            let len = self.h264_au.len() as i32;
+            if sys::av_new_packet(pkt_ptr, len) < 0 {
+                return Err(MediaError::Other("out of memory".into()));
+            }
+            std::ptr::copy_nonoverlapping(self.h264_au.as_ptr(), (*pkt_ptr).data, self.h264_au.len());
         }
-        pkt.set_stream(self.v_index);
-        pkt.rescale_ts(self.v_tb, self.v_stream_tb);
-        pkt.write_interleaved(&mut self.octx).ctx("write video packet")?;
+        self.v_pkt.set_pts(Some(ticks));
+        self.v_pkt.set_dts(Some(ticks));
+        self.v_pkt.set_duration(self.frame_ticks);
+        self.v_pkt.set_flags(if key { ff::packet::Flags::KEY } else { ff::packet::Flags::empty() });
+        self.v_pkt.set_stream(self.v_index);
+        self.v_pkt.rescale_ts(self.v_tb, self.v_stream_tb);
+        self.v_pkt.write_interleaved(&mut self.octx).ctx("write video packet")?;
         Ok(())
     }
 
@@ -881,17 +1004,41 @@ impl Mp4Writer {
         Ok(())
     }
 
+    fn drain_audio_parts(
+        enc: &mut ff::encoder::Audio,
+        pkt: &mut ff::Packet,
+        index: usize,
+        tb: ff::Rational,
+        stream_tb: ff::Rational,
+        octx: &mut ff::format::context::Output,
+    ) -> Result<()> {
+        loop {
+            match enc.receive_packet(pkt) {
+                Ok(()) => {
+                    pkt.set_stream(index);
+                    pkt.rescale_ts(tb, stream_tb);
+                    pkt.write_interleaved(octx).ctx("write audio packet")?;
+                }
+                Err(e) if is_eagain(&e) || matches!(e, ff::Error::Eof) => break,
+                Err(e) => return Err(MediaError::Ffmpeg { context: "receive audio packet".into(), source: e }),
+            }
+        }
+        Ok(())
+    }
+
+    fn drain_audio_packets(a: &mut AudioOut, octx: &mut ff::format::context::Output) -> Result<()> {
+        Self::drain_audio_parts(&mut a.enc, &mut a.pkt, a.index, a.tb, a.stream_tb, octx)
+    }
+
     fn encode_audio_frame(a: &mut AudioOut, octx: &mut ff::format::context::Output, n: usize) -> Result<()> {
         let mut short_frame;
         let frame = if n == a.frame_size {
-            unsafe {
-                if sys::av_frame_make_writable(a.frame.as_mut_ptr()) < 0 {
-                    return Err(MediaError::Other("audio frame buffer unavailable".into()));
-                }
+            if unsafe { sys::av_frame_is_writable(a.frame.as_mut_ptr()) } == 0 {
+                a.frame = ff::frame::Audio::new(a.sample_fmt.ff_sample(), a.frame_size, ff::ChannelLayout::default(a.channels as i32));
             }
             &mut a.frame
         } else {
-            short_frame = ff::frame::Audio::new(ff::format::Sample::F32(ff::format::sample::Type::Planar), n, ff::ChannelLayout::default(a.channels as i32));
+            short_frame = ff::frame::Audio::new(a.sample_fmt.ff_sample(), n, ff::ChannelLayout::default(a.channels as i32));
             &mut short_frame
         };
         let take = (n * a.channels).min(a.fifo.len());
@@ -899,24 +1046,85 @@ impl Mp4Writer {
         let sample_at = |idx: usize| {
             if idx < front.len() { front[idx] } else { back[idx - front.len()] }
         };
-        for ch in 0..a.channels {
-            let plane = frame.plane_mut::<f32>(ch);
-            for (i, s) in plane.iter_mut().enumerate().take(n) {
-                let idx = i * a.channels + ch;
-                *s = if idx < take { sample_at(idx) } else { 0.0 };
+        match a.sample_fmt {
+            AudioSampleFmt::F32Planar => {
+                if a.channels == 2 && take == n * 2 && front.len().is_multiple_of(2) {
+                    // Single-pass branchless stereo deinterleave directly from VecDeque slices.
+                    let ptr = unsafe { frame.as_mut_ptr() };
+                    let (p0, p1) = unsafe {
+                        (
+                            std::slice::from_raw_parts_mut((*ptr).extended_data.read() as *mut f32, n),
+                            std::slice::from_raw_parts_mut((*ptr).extended_data.add(1).read() as *mut f32, n),
+                        )
+                    };
+                    let front_frames = (front.len() / 2).min(n);
+                    for (i, pair) in front[..front_frames * 2].chunks_exact(2).enumerate() {
+                        p0[i] = pair[0];
+                        p1[i] = pair[1];
+                    }
+                    let rem = n - front_frames;
+                    for (i, pair) in back[..rem * 2].chunks_exact(2).enumerate() {
+                        p0[front_frames + i] = pair[0];
+                        p1[front_frames + i] = pair[1];
+                    }
+                } else {
+                    for ch in 0..a.channels {
+                        let plane = frame.plane_mut::<f32>(ch);
+                        for (i, s) in plane.iter_mut().enumerate().take(n) {
+                            let idx = i * a.channels + ch;
+                            *s = if idx < take { sample_at(idx) } else { 0.0 };
+                        }
+                    }
+                }
+            }
+            AudioSampleFmt::F32Packed => {
+                let total = n * a.channels;
+                let dst = unsafe {
+                    let ptr = frame.as_mut_ptr();
+                    std::slice::from_raw_parts_mut((*ptr).data[0] as *mut f32, total)
+                };
+                let first = take.min(front.len());
+                dst[..first].copy_from_slice(&front[..first]);
+                if first < take {
+                    dst[first..take].copy_from_slice(&back[..take - first]);
+                }
+                dst[take..total].fill(0.0);
+            }
+            AudioSampleFmt::I16Packed => {
+                let total = n * a.channels;
+                let dst = unsafe {
+                    let ptr = frame.as_mut_ptr();
+                    std::slice::from_raw_parts_mut((*ptr).data[0] as *mut i16, total)
+                };
+                let f_to_i16 = |v: f32| (v.clamp(-1.0, 1.0) * 32767.0).round() as i16;
+                let first = take.min(front.len());
+                for (d, &s) in dst[..first].iter_mut().zip(&front[..first]) {
+                    *d = f_to_i16(s);
+                }
+                for (d, &s) in dst[first..take].iter_mut().zip(&back[..take - first]) {
+                    *d = f_to_i16(s);
+                }
+                dst[take..total].fill(0);
             }
         }
         a.fifo.drain(..take);
         frame.set_pts(Some(a.next_pts));
         frame.set_rate(a.enc.rate());
         a.next_pts += n as i64;
-        a.enc.send_frame(frame).ctx("encode audio frame")?;
-        while a.enc.receive_packet(&mut a.pkt).is_ok() {
-            a.pkt.set_stream(a.index);
-            a.pkt.rescale_ts(a.tb, a.stream_tb);
-            a.pkt.write_interleaved(octx).ctx("write audio packet")?;
+        loop {
+            match a.enc.send_frame(frame) {
+                Ok(()) => break,
+                Err(e) if is_eagain(&e) => Self::drain_audio_parts(&mut a.enc, &mut a.pkt, a.index, a.tb, a.stream_tb, octx)?,
+                Err(e) => return Err(MediaError::Ffmpeg { context: "encode audio frame".into(), source: e }),
+            }
         }
-        Ok(())
+        Self::drain_audio_parts(&mut a.enc, &mut a.pkt, a.index, a.tb, a.stream_tb, octx)
+    }
+
+    /// Aborts writing without flushing encoders or running `+faststart` relocation (use when a
+    /// non-fragmented export is cancelled or failed and the partial output will be deleted).
+    pub fn abort(mut self) {
+        self.finished = true;
     }
 
     /// Flushes the encoders and writes the MP4 trailer.
@@ -945,12 +1153,7 @@ impl Mp4Writer {
                 Self::encode_audio_frame(a, &mut self.octx, n.max(1))?;
             }
             a.enc.send_eof().ctx("flush audio")?;
-            let mut pkt = ff::Packet::empty();
-            while a.enc.receive_packet(&mut pkt).is_ok() {
-                pkt.set_stream(a.index);
-                pkt.rescale_ts(a.tb, a.stream_tb);
-                pkt.write_interleaved(&mut self.octx).ctx("write audio packet")?;
-            }
+            Self::drain_audio_packets(a, &mut self.octx)?;
         }
         self.octx.write_trailer().ctx("write MP4 trailer")?;
         Ok(())
@@ -987,7 +1190,7 @@ unsafe fn describe_h264(par: *mut sys::AVCodecParameters, cfg: &VideoConfig) {
     }
 }
 
-/// NAL units (without start codes) as an Annex B byte stream.
+#[cfg(test)]
 fn annex_b<'a>(nals: impl IntoIterator<Item = &'a [u8]>) -> Vec<u8> {
     let slices: Vec<&'a [u8]> = nals.into_iter().collect();
     let cap: usize = slices.iter().map(|n| 4 + n.len()).sum();

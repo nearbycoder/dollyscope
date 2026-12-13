@@ -185,6 +185,11 @@ pub enum FrameData<'a> {
 
 /// Where captured frames, system audio and cursor metadata go.
 pub trait Sink: Send + Sync + 'static {
+    /// Lock-free hint checked before expensive GPU readbacks or CPU scaling: returns false while
+    /// startup is still rebasing the clock or the recording is paused.
+    fn is_accepting(&self) -> bool {
+        true
+    }
     fn frame(&self, frame: Frame<'_>);
     /// Interleaved float samples at `rate` Hz; `time` is the first sample's capture time.
     fn system_audio(&self, samples: &[f32], channels: u16, rate: u32, time: f64);

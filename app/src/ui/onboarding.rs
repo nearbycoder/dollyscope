@@ -18,13 +18,11 @@ pub fn view(s: &Ui, k: &Kit, b: &Brand) -> El {
     };
     let mut dots = row().gap(6.0).items_center();
     for i in 0..STEPS {
-        dots = dots.child(
-            el().h(6.0)
-                .w(if i == step { 24.0 } else { 6.0 })
-                .radius(3.0)
-                .fill(if i == step { b.amber } else { b.ink.alpha(0.18) })
-                .motion(rune::tok::motion::SNAPPY),
-        );
+        let mut dot = el().h(6.0).w(if i == step { 24.0 } else { 6.0 }).radius(3.0).fill(if i == step { b.amber } else { b.ink.alpha(0.18) });
+        if !s.settings.reduce_motion {
+            dot = dot.motion(rune::tok::motion::SNAPPY);
+        }
+        dots = dots.child(dot);
     }
     let next_label = match step {
         0 => "Get started",
@@ -61,6 +59,7 @@ pub fn view(s: &Ui, k: &Kit, b: &Brand) -> El {
                 ),
         );
     let _ = k;
+    let body = if s.settings.reduce_motion { body } else { body.transition(rune::Transition::blur_replace()) };
     let stage_card = col()
         .w(620.0)
         .max_w(680.0)
@@ -70,7 +69,7 @@ pub fn view(s: &Ui, k: &Kit, b: &Brand) -> El {
         .fill(b.panel)
         .border(1.0, b.line_strong)
         .shadow(18.0, 54.0, Color::BLACK.alpha(if b.dark { 0.45 } else { 0.08 }))
-        .child(body.transition(rune::Transition::blur_replace()))
+        .child(body)
         .child(el().h(1.0).w_full().fill(b.line))
         .child(footer);
 
@@ -127,7 +126,7 @@ fn permissions(s: &Ui, b: &Brand) -> El {
 }
 
 fn ready(s: &Ui, b: &Brand) -> El {
-    let shortcut = rune::Chord::parse(&s.settings.record_shortcut).map(|c| c.label()).unwrap_or_default();
+    let shortcut = s.record_shortcut_label();
     col()
         .key("onboarding-ready")
         .gap(16.0)
@@ -151,6 +150,6 @@ fn ready(s: &Ui, b: &Brand) -> El {
                 .items_center()
                 .justify_between()
                 .child(txt("Start or stop recording from anywhere", 13.0, 500.0, b.ink))
-                .child(keycap(b, &shortcut)),
+                .child(keycap(b, shortcut)),
         )
 }

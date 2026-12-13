@@ -9,8 +9,8 @@ const views = [
     label: 'Editor & Backdrops',
     title: 'Twelve cinema backdrops, live GPU preview.',
     desc: 'Every edit runs through the exact same wgpu compositor used for export — switch backdrops, gradients, blurred recording, corner radius and shadows in real time.',
-    dark: url('images/editor-dark.png'),
-    light: url('images/editor-light.png'),
+    dark: 'images/editor-dark',
+    light: 'images/editor-light',
     alt: 'Dollyscope Editor displaying a Fernwork recording over a Nightfall cinema backdrop with the Background inspector and timeline.',
   },
   {
@@ -19,8 +19,8 @@ const views = [
     label: 'Auto-Zoom',
     title: 'Critically damped springs that follow your work.',
     desc: 'Auto-zoom detects click and typing bursts automatically. Drag edges, change depth from 1.2× to 3.0×, switch Follow vs. Center, or drop manual zooms anywhere.',
-    dark: url('images/editor-zoom-dark.png'),
-    light: url('images/editor-zoom-light.png'),
+    dark: 'images/editor-zoom-dark',
+    light: 'images/editor-zoom-light',
     alt: 'Dollyscope Editor zoomed 1.8x onto the Fernwork New task dialog with the Zoom inspector and selected timeline segment.',
   },
   {
@@ -29,8 +29,8 @@ const views = [
     label: 'Cursor & Ripples',
     title: 'Vector-crisp pointers and clean click rings.',
     desc: 'Enlarge the cursor without pixelation, smooth out shaky hand paths, fade when idle, and highlight clicks with subtle ripples.',
-    dark: url('images/editor-cursor-dark.png'),
-    light: url('images/editor-cursor-light.png'),
+    dark: 'images/editor-cursor-dark',
+    light: 'images/editor-cursor-light',
     alt: 'Dollyscope Cursor inspector showing an enlarged vector hand cursor and click ripple ring on the New task button.',
   },
   {
@@ -39,8 +39,8 @@ const views = [
     label: 'Webcam Bubble',
     title: 'Drag your webcam anywhere on stage.',
     desc: 'Recorded as a separate track so you can switch between Circle and Rounded shapes, resize, mirror, snap to any corner, or hide it completely after recording.',
-    dark: url('images/editor-camera-dark.png'),
-    light: url('images/editor-camera-light.png'),
+    dark: 'images/editor-camera-dark',
+    light: 'images/editor-camera-light',
     alt: 'Dollyscope Camera inspector with a circular webcam bubble positioned in the lower right corner of the preview.',
   },
   {
@@ -49,8 +49,8 @@ const views = [
     label: 'Local Captions',
     title: 'On-device Whisper speech-to-text.',
     desc: 'Generate word-timed subtitles right on your computer with whisper.cpp — verified models download once and your audio never leaves disk.',
-    dark: url('images/editor-captions-dark.png'),
-    light: url('images/editor-captions-light.png'),
+    dark: 'images/editor-captions-dark',
+    light: 'images/editor-captions-light',
     alt: 'Dollyscope Overlays and Captions inspector showing keystroke chips and local Whisper caption generation.',
   },
   {
@@ -59,8 +59,8 @@ const views = [
     label: 'GPU Export',
     title: 'MP4 (H.264 / HEVC) and compact GIFs.',
     desc: 'Pick 1080p, 4K, 720p, vertical 9:16 or animated GIF with live size estimates and hardware-accelerated encoding across macOS, Windows and Linux.',
-    dark: url('images/export-dark.png'),
-    light: url('images/export-light.png'),
+    dark: 'images/export-dark',
+    light: 'images/export-light',
     alt: 'Dollyscope Export dialog showing 1080p, 4K, 720p, 9:16 and GIF presets, frame rate, quality slider and estimated file size.',
   },
 ];
@@ -110,29 +110,42 @@ const views = [
               role="tabpanel"
               id={`panel-${v.id}`}
               aria-labelledby={`tab-${v.id}`}
+              tabindex="0"
               class:list={['studio__panel', { 'is-active': i === 0 }]}
               hidden={i !== 0}
               data-studio-panel={v.id}
             >
               <div class="studio__frame">
-                <img
-                  class="shot-img shot-img--dark"
-                  src={v.dark}
-                  alt={v.alt}
-                  width="1600"
-                  height="1042"
-                  loading="lazy"
-                  decoding="async"
-                />
-                <img
-                  class="shot-img shot-img--light"
-                  src={v.light}
-                  alt={v.alt}
-                  width="1600"
-                  height="1042"
-                  loading="lazy"
-                  decoding="async"
-                />
+                <picture class="shot-img shot-img--dark">
+                  <source
+                    type="image/webp"
+                    srcset={`${url(`${v.dark}-800.webp`)} 800w, ${url(`${v.dark}-1600.webp`)} 1600w`}
+                    sizes="(max-width: 820px) 92vw, 1160px"
+                  />
+                  <img
+                    src={url(`${v.dark}.png`)}
+                    alt={v.alt}
+                    width="1600"
+                    height="1042"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </picture>
+                <picture class="shot-img shot-img--light">
+                  <source
+                    type="image/webp"
+                    srcset={`${url(`${v.light}-800.webp`)} 800w, ${url(`${v.light}-1600.webp`)} 1600w`}
+                    sizes="(max-width: 820px) 92vw, 1160px"
+                  />
+                  <img
+                    src={url(`${v.light}.png`)}
+                    alt={v.alt}
+                    width="1600"
+                    height="1042"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </picture>
               </div>
               <div class="studio__caption">
                 <h3>{v.title}</h3>
