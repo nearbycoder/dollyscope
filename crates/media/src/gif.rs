@@ -507,11 +507,7 @@ fn median_cut(used: &mut [u16], bins: &[HistBin], max_colors: usize) -> Vec<[u8;
                 cnt += bin.count as u64;
             }
             let half = cnt / 2;
-            [
-                (tr + half).checked_div(cnt).unwrap_or(0) as u8,
-                (tg + half).checked_div(cnt).unwrap_or(0) as u8,
-                (tb + half).checked_div(cnt).unwrap_or(0) as u8,
-            ]
+            [(tr + half).checked_div(cnt).unwrap_or(0) as u8, (tg + half).checked_div(cnt).unwrap_or(0) as u8, (tb + half).checked_div(cnt).unwrap_or(0) as u8]
         })
         .collect()
 }

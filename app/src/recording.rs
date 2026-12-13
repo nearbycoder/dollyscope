@@ -177,14 +177,8 @@ pub fn start_now(s: &mut Ui, _tx: &mut Tx) {
     let dir = req.dir.clone();
     let slot: Arc<Mutex<Option<Recorder>>> = Arc::new(Mutex::new(None));
     let cancelled = Arc::new(AtomicBool::new(false));
-    s.recording = Some(Recording {
-        recorder: slot.clone(),
-        cancelled: cancelled.clone(),
-        status: Default::default(),
-        last_hud: None,
-        dir: dir.clone(),
-        stopping: false,
-    });
+    s.recording =
+        Some(Recording { recorder: slot.clone(), cancelled: cancelled.clone(), status: Default::default(), last_hud: None, dir: dir.clone(), stopping: false });
     s.sync_tray();
     set_hud(s, HudMode::Recording { elapsed: 0.0, paused: false, level: 0.0 });
     s.spawn(

@@ -119,13 +119,7 @@ impl YuvMap {
         let fx = |v: f64| (v * ONE).round() as i32;
         let y0 = fx(a[0][0]);
         let y_bias = ((y_out as i32) << SHIFT) + HALF - y0 * (y_in as i32);
-        Self {
-            y: [y0, fx(a[0][1]), fx(a[0][2])],
-            y_bias,
-            cb: [fx(a[1][1]), fx(a[1][2])],
-            cr: [fx(a[2][1]), fx(a[2][2])],
-            identity: from == to,
-        }
+        Self { y: [y0, fx(a[0][1]), fx(a[0][2])], y_bias, cb: [fx(a[1][1]), fx(a[1][2])], cr: [fx(a[2][1]), fx(a[2][2])], identity: from == to }
     }
 
     pub fn is_identity(&self) -> bool {

@@ -751,10 +751,7 @@ mod tests {
     #[test]
     fn sanitize_handles_u32_max_zoom_ids_nan_endpoints_and_excess_stops() {
         let mut p = Project {
-            background: Background::Gradient {
-                angle: 45.0,
-                stops: (0..12).map(|i| (i as f32 / 11.0, Rgba::rgb(i * 20, 0, 0))).collect(),
-            },
+            background: Background::Gradient { angle: 45.0, stops: (0..12).map(|i| (i as f32 / 11.0, Rgba::rgb(i * 20, 0, 0))).collect() },
             zoom: ZoomSettings {
                 next_id: u32::MAX,
                 segments: vec![

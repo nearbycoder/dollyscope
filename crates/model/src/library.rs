@@ -41,21 +41,7 @@ impl ProjectDir {
 
     pub fn save_project(&self, project: &Project) -> Result<()> {
         // Exhaustively destructure so adding a field to `Project` cannot silently drop data on save.
-        let Project {
-            version,
-            title,
-            updated_at: _,
-            timeline,
-            zoom,
-            layout,
-            background,
-            cursor,
-            camera,
-            keystrokes,
-            captions,
-            audio,
-            export,
-        } = project;
+        let Project { version, title, updated_at: _, timeline, zoom, layout, background, cursor, camera, keystrokes, captions, audio, export } = project;
         // Serialize with a fresh `updated_at` without cloning the entire project document.
         #[derive(serde::Serialize)]
         struct ProjectOut<'a> {

@@ -1,6 +1,38 @@
 {
   "entries": [
     {
+      "version": "1.0.2",
+      "date": "2026-12-12",
+      "title": "Deep performance, stability & quality release",
+      "summary": "Forty additional rounds of performance and quality optimizations across rendering, export, capture, captions, desktop UI and the website, plus updated Rune and resvg dependencies.",
+      "sections": [
+        {
+          "title": "GPU compositor, effects & export pipeline",
+          "items": [
+            "Eliminated 70–85% fragment overdraw behind opaque cards, reduced NV12 chroma fetches by 75%, added Interleaved Gradient Noise dithering, CPU-precomputed 8-tap Gaussian blur and single-encoder readback paths.",
+            "Added 2-stage pipelined MP4 and GIF export with concurrent screen and camera decoding, sample-exact integer audio mixing, lock-free power-of-2 audio ring buffers and stale-seek skipping in live preview.",
+            "Optimized auto-zoom and effects with branchless FixedStepSpring, Arc-shared incremental composition rebuilds, prefix-max caption lookup and fixed 9:16 vertical webcam clamping."
+          ]
+        },
+        {
+          "title": "Media codecs, capture & local captions",
+          "items": [
+            "Added tiled zero-alloc YUV conversion, multithreaded scaling, HW-to-SW decoder fallback with native seek, native AAC encoders, multi-slice OpenH264 and an exact-255 median-cut GIF quantizer.",
+            "Hardened macOS, Windows and Linux capture with lock-free frame pools, deterministic Drop cleanup, DXGI double-buffered staging, PipeWire/XFixes optimizations and ITU-R BS.775 audio downmix.",
+            "Upgraded on-device Whisper captions with single-pass 16 kHz mono decoding, flash attention, GPU-to-CPU fallback, token timestamps and CJK line splitting."
+          ]
+        },
+        {
+          "title": "Desktop UI, dependencies & website",
+          "items": [
+            "Moved project open/close, library refresh, thumbnail loading and 9:16 export prep off the UI thread; added selection-preserving undo/redo, persisted global record shortcuts, reduced-motion support and accessibility polish.",
+            "Upgraded Rune UI crates and resvg 0.50 with zero-allocation text rendering and refreshed third-party notices.",
+            "Tightened website security with per-page SHA-256 script CSP, responsive WebP screenshots, GPU-composited animations, faster Hero LCP and FAQPage structured data."
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.0.1",
       "date": "2026-12-12",
       "title": "Performance, quality & dependency release",

@@ -1401,7 +1401,7 @@ dependencies = [
 
 [[package]]
 name = "dollyscope-app"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "base64",
  "bzip2",
@@ -1432,7 +1432,7 @@ dependencies = [
 
 [[package]]
 name = "dollyscope-captions"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "dollyscope-media",
  "dollyscope-model",
@@ -1446,7 +1446,7 @@ dependencies = [
 
 [[package]]
 name = "dollyscope-capture"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "ashpd",
  "block2 0.6.2",
@@ -1475,14 +1475,14 @@ dependencies = [
 
 [[package]]
 name = "dollyscope-effects"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "dollyscope-model",
 ]
 
 [[package]]
 name = "dollyscope-media"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bzip2",
  "ffmpeg-next",
@@ -1500,7 +1500,7 @@ dependencies = [
 
 [[package]]
 name = "dollyscope-model"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -1512,7 +1512,7 @@ dependencies = [
 
 [[package]]
 name = "dollyscope-pipeline"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "cpal",
  "dollyscope-capture",
@@ -1528,7 +1528,7 @@ dependencies = [
 
 [[package]]
 name = "dollyscope-render"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bytemuck",
  "dollyscope-effects",
@@ -1545,7 +1545,7 @@ dependencies = [
 
 [[package]]
 name = "dollyscope-updates"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "base64",
  "ed25519-dalek",

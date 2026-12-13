@@ -90,9 +90,9 @@ fn poll(s: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     if s.images.is_some()
-        && s.library
-            .iter()
-            .any(|e| e.has_thumbnail && !s.thumbs.contains_key(e.dir.path()) && !s.failed_thumbs.contains(e.dir.path()) && !s.loading_thumbs.contains(e.dir.path()))
+        && s.library.iter().any(|e| {
+            e.has_thumbnail && !s.thumbs.contains_key(e.dir.path()) && !s.failed_thumbs.contains(e.dir.path()) && !s.loading_thumbs.contains(e.dir.path())
+        })
     {
         ui::home::load_thumbnails(s);
         changed = true;

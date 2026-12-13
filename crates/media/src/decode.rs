@@ -334,11 +334,7 @@ impl VideoDecoder {
             unsafe {
                 let sw = self.sw_scratch.as_mut_ptr();
                 let hw = self.decoded_scratch.as_ptr();
-                let mut r = if !(*sw).buf[0].is_null()
-                    && (*sw).width == (*hw).width
-                    && (*sw).height == (*hw).height
-                    && sys::av_frame_is_writable(sw) != 0
-                {
+                let mut r = if !(*sw).buf[0].is_null() && (*sw).width == (*hw).width && (*sw).height == (*hw).height && sys::av_frame_is_writable(sw) != 0 {
                     sys::av_hwframe_transfer_data(sw, hw, 0)
                 } else {
                     -1

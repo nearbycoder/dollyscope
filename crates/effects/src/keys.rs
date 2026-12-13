@@ -220,11 +220,7 @@ pub fn chips(keys: &[KeyPress], mode: KeystrokeMode, platform: Platform) -> Vec<
                 truncated.push_str(tail);
                 c.text = truncated;
             }
-            if c.text.trim().is_empty() {
-                None
-            } else {
-                Some(Chip { start: c.start, end: c.end, text: Arc::from(c.text) })
-            }
+            if c.text.trim().is_empty() { None } else { Some(Chip { start: c.start, end: c.end, text: Arc::from(c.text) }) }
         })
         .collect()
 }

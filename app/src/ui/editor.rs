@@ -78,13 +78,14 @@ fn header(s: &Ui, ed: &Editor, b: &Brand, chrome: rune::ChromeInsets) -> El {
             }
         })
     };
-    let right = row()
-        .gap(6.0)
-        .items_center()
-        .child(undo_btn)
-        .child(redo_btn)
-        .child(el().w(1.0).h(20.0).mx(4.0).fill(b.line))
-        .child(button(b, "export", "Export", Some(&icons::EXPORT), true, |s, _| s.export.open = true));
+    let right = row().gap(6.0).items_center().child(undo_btn).child(redo_btn).child(el().w(1.0).h(20.0).mx(4.0).fill(b.line)).child(button(
+        b,
+        "export",
+        "Export",
+        Some(&icons::EXPORT),
+        true,
+        |s, _| s.export.open = true,
+    ));
     row()
         .key("editor-header")
         .w_full()
@@ -241,7 +242,15 @@ pub fn add_zoom(s: &mut Ui) {
     let dur = ed.op.meta.duration;
     let mut id = 0;
     ed.edit("add-zoom", |p| {
-        id = p.zoom.add(ZoomSegment { id: 0, start: a, end: b.max((a + 0.5).min(dur)), level, focus: ZoomFocus::Follow, origin: ZoomOrigin::Manual, enabled: true });
+        id = p.zoom.add(ZoomSegment {
+            id: 0,
+            start: a,
+            end: b.max((a + 0.5).min(dur)),
+            level,
+            focus: ZoomFocus::Follow,
+            origin: ZoomOrigin::Manual,
+            enabled: true,
+        });
     });
     ed.selected = Some(Sel::Zoom(id));
     ed.tab = crate::state::Tab::Zoom;

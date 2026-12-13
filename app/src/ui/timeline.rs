@@ -118,9 +118,15 @@ pub fn view(s: &Ui, ed: &Editor, b: &Brand) -> El {
         let text = format!("{}×", if sp.factor.fract() == 0.0 { format!("{}", sp.factor as u32) } else { format!("{:.1}", sp.factor) });
         clip = clip.child(span_block(b, &format!("speed-{i}"), x_of(sp.start), x_of(sp.end), CLIP_H, b.speed, &text, sel, i, SpanKind::Speed, w, d));
     }
-    clip = clip
-        .child(trim_handle(b, "trim-start", x_of(trim_s), trim_s, true, w, d))
-        .child(trim_handle(b, "trim-end", (x_of(trim_e) - 8.0).max(0.0), trim_e, false, w, d));
+    clip = clip.child(trim_handle(b, "trim-start", x_of(trim_s), trim_s, true, w, d)).child(trim_handle(
+        b,
+        "trim-end",
+        (x_of(trim_e) - 8.0).max(0.0),
+        trim_e,
+        false,
+        w,
+        d,
+    ));
 
     // Zoom track.
     let mut zoom = el().key("zoom-track").w_full().h(ZOOM_H).radius(8.0).fill(b.raised.alpha(0.65)).border(1.0, b.line);

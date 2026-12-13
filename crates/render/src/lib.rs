@@ -1044,8 +1044,7 @@ impl Renderer {
                 laid_n += 1;
             }
             let laid_slice = &laid[..laid_n];
-            let total: f32 =
-                laid_slice.iter().flatten().map(|(l, _)| l.width + 2.0 * pad_x).sum::<f32>() + gap * (laid_n.saturating_sub(1)) as f32;
+            let total: f32 = laid_slice.iter().flatten().map(|(l, _)| l.width + 2.0 * pad_x).sum::<f32>() + gap * (laid_n.saturating_sub(1)) as f32;
             let chip_h = px * 1.25 + 2.0 * pad_y;
             let y = match frame.chip_position {
                 OverlayPosition::Bottom => h as f32 - chip_h - 0.06 * h as f32,

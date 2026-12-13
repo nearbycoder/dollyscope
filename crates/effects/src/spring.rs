@@ -94,12 +94,7 @@ impl FixedStepSpring {
             let r2 = -z * w - d;
             let inv_dr = 1.0 / (r2 - r1);
             let (e1, e2) = ((r1 * dt).exp(), (r2 * dt).exp());
-            Self {
-                m00: (r2 * e1 - r1 * e2) * inv_dr,
-                m01: (e2 - e1) * inv_dr,
-                m10: r1 * r2 * (e1 - e2) * inv_dr,
-                m11: (r2 * e2 - r1 * e1) * inv_dr,
-            }
+            Self { m00: (r2 * e1 - r1 * e2) * inv_dr, m01: (e2 - e1) * inv_dr, m10: r1 * r2 * (e1 - e2) * inv_dr, m11: (r2 * e2 - r1 * e1) * inv_dr }
         }
     }
 

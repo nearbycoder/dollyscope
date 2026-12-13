@@ -486,7 +486,8 @@ pub fn start_screen(cfg: &StreamConfig, sink: Arc<dyn Sink>) -> Result<Box<dyn S
     if cfg.system_audio {
         config = config.with_captures_audio(true).with_sample_rate(48_000).with_channel_count(2).with_excludes_current_process_audio(true);
     }
-    let mut stream = SCStream::new_with_delegate(&filter, &config, StreamDelegate { sink: sink.clone() }).map_err(|e| CaptureError::Failed(format!("{e:?}")))?;
+    let mut stream =
+        SCStream::new_with_delegate(&filter, &config, StreamDelegate { sink: sink.clone() }).map_err(|e| CaptureError::Failed(format!("{e:?}")))?;
     stream
         .add_output_handler(Handler { sink: sink.clone(), audio_buf: Mutex::new(Vec::new()) }, SCStreamOutputType::Screen)
         .map_err(|e| CaptureError::Failed(format!("{e:?}")))?;

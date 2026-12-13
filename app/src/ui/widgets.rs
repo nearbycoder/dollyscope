@@ -61,16 +61,7 @@ pub fn icon_button(b: &Brand, key: &str, i: &'static Icon, label: &str, active: 
 
 /// An icon-only button that is currently unavailable: dimmed, announced disabled, no action.
 pub fn icon_button_disabled(b: &Brand, key: &str, i: &'static Icon, label: &str) -> El {
-    el().key(key)
-        .role("button")
-        .label(label)
-        .help(label)
-        .disabled(true)
-        .size(34.0, 34.0)
-        .center()
-        .radius(8.0)
-        .opacity(0.36)
-        .child(icon(i, 18.0).color(b.muted))
+    el().key(key).role("button").label(label).help(label).disabled(true).size(34.0, 34.0).center().radius(8.0).opacity(0.36).child(icon(i, 18.0).color(b.muted))
 }
 
 /// An icon-only tab inside a `tablist` (announces `tab` role and checked state).

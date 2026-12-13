@@ -2,6 +2,29 @@
 
 All notable changes to Dollyscope. Versions follow semantic versioning. The website's changelog page is generated from `site/src/data/changelog.json`, which mirrors this file.
 
+## [1.0.2] — 2026-12-12
+
+**Deep performance, stability, and quality release.** Forty additional rounds of optimizations across the entire Rust workspace and marketing site, plus updated Rune and `resvg` dependencies.
+
+### GPU compositor, effects & export pipeline
+
+- Eliminated 70–85% background and shadow fragment overdraw behind opaque recording cards, separated NV12 chroma fetches (75% fewer chroma taps), added Interleaved Gradient Noise dithering, CPU-precomputed 8-tap Gaussian blur weights, fused cover-mode YUV conversion, and single-encoder `render_to_rgba_into` / `render_to_nv12_into` / `render_to_nv12_mapped` paths with lazy `Nv12Target` allocation.
+- Added 2-stage pipelined MP4 and GIF export with recycled frame buffers, concurrent screen+camera decoding, sample-exact integer audio mixing with anti-aliased fast-forward decimation, lock-free power-of-2 `SpscRing` audio playback, and stale-seek skip in `PreviewRenderer` wired to `rune::Pixels::replace`.
+- Rebuilt `dollyscope-effects` with branchless 32-byte `FixedStepSpring`, `TrackData::Raw`, `Arc`-shared tracks for incremental `Composition::rebuild_from`, O(N) monotonic activity scans, prefix-max caption lookup, and wired `ZoomSettings::idle_out`.
+- Fixed 9:16 vertical webcam clamp panics, added 1 px cursor atlas gutter padding with auto-reset and path traversal guards, and cached background images in `BgImageCache`.
+
+### Media codecs, capture & local captions
+
+- Added tiled zero-alloc color conversion + `nv12_to_nv12`, multithreaded `SwsScaler`, HW→SW decoder fallback with native stream seek and deferred HW download on skipped frames, writable `AVFrame` pools, native `aac_at`/`aac_mf` encoders, multi-slice zero-alloc OpenH264, native f32 WAV fast path, and an exact-255 median-cut GIF quantizer with dedicated transparency index.
+- Hardened capture across macOS, Windows, and Linux: lock-free `Sink::is_accepting()` and `crossbeam-channel` frame pools, lock-free pause interval tracking in `TimeMap`, deterministic `Drop` cleanup on capture streams/trackers, SCK delegate & actual sample-rate handling, persistent DXGI `ScalePool` and double-buffered staging on Windows, `Once` PipeWire init + XFixes cursor notifications + L1 rolling ring buffers on Linux, and ITU-R BS.775 audio downmix.
+- Upgraded local Whisper captions to single-pass 16 kHz mono decoding, flash-attention + GPU→CPU fallback, non-speech suppression, token timestamps, and CJK line splitting.
+
+### Desktop UI, dependencies & marketing site
+
+- Moved project opening/closing, library scanning, thumbnail decoding, and Social 9:16 export composition off the UI thread with monotonic generation guards; added smooth scrub pause/resume, selection-preserving undo/redo, persisted global record shortcuts, `reduce_motion` support, and expanded keyboard/screen-reader accessibility.
+- Updated `rune`, `rune-kit`, `rune-notify`, `rune-mac`, and 5 patched GPU/text/windowing crates to latest upstream `dev` (`9b1febe0`), upgraded `resvg` `0.45 → 0.50`, migrated `app/` to zero-alloc `rune::IntoTextStr`, and regenerated `THIRD_PARTY_NOTICES.md`.
+- Hardened the marketing site with per-page SHA-256 `script-src` CSP (eliminating `'unsafe-inline'`), responsive 800w/1600w WebP `<picture>` screenshots, GPU-composited animations, faster Hero LCP with `mono.woff2` preloading, `FAQPage` JSON-LD, and dead CSS pruning.
+
 ## [1.0.1] — 2026-12-12
 
 **Performance, quality, and dependency release.** Forty rounds of targeted optimizations across the GPU compositor, media codecs, capture pipelines, effects engine, desktop UI, and marketing site, plus updated Rust and web dependencies.

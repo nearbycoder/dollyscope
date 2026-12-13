@@ -310,11 +310,8 @@ impl H264Encoder {
         // Screen-content mode (OpenH264 has no non-real-time variant of it); export trades speed
         // for quality through the complexity setting. Adaptive quantization and background
         // detection don't apply to screen content.
-        let threads = if cfg.width >= 320 && cfg.height >= 192 {
-            std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(2).clamp(1, 4)
-        } else {
-            1
-        };
+        let threads =
+            if cfg.width >= 320 && cfg.height >= 192 { std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(2).clamp(1, 4) } else { 1 };
         let config = EncoderConfig::new()
             .usage_type(UsageType::ScreenContentRealTime)
             .adaptive_quantization(false)

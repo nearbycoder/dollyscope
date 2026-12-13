@@ -130,9 +130,5 @@ impl SwsScaler {
 }
 
 pub(crate) fn sws_threads_for(w: u32, h: u32) -> usize {
-    if (w as u64) * (h as u64) >= 640 * 360 {
-        std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(2, 4)
-    } else {
-        1
-    }
+    if (w as u64) * (h as u64) >= 640 * 360 { std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(2, 4) } else { 1 }
 }

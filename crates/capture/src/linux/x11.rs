@@ -668,12 +668,8 @@ fn xfixes_version(c: &RustConnection) -> u32 {
 pub(super) fn input_probe() -> Option<Box<dyn Probe>> {
     let x = Conn::open().ok()?;
     let xfixes = xfixes_version(&x.c);
-    let cursor_notify = xfixes >= 1
-        && x.c
-            .xfixes_select_cursor_input(x.root, xfixes::CursorNotifyMask::DISPLAY_CURSOR)
-            .ok()
-            .and_then(|ck| ck.check().ok())
-            .is_some();
+    let cursor_notify =
+        xfixes >= 1 && x.c.xfixes_select_cursor_input(x.root, xfixes::CursorNotifyMask::DISPLAY_CURSOR).ok().and_then(|ck| ck.check().ok()).is_some();
     let scale = x.desktop_scale() as f32;
     Some(Box::new(X11Probe { x, mask: None, xfixes, cursor_notify, cursor_dirty: true, scale, serial: None, last: None }))
 }

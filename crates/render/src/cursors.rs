@@ -48,9 +48,7 @@ fn rasterize(svg: &str, px: u32) -> Option<Vec<u8>> {
 
 fn is_safe_bundle_relpath(rel: &str) -> bool {
     let p = Path::new(rel);
-    !rel.is_empty()
-        && !p.is_absolute()
-        && p.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+    !rel.is_empty() && !p.is_absolute() && p.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
 }
 
 /// A soft black silhouette of `rgba` (premultiplied), blurred by `radius` pixels.

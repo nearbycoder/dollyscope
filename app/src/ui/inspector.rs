@@ -461,11 +461,7 @@ fn overlays(s: &Ui, ed: &Editor, k: &Kit, b: &Brand) -> El {
     }
     match ed.captioning {
         Some(p) => {
-            let indicator = if s.settings.reduce_motion {
-                icon(&icons::SPARKLE, 14.0).color(b.amber)
-            } else {
-                rune_kit::Spinner::new().size(14.0).build(k)
-            };
+            let indicator = if s.settings.reduce_motion { icon(&icons::SPARKLE, 14.0).color(b.amber) } else { rune_kit::Spinner::new().size(14.0).build(k) };
             c = c.child(
                 row()
                     .gap(8.0)

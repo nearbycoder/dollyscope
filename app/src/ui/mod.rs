@@ -52,7 +52,9 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
         layer.push(confirm_delete(s, &b));
     }
     if let Some(mode) = s.hud_preview {
-        layer.push(row().key("hud-preview").pin(Some(0.0), None, Some(0.0), Some(24.0)).justify_center().child(hud::preview_pill(mode, s.record_shortcut_label())));
+        layer.push(
+            row().key("hud-preview").pin(Some(0.0), None, Some(0.0), Some(24.0)).justify_center().child(hud::preview_pill(mode, s.record_shortcut_label())),
+        );
     }
     rune_kit::root(base, layer)
 }
@@ -137,13 +139,7 @@ fn confirm_delete(s: &Ui, b: &Brand) -> El {
     let name = s
         .confirm_delete
         .as_ref()
-        .and_then(|d| {
-            s.library
-                .iter()
-                .find(|e| e.dir == *d)
-                .map(|e| e.title.clone())
-                .or_else(|| d.path().file_stem().map(|n| n.to_string_lossy().to_string()))
-        })
+        .and_then(|d| s.library.iter().find(|e| e.dir == *d).map(|e| e.title.clone()).or_else(|| d.path().file_stem().map(|n| n.to_string_lossy().to_string())))
         .unwrap_or_default();
     let body = col()
         .gap(14.0)

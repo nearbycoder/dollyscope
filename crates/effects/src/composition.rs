@@ -306,10 +306,8 @@ mod tests {
     fn overlapping_sorted_captions_and_incremental_rebuild() {
         let mut project = Project::default();
         project.captions.show = true;
-        project.captions.segments = vec![
-            model::CaptionSegment { start: 1.0, end: 8.0, text: "outer".into() },
-            model::CaptionSegment { start: 2.0, end: 4.0, text: "inner".into() },
-        ];
+        project.captions.segments =
+            vec![model::CaptionSegment { start: 1.0, end: 8.0, text: "outer".into() }, model::CaptionSegment { start: 2.0, end: 4.0, text: "inner".into() }];
         let m = meta(10.0);
         let comp = Composition::new(&project, &m, InputLog::default());
         assert_eq!(comp.frame(5.0).caption.as_deref(), Some("outer"));

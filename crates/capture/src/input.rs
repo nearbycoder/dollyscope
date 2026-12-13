@@ -32,10 +32,7 @@ struct TimeMapInner {
 
 impl TimeMap {
     pub fn new(t0: f64) -> Self {
-        Self {
-            paused: AtomicBool::new(false),
-            inner: Mutex::new(TimeMapInner { t0, paused_since: None, paused_total: 0.0, pauses: Vec::new() }),
-        }
+        Self { paused: AtomicBool::new(false), inner: Mutex::new(TimeMapInner { t0, paused_since: None, paused_total: 0.0, pauses: Vec::new() }) }
     }
 
     /// Recording time for capture-clock time `t`, or None while paused (or before the start).

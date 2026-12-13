@@ -562,7 +562,9 @@ impl Picture {
         // Convert directly from the caller's slice without allocating/copying an intermediate RGB AVFrame.
         let src_ptrs = [data.as_ptr(), std::ptr::null(), std::ptr::null(), std::ptr::null()];
         let src_strides = [stride as i32, 0, 0, 0];
-        let r = unsafe { sys::sws_scale(scaler.as_mut_ptr(), src_ptrs.as_ptr(), src_strides.as_ptr(), 0, h as i32, (*dst_ptr).data.as_ptr(), (*dst_ptr).linesize.as_ptr()) };
+        let r = unsafe {
+            sys::sws_scale(scaler.as_mut_ptr(), src_ptrs.as_ptr(), src_strides.as_ptr(), 0, h as i32, (*dst_ptr).data.as_ptr(), (*dst_ptr).linesize.as_ptr())
+        };
         if r <= 0 {
             return Err(MediaError::Other("convert colours failed".into()));
         }
