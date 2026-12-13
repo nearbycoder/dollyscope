@@ -513,7 +513,7 @@ impl Editor {
     }
 
     pub fn rebuild(&mut self) {
-        self.comp = self.op.composition();
+        self.comp = self.op.composition_from(&self.comp);
         self.version += 1;
         self.dirty_since.get_or_insert_with(Instant::now);
         self.playhead = self.playhead.clamp(0.0, self.comp.duration());

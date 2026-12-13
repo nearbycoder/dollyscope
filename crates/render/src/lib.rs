@@ -804,15 +804,22 @@ impl Renderer {
             let pad_x = 0.55 * px;
             let pad_y = 0.32 * px;
             let gap = 0.35 * px;
-            let laid: Vec<(std::sync::Arc<text::Laid>, f32)> = frame.chips.iter().map(|(t, a)| (self.text.layout(&mut self.atlas, t, px, 0.0), *a)).collect();
-            let total: f32 = laid.iter().map(|(l, _)| l.width + 2.0 * pad_x).sum::<f32>() + gap * (laid.len().saturating_sub(1)) as f32;
+            let mut laid: [Option<(std::sync::Arc<text::Laid>, f32)>; effects::keys::MAX_CHIPS] = [const { None }; effects::keys::MAX_CHIPS];
+            let mut laid_n = 0usize;
+            for (t, a) in frame.chips.iter().take(effects::keys::MAX_CHIPS) {
+                laid[laid_n] = Some((self.text.layout(&mut self.atlas, t, px, 0.0), *a));
+                laid_n += 1;
+            }
+            let laid_slice = &laid[..laid_n];
+            let total: f32 =
+                laid_slice.iter().flatten().map(|(l, _)| l.width + 2.0 * pad_x).sum::<f32>() + gap * (laid_n.saturating_sub(1)) as f32;
             let chip_h = px * 1.25 + 2.0 * pad_y;
             let y = match frame.chip_position {
                 OverlayPosition::Bottom => h as f32 - chip_h - 0.06 * h as f32,
                 OverlayPosition::Top => 0.06 * h as f32,
             };
             let mut x = (w as f32 - total) * 0.5;
-            for (l, a) in &laid {
+            for (l, a) in laid_slice.iter().flatten() {
                 let cw = l.width + 2.0 * pad_x;
                 let mut bg = Inst::new(KIND_RECT, [x, y, cw, chip_h]);
                 bg.color = premul([0.07, 0.07, 0.08, 0.82 * a]);

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use model::{CameraShape, EditMap, InputLog, OverlayPosition, Project, RecordingMeta};
+use model::{CameraShape, EditMap, InputLog, KeystrokeMode, OverlayPosition, Project, RecordingMeta};
 
 use crate::camera::{CameraTrack, View};
 use crate::cursor::{self, CursorTrack};
@@ -56,7 +56,7 @@ pub struct FrameState {
     pub view: View,
     pub cursor: Option<CursorFrame>,
     pub ripples: Vec<RippleFrame>,
-    pub chips: Vec<(String, f32)>,
+    pub chips: Vec<(Arc<str>, f32)>,
     pub chip_position: OverlayPosition,
     pub caption: Option<String>,
     pub webcam: Option<WebcamFrame>,
@@ -67,9 +67,9 @@ pub struct FrameState {
 pub struct Composition {
     pub canvas: Canvas,
     pub edit: EditMap,
-    pub camera: CameraTrack,
-    pub cursor: CursorTrack,
-    pub chips: Vec<Chip>,
+    pub camera: Arc<CameraTrack>,
+    pub cursor: Arc<CursorTrack>,
+    pub chips: Arc<Vec<Chip>>,
     pub input: Arc<InputLog>,
     pub project: Project,
     pub platform: Platform,
@@ -77,7 +77,27 @@ pub struct Composition {
     pub source_scale: f64,
     /// Seconds the camera track starts after the screen track (None: no camera track).
     pub webcam_offset: Option<f64>,
+    chips_mode: Option<KeystrokeMode>,
     captions_sorted: bool,
+    caption_max_end: Vec<f64>,
+}
+
+fn build_caption_index(project: &Project) -> (bool, Vec<f64>) {
+    let segs = &project.captions.segments;
+    if !project.captions.show || segs.is_empty() {
+        return (true, Vec::new());
+    }
+    let sorted = segs.is_sorted_by(|a, b| a.start <= b.start);
+    if !sorted {
+        return (false, Vec::new());
+    }
+    let mut max_end = Vec::with_capacity(segs.len());
+    let mut cur = f64::NEG_INFINITY;
+    for s in segs {
+        cur = cur.max(s.end);
+        max_end.push(cur);
+    }
+    (true, max_end)
 }
 
 impl Composition {
@@ -90,11 +110,15 @@ impl Composition {
     pub fn with_shared_input(project: &Project, meta: &RecordingMeta, input: Arc<InputLog>) -> Self {
         let canvas = Canvas::new(meta.screen.width, meta.screen.height, &project.layout);
         let edit = EditMap::new(&project.timeline, meta.duration);
-        let cursor = CursorTrack::build(&input, project.cursor.smoothing);
-        let camera = CameraTrack::simulate(&canvas, &project.zoom, &input, &cursor, &edit);
+        let cursor = Arc::new(CursorTrack::build(&input, project.cursor.smoothing));
+        let camera = Arc::new(CameraTrack::simulate(&canvas, &project.zoom, &input, &cursor, &edit));
         let platform = Platform::from_name(&meta.platform);
-        let chips = keys::chips(&input.keys, project.keystrokes.mode, platform);
-        let captions_sorted = project.captions.segments.is_sorted_by(|a, b| a.start <= b.start);
+        let (chips, chips_mode) = if project.keystrokes.show {
+            (Arc::new(keys::chips(&input.keys, project.keystrokes.mode, platform)), Some(project.keystrokes.mode))
+        } else {
+            (Arc::new(Vec::new()), None)
+        };
+        let (captions_sorted, caption_max_end) = build_caption_index(project);
         Self {
             canvas,
             edit,
@@ -106,7 +130,43 @@ impl Composition {
             platform,
             source_scale: meta.screen.scale.max(0.5),
             webcam_offset: meta.camera.as_ref().map(|c| c.start_offset - meta.screen.start_offset),
+            chips_mode,
             captions_sorted,
+            caption_max_end,
+        }
+    }
+
+    /// Rebuilds the composition for an edited `project`, reusing simulated cursor/camera tracks,
+    /// edit map, and keystroke chips whenever their governing settings did not change.
+    pub fn rebuild_from(&self, project: &Project, meta: &RecordingMeta) -> Self {
+        let canvas = Canvas::new(meta.screen.width, meta.screen.height, &project.layout);
+        let edit_changed = project.timeline != self.project.timeline;
+        let edit = if edit_changed { EditMap::new(&project.timeline, meta.duration) } else { self.edit.clone() };
+        let smoothing_changed = project.cursor.smoothing.to_bits() != self.project.cursor.smoothing.to_bits();
+        let cursor = if smoothing_changed { Arc::new(CursorTrack::build(&self.input, project.cursor.smoothing)) } else { Arc::clone(&self.cursor) };
+        let camera_changed = canvas != self.canvas || edit_changed || smoothing_changed || project.zoom != self.project.zoom;
+        let camera =
+            if camera_changed { Arc::new(CameraTrack::simulate(&canvas, &project.zoom, &self.input, &cursor, &edit)) } else { Arc::clone(&self.camera) };
+        let (chips, chips_mode) = if !project.keystrokes.show || self.chips_mode == Some(project.keystrokes.mode) {
+            (Arc::clone(&self.chips), self.chips_mode)
+        } else {
+            (Arc::new(keys::chips(&self.input.keys, project.keystrokes.mode, self.platform)), Some(project.keystrokes.mode))
+        };
+        let (captions_sorted, caption_max_end) = build_caption_index(project);
+        Self {
+            canvas,
+            edit,
+            camera,
+            cursor,
+            chips,
+            input: Arc::clone(&self.input),
+            project: project.clone(),
+            platform: self.platform,
+            source_scale: self.source_scale,
+            webcam_offset: self.webcam_offset,
+            chips_mode,
+            captions_sorted,
+            caption_max_end,
         }
     }
 
@@ -138,15 +198,27 @@ impl Composition {
             Vec::new()
         };
 
-        let chips = if p.keystrokes.show { keys::visible(&self.chips, t_src).into_iter().map(|(c, a)| (c.text.clone(), a)).collect() } else { Vec::new() };
+        let chips = if p.keystrokes.show { keys::visible(&self.chips, t_src).into_iter().map(|(c, a)| (Arc::clone(&c.text), a)).collect() } else { Vec::new() };
 
         let caption = if p.captions.show && !p.captions.segments.is_empty() {
             let segs = &p.captions.segments;
-            if self.captions_sorted {
-                // Binary search the last segment starting at or before `t_src`, then walk back across
-                // any overlapping segments to preserve first-match order.
+            if self.captions_sorted && self.caption_max_end.len() == segs.len() {
+                // Binary search the last segment starting at or before `t_src`, then walk back
+                // using prefix-max `end` so nested/overlapping captions are never missed and
+                // earliest-match order matches linear scan.
                 let hi = segs.partition_point(|s| s.start <= t_src);
-                segs[..hi].iter().rev().take_while(|s| s.end > t_src).last().map(|s| s.text.clone())
+                let mut found = None;
+                let mut idx = hi;
+                while idx > 0 {
+                    idx -= 1;
+                    if self.caption_max_end[idx] <= t_src {
+                        break;
+                    }
+                    if segs[idx].end > t_src {
+                        found = Some(segs[idx].text.as_str());
+                    }
+                }
+                found.map(str::to_owned)
             } else {
                 segs.iter().find(|s| t_src >= s.start && t_src < s.end).map(|s| s.text.clone())
             }
@@ -228,5 +300,26 @@ mod tests {
         let comp = Composition::new(&project, &meta(5.0), InputLog::default());
         let f = comp.frame(1.0);
         assert!(f.cursor.is_none() && f.ripples.is_empty() && f.chips.is_empty() && f.caption.is_none());
+    }
+
+    #[test]
+    fn overlapping_sorted_captions_and_incremental_rebuild() {
+        let mut project = Project::default();
+        project.captions.show = true;
+        project.captions.segments = vec![
+            model::CaptionSegment { start: 1.0, end: 8.0, text: "outer".into() },
+            model::CaptionSegment { start: 2.0, end: 4.0, text: "inner".into() },
+        ];
+        let m = meta(10.0);
+        let comp = Composition::new(&project, &m, InputLog::default());
+        assert_eq!(comp.frame(5.0).caption.as_deref(), Some("outer"));
+        assert_eq!(comp.frame(3.0).caption.as_deref(), Some("outer"));
+
+        // Changing an unrelated setting reuses Arc<CameraTrack> and Arc<CursorTrack>.
+        let mut p2 = project.clone();
+        p2.layout.shadow = 0.2;
+        let comp2 = comp.rebuild_from(&p2, &m);
+        assert!(Arc::ptr_eq(&comp.camera, &comp2.camera));
+        assert!(Arc::ptr_eq(&comp.cursor, &comp2.cursor));
     }
 }

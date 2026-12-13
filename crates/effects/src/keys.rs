@@ -3,6 +3,7 @@
 //! recording never ends up in an export by default.
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use model::{KeyPress, KeystrokeMode, Mods};
 
@@ -28,7 +29,7 @@ impl Platform {
 pub struct Chip {
     pub start: f64,
     pub end: f64,
-    pub text: String,
+    pub text: Arc<str>,
 }
 
 /// How long a chip stays after its last key.
@@ -154,7 +155,12 @@ fn chord(m: Mods, key: &str, platform: Platform) -> String {
 
 /// Builds the chips for a recording's key presses.
 pub fn chips(keys: &[KeyPress], mode: KeystrokeMode, platform: Platform) -> Vec<Chip> {
-    let mut out: Vec<Chip> = Vec::new();
+    struct RawChip {
+        start: f64,
+        end: f64,
+        text: String,
+    }
+    let mut out: Vec<RawChip> = Vec::new();
     // Typed text accumulates into one chip while presses keep coming within a second.
     let mut typing: Option<usize> = None;
     let mut repeat: Option<(usize, String, u32)> = None;
@@ -170,7 +176,7 @@ pub fn chips(keys: &[KeyPress], mode: KeystrokeMode, platform: Platform) -> Vec<
                 out[*idx].end = k.t + CHIP_HOLD;
                 continue;
             }
-            out.push(Chip { start: k.t, end: k.t + CHIP_HOLD, text: label.clone() });
+            out.push(RawChip { start: k.t, end: k.t + CHIP_HOLD, text: label.clone() });
             repeat = Some((out.len() - 1, label, 1));
             continue;
         }
@@ -198,39 +204,51 @@ pub fn chips(keys: &[KeyPress], mode: KeystrokeMode, platform: Platform) -> Vec<
             }
             _ => {
                 let Some(c) = ch else { continue };
-                out.push(Chip { start: k.t, end: k.t + CHIP_HOLD, text: c.to_string() });
+                out.push(RawChip { start: k.t, end: k.t + CHIP_HOLD, text: c.to_string() });
                 typing = Some(out.len() - 1);
             }
         }
     }
-    for c in &mut out {
-        if c.text.chars().count() > 28
-            && let Some((byte_idx, _)) = c.text.char_indices().rev().nth(26)
-        {
-            let tail = &c.text[byte_idx..];
-            let mut truncated = String::with_capacity('…'.len_utf8() + tail.len());
-            truncated.push('…');
-            truncated.push_str(tail);
-            c.text = truncated;
-        }
-    }
-    out.retain(|c| !c.text.trim().is_empty());
-    out
+    out.into_iter()
+        .filter_map(|mut c| {
+            if c.text.chars().count() > 28
+                && let Some((byte_idx, _)) = c.text.char_indices().rev().nth(26)
+            {
+                let tail = &c.text[byte_idx..];
+                let mut truncated = String::with_capacity('…'.len_utf8() + tail.len());
+                truncated.push('…');
+                truncated.push_str(tail);
+                c.text = truncated;
+            }
+            if c.text.trim().is_empty() {
+                None
+            } else {
+                Some(Chip { start: c.start, end: c.end, text: Arc::from(c.text) })
+            }
+        })
+        .collect()
 }
 
 /// Chips visible at `t` with their opacity, newest last (at most [`MAX_CHIPS`]).
 pub fn visible(chips: &[Chip], t: f64) -> Vec<(&Chip, f32)> {
-    // Chips are ordered by `start`, so nothing past `end_idx` can be visible at `t`.
+    // Chips produced by `chips()` have monotonically non-decreasing `start` and `end`, so once
+    // walking backward past `end_idx` reaches a chip whose fade-out ended at or before `t`, no
+    // earlier chip can still be visible.
     let end_idx = chips.partition_point(|c| c.start <= t);
-    let mut v = Vec::with_capacity(MAX_CHIPS);
+    let mut v = Vec::new();
     for c in chips[..end_idx].iter().rev() {
         if t < c.end + FADE_OUT {
+            if v.is_empty() {
+                v.reserve(MAX_CHIPS);
+            }
             let a_in = ((t - c.start) / FADE_IN).clamp(0.0, 1.0);
             let a_out = 1.0 - ((t - c.end) / FADE_OUT).clamp(0.0, 1.0);
             v.push((c, (a_in * a_out) as f32));
             if v.len() == MAX_CHIPS {
                 break;
             }
+        } else {
+            break;
         }
     }
     v.reverse();
@@ -264,7 +282,7 @@ mod tests {
         assert!(chips(&keys, KeystrokeMode::Shortcuts, Platform::Mac).is_empty());
         let c = chips(&keys, KeystrokeMode::All, Platform::Mac);
         assert_eq!(c.len(), 1);
-        assert_eq!(c[0].text, "hi");
+        assert_eq!(&*c[0].text, "hi");
     }
 
     #[test]
@@ -272,7 +290,7 @@ mod tests {
         let keys = vec![press(1.0, "z", CMD), press(1.3, "z", CMD), press(1.6, "z", CMD)];
         let c = chips(&keys, KeystrokeMode::Shortcuts, Platform::Mac);
         assert_eq!(c.len(), 1);
-        assert_eq!(c[0].text, "⌘Z ×3");
+        assert_eq!(&*c[0].text, "⌘Z ×3");
     }
 
     #[test]
@@ -280,7 +298,7 @@ mod tests {
         let mut keys: Vec<KeyPress> = "hello wurld".chars().enumerate().map(|(i, ch)| press(i as f64 * 0.1, &ch.to_string(), Mods::default())).collect();
         keys.push(press(1.2, "Backspace", Mods::default()));
         let c = chips(&keys, KeystrokeMode::All, Platform::Linux);
-        assert_eq!(c[0].text, "hello wurl");
+        assert_eq!(&*c[0].text, "hello wurl");
         let long: Vec<KeyPress> = (0..40).map(|i| press(i as f64 * 0.05, "a", Mods::default())).collect();
         let c = chips(&long, KeystrokeMode::All, Platform::Linux);
         assert!(c[0].text.starts_with('…') && c[0].text.chars().count() == 28);
@@ -293,7 +311,7 @@ mod tests {
         assert_eq!(c.len(), 5);
         let v = visible(&c, 0.9);
         assert_eq!(v.len(), MAX_CHIPS);
-        assert_eq!(v.last().unwrap().0.text, "F5");
+        assert_eq!(&*v.last().unwrap().0.text, "F5");
         assert!(visible(&c, 0.0)[0].1 < 0.01, "fading in");
         assert!(visible(&c, 10.0).is_empty());
     }

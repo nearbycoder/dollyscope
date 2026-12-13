@@ -234,7 +234,7 @@ impl InputLog {
                 sh.scale = 1.0;
             }
         }
-        let max_shape = (self.shapes.len() - 1) as u16;
+        let max_shape = (self.shapes.len() - 1).min(u16::MAX as usize) as u16;
         for s in &mut self.cursor {
             s.shape = s.shape.min(max_shape);
         }
