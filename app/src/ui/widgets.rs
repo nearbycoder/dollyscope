@@ -59,6 +59,25 @@ pub fn icon_button(b: &Brand, key: &str, i: &'static Icon, label: &str, active: 
         .child(icon(i, 18.0).color(if active { b.amber_text } else { b.muted }))
 }
 
+/// An icon-only button that is currently unavailable: dimmed, announced disabled, no action.
+pub fn icon_button_disabled(b: &Brand, key: &str, i: &'static Icon, label: &str) -> El {
+    el().key(key)
+        .role("button")
+        .label(label)
+        .help(label)
+        .disabled(true)
+        .size(34.0, 34.0)
+        .center()
+        .radius(8.0)
+        .opacity(0.36)
+        .child(icon(i, 18.0).color(b.muted))
+}
+
+/// An icon-only tab inside a `tablist` (announces `tab` role and checked state).
+pub fn tab_icon_button(b: &Brand, key: &str, i: &'static Icon, label: &str, active: bool, on: impl Fn(&mut Ui, &mut Tx) + 'static) -> El {
+    icon_button(b, key, i, label, active, on).role("tab").checked(active)
+}
+
 /// A text button: `primary` uses the amber accent, else a quiet outlined button.
 pub fn button(b: &Brand, key: &str, label: &str, i: Option<&'static Icon>, primary: bool, on: impl Fn(&mut Ui, &mut Tx) + 'static) -> El {
     let (bg, fg, border) = if primary { (b.amber, b.amber_ink, b.amber) } else { (b.raised, b.ink, b.line_strong) };

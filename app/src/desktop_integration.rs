@@ -28,7 +28,9 @@ fn write_entry(data: &std::path::Path, appimage: &std::path::Path) -> std::io::R
     std::fs::create_dir_all(&icon_dir)?;
     std::fs::write(icon_dir.join("com.dollyscope.app.png"), include_bytes!("../../packaging/icons/linux/hicolor/256x256/apps/com.dollyscope.app.png"))?;
     model::write_atomic(&entry, text.as_bytes()).map_err(std::io::Error::other)?;
-    let _ = std::process::Command::new("update-desktop-database").arg(&apps).status();
+    let _ = std::thread::Builder::new().name("dollyscope-desktop-db".into()).spawn(move || {
+        let _ = std::process::Command::new("update-desktop-database").arg(&apps).status();
+    });
     Ok(())
 }
 

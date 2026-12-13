@@ -31,12 +31,16 @@ impl Default for Hud {
 /// Updates (and shows or hides) the HUD overlay.
 pub fn set_hud(s: &mut Ui, mode: HudMode) {
     let Some(hud) = &s.hud else { return };
-    let shortcut = rune::Chord::parse(&s.settings.record_shortcut).map(|c| c.label()).unwrap_or_default();
+    let shortcut = s.record_shortcut_label().to_string();
     hud.update(move |h, _| {
         h.mode = mode;
         h.shortcut = shortcut;
     });
-    if mode == HudMode::Hidden { hud.hide() } else { hud.show() }
+    let show = mode != HudMode::Hidden;
+    if show != s.hud_visible {
+        s.hud_visible = show;
+        if show { hud.show() } else { hud.hide() }
+    }
 }
 
 fn app_do(h: &Hud, f: impl FnOnce(&mut Ui, &mut Tx) + Send + 'static) {
@@ -280,6 +284,9 @@ pub fn picker_view(p: &Picker, _cx: &mut Cx<Picker>) -> El {
         Some([x, y, w, h]) => {
             // Dim everything outside the selection with four panels.
             let dim = Color::BLACK.alpha(0.45);
+            let (view_w, view_h) = (p.bounds[2] as f32, p.bounds[3] as f32);
+            let bar_y = if view_h > 0.0 && y + h + 48.0 > view_h { (y - 40.0).max(8.0) } else { (y + h + 10.0).max(0.0) };
+            let bar_x = if view_w > 0.0 { x.clamp(8.0, (view_w - 220.0).max(8.0)) } else { x.max(8.0) };
             root = root
                 .child(el().pin(Some(0.0), Some(0.0), Some(0.0), None).h(y).fill(dim))
                 .child(el().pin(Some(0.0), None, Some(0.0), Some(0.0)).absolute(0.0, y + h).fill(dim))
@@ -288,7 +295,7 @@ pub fn picker_view(p: &Picker, _cx: &mut Cx<Picker>) -> El {
                 .child(el().key("picker-selection").absolute(x, y).size(w, h).border(2.0, amber))
                 .child(
                     row()
-                        .absolute(x, (y + h + 10.0).max(0.0))
+                        .absolute(bar_x, bar_y)
                         .gap(8.0)
                         .items_center()
                         .child(row().h(28.0).px(10.0).items_center().radius(8.0).fill(Color::BLACK.alpha(0.7)).child(txt(
@@ -302,12 +309,17 @@ pub fn picker_view(p: &Picker, _cx: &mut Cx<Picker>) -> El {
                                 .key("picker-record")
                                 .role("button")
                                 .label("Record this area")
+                                .focusable(true)
+                                .focus_ring(2.0, 2.0, amber)
+                                .cursor(rune::Cursor::Pointer)
+                                .press_on_return()
                                 .h(30.0)
                                 .px(12.0)
                                 .gap(6.0)
                                 .items_center()
                                 .radius(8.0)
                                 .fill(b.tally)
+                                .hover_fill(b.tally.alpha(0.88))
                                 .on_press(|p: &mut Picker| confirm(p))
                                 .child(el().size(9.0, 9.0).radius(4.5).fill(Color::WHITE))
                                 .child(txt("Record this area", 12.5, 650.0, Color::WHITE)),

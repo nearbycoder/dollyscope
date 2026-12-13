@@ -58,19 +58,31 @@ fn header(s: &Ui, ed: &Editor, b: &Brand, chrome: rune::ChromeInsets) -> El {
         )
         .child(txt(if ed.dirty_since.is_some() { "Saving…" } else { "Saved" }, 11.5, 500.0, b.faint));
     let _ = s;
-    let right = row()
-        .gap(6.0)
-        .items_center()
-        .child(icon_button(b, "undo", &icons::UNDO, "Undo (⌘Z)", false, |s, _| {
+    let undo_label = if cfg!(target_os = "macos") { "Undo (⌘Z)" } else { "Undo (Ctrl+Z)" };
+    let redo_label = if cfg!(target_os = "macos") { "Redo (⇧⌘Z)" } else { "Redo (Ctrl+Shift+Z)" };
+    let undo_btn = if ed.undo.is_empty() {
+        icon_button_disabled(b, "undo", &icons::UNDO, undo_label)
+    } else {
+        icon_button(b, "undo", &icons::UNDO, undo_label, false, |s, _| {
             if let Some(ed) = s.editor.as_mut() {
                 ed.undo();
             }
-        }))
-        .child(icon_button(b, "redo", &icons::REDO, "Redo (⇧⌘Z)", false, |s, _| {
+        })
+    };
+    let redo_btn = if ed.redo.is_empty() {
+        icon_button_disabled(b, "redo", &icons::REDO, redo_label)
+    } else {
+        icon_button(b, "redo", &icons::REDO, redo_label, false, |s, _| {
             if let Some(ed) = s.editor.as_mut() {
                 ed.redo();
             }
-        }))
+        })
+    };
+    let right = row()
+        .gap(6.0)
+        .items_center()
+        .child(undo_btn)
+        .child(redo_btn)
         .child(el().w(1.0).h(20.0).mx(4.0).fill(b.line))
         .child(button(b, "export", "Export", Some(&icons::EXPORT), true, |s, _| s.export.open = true));
     row()
@@ -210,20 +222,26 @@ fn transport(ed: &Editor, b: &Brand) -> El {
 
 // ---- edit actions shared by the timeline, inspector and keyboard ----
 
-/// The span actions apply to: the timeline selection, else two seconds from the playhead (in
-/// source time).
-pub fn action_span(ed: &Editor) -> (f64, f64) {
-    let src = ed.comp.edit.out_to_src(ed.playhead);
-    (src, (src + 2.0).min(ed.op.meta.duration))
+/// The span actions apply to: up to two seconds from the playhead (clamped back at clip end so
+/// it never produces a zero-length segment), or `None` for clips shorter than 0.1 s.
+pub fn action_span(ed: &Editor) -> Option<(f64, f64)> {
+    let dur = ed.op.meta.duration;
+    if !dur.is_finite() || dur < 0.1 {
+        return None;
+    }
+    let len = 2.0_f64.min(dur);
+    let src = ed.comp.edit.out_to_src(ed.playhead).clamp(0.0, (dur - len).max(0.0));
+    Some((src, (src + len).min(dur)))
 }
 
 pub fn add_zoom(s: &mut Ui) {
     let Some(ed) = s.editor.as_mut() else { return };
-    let (a, b) = action_span(ed);
+    let Some((a, b)) = action_span(ed) else { return };
     let level = ed.op.project.zoom.level.max(1.5);
+    let dur = ed.op.meta.duration;
     let mut id = 0;
     ed.edit("add-zoom", |p| {
-        id = p.zoom.add(ZoomSegment { id: 0, start: a, end: b.max(a + 0.5), level, focus: ZoomFocus::Follow, origin: ZoomOrigin::Manual, enabled: true });
+        id = p.zoom.add(ZoomSegment { id: 0, start: a, end: b.max((a + 0.5).min(dur)), level, focus: ZoomFocus::Follow, origin: ZoomOrigin::Manual, enabled: true });
     });
     ed.selected = Some(Sel::Zoom(id));
     ed.tab = crate::state::Tab::Zoom;
@@ -231,7 +249,7 @@ pub fn add_zoom(s: &mut Ui) {
 
 pub fn add_cut(s: &mut Ui) {
     let Some(ed) = s.editor.as_mut() else { return };
-    let (a, b) = action_span(ed);
+    let Some((a, b)) = action_span(ed) else { return };
     ed.edit("add-cut", |p| p.timeline.cuts.push(Range::new(a, b)));
     let idx = ed.op.project.timeline.cuts.len().saturating_sub(1);
     ed.selected = Some(Sel::Cut(idx));
@@ -239,7 +257,7 @@ pub fn add_cut(s: &mut Ui) {
 
 pub fn add_speed(s: &mut Ui) {
     let Some(ed) = s.editor.as_mut() else { return };
-    let (a, b) = action_span(ed);
+    let Some((a, b)) = action_span(ed) else { return };
     ed.edit("add-speed", |p| p.timeline.speed.push(SpeedRange { start: a, end: b, factor: 2.0 }));
     let idx = ed.op.project.timeline.speed.len().saturating_sub(1);
     ed.selected = Some(Sel::Speed(idx));
@@ -267,6 +285,13 @@ pub fn delete_selected(s: &mut Ui) {
 pub fn on_key(s: &mut Ui, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if tx.text_focused() {
         return false;
+    }
+    if s.export.open {
+        // Swallow editor shortcuts while the export modal is open; only Escape closes when idle.
+        if matches!(ev.key, Key::Escape) && (s.export.progress.is_none() || s.export.result.is_some()) {
+            s.export.open = false;
+        }
+        return true;
     }
     let Some(ed) = s.editor.as_mut() else { return false };
     let fps = ed.op.meta.screen.fps.max(1.0);

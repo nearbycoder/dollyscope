@@ -104,8 +104,8 @@ pub struct Editor {
     pub playback: Option<Playback>,
     pub tab: Tab,
     pub selected: Option<Sel>,
-    pub undo: Vec<Project>,
-    pub redo: Vec<Project>,
+    pub undo: Vec<(Project, Option<Sel>)>,
+    pub redo: Vec<(Project, Option<Sel>)>,
     /// Coalesces continuous edits (a slider drag) into one undo step.
     pub last_edit: Option<(&'static str, Instant)>,
     pub dirty_since: Option<Instant>,
@@ -115,11 +115,11 @@ pub struct Editor {
     pub preview_px: (u32, u32),
     pub timeline_w: f32,
     pub title: TextEdit,
-    pub open_select: Option<&'static str>,
-    pub preview_ms: f64,
     pub gpu: String,
     /// Timeline drag: the dragged item's (start, end) at press.
     pub drag_origin: Option<(f64, f64)>,
+    /// Whether playback was active before a timeline scrub started, so release resumes cleanly.
+    pub was_playing_before_scrub: bool,
     /// Caption generation in progress (0–1).
     pub captioning: Option<f32>,
 }
@@ -174,6 +174,7 @@ pub struct Recording {
     pub recorder: Arc<Mutex<Option<capture::Recorder>>>,
     pub cancelled: Arc<AtomicBool>,
     pub status: capture::RecorderStatus,
+    pub last_hud: Option<(u64, bool, u8)>,
     pub dir: ProjectDir,
     pub stopping: bool,
 }
@@ -212,6 +213,8 @@ pub struct Ui {
     pub thumbs: HashMap<PathBuf, rune::Image>,
     /// Recording dirs whose thumbnail couldn't be read, so `poll` doesn't retry on every frame.
     pub failed_thumbs: HashSet<PathBuf>,
+    /// Recording dirs whose thumbnail bytes are currently being read off-thread.
+    pub loading_thumbs: HashSet<PathBuf>,
     pub images: Option<rune::ImageCache>,
     pub displays: Vec<Display>,
     pub windows: Vec<Window>,
@@ -234,6 +237,7 @@ pub struct Ui {
     pub tray: Option<Arc<std::sync::Mutex<Option<rune::Tray>>>>,
     pub tray_recording: Option<bool>,
     pub hud: Option<rune::OverlayHandle<crate::ui::hud::Hud>>,
+    pub hud_visible: bool,
     pub pickers: Vec<rune::OverlayHandle<crate::ui::hud::Picker>>,
     pub started: Instant,
     pub headless: bool,
@@ -243,8 +247,10 @@ pub struct Ui {
     pub codecs: crate::codecs::Codecs,
     /// Cached result of whether the preferred Whisper model is downloaded and verified.
     pub caption_model_downloaded: Option<bool>,
-    /// Caption model download progress (0–1) while downloading.
-    pub model_download: Option<f32>,
+    /// Cached formatted display string for `settings.record_shortcut` (avoids per-frame parsing).
+    pub record_shortcut_label: String,
+    /// Monotonic counter incremented on every open/close editor request to discard stale opens.
+    pub open_gen: u64,
     /// Headless scene preview of the floating recording HUD pill.
     pub hud_preview: Option<crate::ui::hud::HudMode>,
     /// Finished background jobs waiting to be applied (headless runs and tests, whose runtime
@@ -259,6 +265,7 @@ impl Ui {
     pub fn new(paths: Paths) -> Self {
         paths.cleanup_legacy_beta_state();
         let settings = AppSettings::load(&paths.settings_file());
+        let record_shortcut_label = rune::Chord::parse(&settings.record_shortcut).map(|c| c.label()).unwrap_or_default();
         let headless = rune::tooling::headless_run().is_some() || paths.headless;
         let screen = if settings.onboarding_done { Screen::Home } else { Screen::Onboarding };
         let mut s = Self {
@@ -270,6 +277,7 @@ impl Ui {
             library: Vec::new(),
             thumbs: HashMap::new(),
             failed_thumbs: HashSet::new(),
+            loading_thumbs: HashSet::new(),
             images: None,
             displays: Vec::new(),
             windows: Vec::new(),
@@ -296,6 +304,7 @@ impl Ui {
             tray: None,
             tray_recording: None,
             hud: None,
+            hud_visible: false,
             pickers: Vec::new(),
             started: Instant::now(),
             headless,
@@ -303,12 +312,17 @@ impl Ui {
             hevc_available: false,
             codecs: Default::default(),
             caption_model_downloaded: None,
-            model_download: None,
+            record_shortcut_label,
+            open_gen: 0,
             hud_preview: None,
             jobs: Arc::default(),
         };
         s.refresh_library();
         s
+    }
+
+    pub fn record_shortcut_label(&self) -> &str {
+        &self.record_shortcut_label
     }
 
     pub fn library_dir(&self) -> PathBuf {
@@ -319,11 +333,33 @@ impl Ui {
         let _ = self.settings.save(&self.paths.settings_file());
     }
 
-    pub fn refresh_library(&mut self) {
-        self.library = model::Library::new(self.library_dir()).list();
+    pub fn set_library(&mut self, entries: Vec<LibraryEntry>) {
+        self.library = entries;
         let live: HashSet<&std::path::Path> = self.library.iter().map(|e| e.dir.path()).collect();
         self.thumbs.retain(|p, _| live.contains(p.as_path()));
         self.failed_thumbs.retain(|p| live.contains(p.as_path()));
+        self.loading_thumbs.retain(|p| live.contains(p.as_path()));
+    }
+
+    pub fn refresh_library(&mut self) {
+        let dir = self.library_dir();
+        if !self.headless && self.handle.is_some() {
+            self.spawn(move || model::Library::new(dir).list(), |s, entries, _| s.set_library(entries));
+        } else {
+            let entries = model::Library::new(dir).list();
+            self.set_library(entries);
+        }
+    }
+
+    /// Switches to Settings, pausing any active editor playback so audio doesn't leak behind it.
+    pub fn open_settings(&mut self, tab: Option<SettingsTab>) {
+        if let Some(ed) = self.editor.as_mut() {
+            ed.pause_playback();
+        }
+        self.screen = Screen::Settings;
+        if let Some(t) = tab {
+            self.settings_tab = t;
+        }
     }
 
     /// Updates the menu bar tray title/menu whenever recording/countdown state transitions.
@@ -418,7 +454,19 @@ impl Ui {
                     capture::mic::default_input_name(),
                 )
             },
-            |s, (d, w, m, default_mic), _| {
+            |s, (mut d, mut w, m, default_mic), _| {
+                if let Some(prev_id) = s.displays.first().map(|x| x.id.as_str())
+                    && let Some(i) = d.iter().position(|x| x.id == prev_id)
+                {
+                    let sel = d.remove(i);
+                    d.insert(0, sel);
+                }
+                if let Some(prev_win) = s.windows.first().map(|x| x.id)
+                    && let Some(i) = w.iter().position(|x| x.id == prev_win)
+                {
+                    let sel = w.remove(i);
+                    w.insert(0, sel);
+                }
                 s.displays = d;
                 s.windows = w;
                 s.mics = m;
@@ -429,7 +477,85 @@ impl Ui {
 
     // ---- editor ----
 
+    fn build_editor(op: OpenProject, comp: Arc<Composition>, pixels: Pixels, preview: Option<PreviewRenderer>) -> Box<Editor> {
+        let gpu = preview.as_ref().map(|p| p.gpu().to_string()).unwrap_or_default();
+        let title = TextEdit::new(&op.project.title);
+        Box::new(Editor {
+            op,
+            comp,
+            preview,
+            pixels,
+            playhead: 0.0,
+            playback: None,
+            tab: Tab::Background,
+            selected: None,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            last_edit: None,
+            dirty_since: None,
+            version: 1,
+            requested: None,
+            preview_px: (1280, 720),
+            timeline_w: 800.0,
+            title,
+            gpu,
+            drag_origin: None,
+            was_playing_before_scrub: false,
+            captioning: None,
+        })
+    }
+
     pub fn open_editor(&mut self, dir: ProjectDir) {
+        self.open_gen = self.open_gen.wrapping_add(1);
+        let req_gen = self.open_gen;
+        // Close any previously open editor cleanly off-thread if live.
+        if let Some(prev) = self.editor.take() {
+            if !self.headless && self.handle.is_some() {
+                std::thread::spawn(move || {
+                    if prev.dirty_since.is_some() {
+                        let _ = prev.op.save();
+                    }
+                    drop(prev);
+                });
+            } else if prev.dirty_since.is_some() {
+                let _ = prev.op.save();
+            }
+        }
+        if !self.headless && self.handle.is_some() {
+            let pixels = Pixels::new();
+            let px = pixels.clone();
+            self.spawn(
+                move || -> Result<(OpenProject, Arc<Composition>, Result<PreviewRenderer, String>), String> {
+                    let op = OpenProject::open(dir).map_err(|e| e.to_string())?;
+                    let comp = op.composition();
+                    let preview = PreviewRenderer::start_reusing(&op, move |f| px.replace(f.width, f.height, f.rgba)).map_err(|e| e.to_string());
+                    Ok((op, comp, preview))
+                },
+                move |s, res, _| {
+                    if s.open_gen != req_gen {
+                        // A newer open or close happened while loading: tear down off-thread.
+                        std::thread::spawn(move || drop(res));
+                        return;
+                    }
+                    match res {
+                        Ok((op, comp, preview_res)) => {
+                            let preview = match preview_res {
+                                Ok(p) => Some(p),
+                                Err(e) => {
+                                    s.toast(ToastKind::Error, "Preview unavailable", e);
+                                    None
+                                }
+                            };
+                            s.editor = Some(Self::build_editor(op, comp, pixels, preview));
+                            s.screen = Screen::Editor;
+                            s.export = ExportUi::default();
+                        }
+                        Err(e) => s.toast(ToastKind::Error, "Couldn't open the recording", e),
+                    }
+                },
+            );
+            return;
+        }
         match OpenProject::open(dir) {
             Ok(op) => {
                 let comp = op.composition();
@@ -446,32 +572,7 @@ impl Ui {
                         }
                     }
                 };
-                let gpu = preview.as_ref().map(|p| p.gpu().to_string()).unwrap_or_default();
-                let title = TextEdit::new(&op.project.title);
-                self.editor = Some(Box::new(Editor {
-                    op,
-                    comp,
-                    preview,
-                    pixels,
-                    playhead: 0.0,
-                    playback: None,
-                    tab: Tab::Background,
-                    selected: None,
-                    undo: Vec::new(),
-                    redo: Vec::new(),
-                    last_edit: None,
-                    dirty_since: None,
-                    version: 1,
-                    requested: None,
-                    preview_px: (1280, 720),
-                    timeline_w: 800.0,
-                    title,
-                    open_select: None,
-                    preview_ms: 0.0,
-                    gpu,
-                    drag_origin: None,
-                    captioning: None,
-                }));
+                self.editor = Some(Self::build_editor(op, comp, pixels, preview));
                 self.screen = Screen::Editor;
                 self.export = ExportUi::default();
             }
@@ -480,24 +581,63 @@ impl Ui {
     }
 
     pub fn close_editor(&mut self) {
-        if let Some(ed) = self.editor.take()
-            && ed.dirty_since.is_some()
-        {
-            let _ = ed.op.save();
-        }
-        self.refresh_library();
+        self.open_gen = self.open_gen.wrapping_add(1);
         self.screen = Screen::Home;
+        let ed = self.editor.take();
+        if !self.headless && self.handle.is_some() {
+            let lib_dir = self.library_dir();
+            self.spawn(
+                move || {
+                    if let Some(mut ed) = ed {
+                        if ed.dirty_since.is_some() {
+                            ed.op.project.title = ed.title.text.to_string();
+                            if let Err(e) = ed.op.save() {
+                                log::warn!("failed to save project on close: {e}");
+                            }
+                        }
+                        // Join preview thread & drop FFmpeg/GPU handles off the UI thread.
+                        drop(ed);
+                    }
+                    model::Library::new(lib_dir).list()
+                },
+                |s, entries, _| s.set_library(entries),
+            );
+        } else {
+            if let Some(mut ed) = ed
+                && ed.dirty_since.is_some()
+            {
+                ed.op.project.title = ed.title.text.to_string();
+                let _ = ed.op.save();
+            }
+            self.refresh_library();
+        }
     }
 }
 
 impl Editor {
+    pub fn pause_playback(&mut self) {
+        self.playback = None;
+    }
+
+    fn validate_selection(&mut self) {
+        let valid = match self.selected {
+            Some(Sel::Zoom(id)) => self.op.project.zoom.segments.iter().any(|z| z.id == id),
+            Some(Sel::Cut(i)) => i < self.op.project.timeline.cuts.len(),
+            Some(Sel::Speed(i)) => i < self.op.project.timeline.speed.len(),
+            None => true,
+        };
+        if !valid {
+            self.selected = None;
+        }
+    }
+
     /// Applies an edit to the project with undo, rebuilding the composition. `key` names the
     /// control so a continuous drag (same key within half a second) is one undo step.
     pub fn edit(&mut self, key: &'static str, f: impl FnOnce(&mut Project)) {
         let now = Instant::now();
         let continuing = self.last_edit.is_some_and(|(k, at)| k == key && now.duration_since(at).as_secs_f64() < 0.6);
         if !continuing {
-            self.undo.push(self.op.project.clone());
+            self.undo.push((self.op.project.clone(), self.selected));
             if self.undo.len() > 200 {
                 self.undo.remove(0);
             }
@@ -515,20 +655,34 @@ impl Editor {
         self.version += 1;
         self.dirty_since.get_or_insert_with(Instant::now);
         self.playhead = self.playhead.clamp(0.0, self.comp.duration());
+        self.validate_selection();
+        if self.playback.is_some() {
+            self.playback = Some(Playback::start(&self.op, self.playhead, self.comp.duration()));
+        }
     }
 
     pub fn undo(&mut self) {
-        if let Some(p) = self.undo.pop() {
-            self.redo.push(std::mem::replace(&mut self.op.project, p));
+        if let Some((p, sel)) = self.undo.pop() {
+            let prev_sel = self.selected;
+            self.redo.push((std::mem::replace(&mut self.op.project, p), prev_sel));
+            self.selected = sel;
             self.last_edit = None;
+            if self.title.text.as_str() != self.op.project.title {
+                self.title = TextEdit::new(&self.op.project.title);
+            }
             self.rebuild();
         }
     }
 
     pub fn redo(&mut self) {
-        if let Some(p) = self.redo.pop() {
-            self.undo.push(std::mem::replace(&mut self.op.project, p));
+        if let Some((p, sel)) = self.redo.pop() {
+            let prev_sel = self.selected;
+            self.undo.push((std::mem::replace(&mut self.op.project, p), prev_sel));
+            self.selected = sel;
             self.last_edit = None;
+            if self.title.text.as_str() != self.op.project.title {
+                self.title = TextEdit::new(&self.op.project.title);
+            }
             self.rebuild();
         }
     }
@@ -577,14 +731,16 @@ impl Editor {
         self.pixels.set(w, h, r.read_rgba());
     }
 
-    pub fn save_if_idle(&mut self) {
+    pub fn save_if_idle(&mut self) -> Option<String> {
         if let Some(since) = self.dirty_since
             && since.elapsed().as_secs_f64() > 0.8
         {
             self.op.project.title = self.title.text.to_string();
-            let _ = self.op.save();
+            let err = self.op.save().err().map(|e| e.to_string());
             self.dirty_since = None;
+            return err;
         }
+        None
     }
 }
 

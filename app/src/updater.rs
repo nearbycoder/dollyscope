@@ -25,38 +25,65 @@ fn get(http: &ureq::Agent, url: &str) -> Result<Vec<u8>, String> {
 /// Finds the newest signed manifest among recent releases (pre-releases included while the app
 /// itself is a pre-release), if it's newer than this version.
 pub fn fetch_latest() -> Result<Option<UpdateManifest>, String> {
-    fetch_newest(env!("CARGO_PKG_VERSION")).map(|m| m.filter(|m| m.is_newer_than(env!("CARGO_PKG_VERSION"))))
+    fetch_newest_filtered(env!("CARGO_PKG_VERSION"), true).map(|m| m.filter(|m| m.is_newer_than(env!("CARGO_PKG_VERSION"))))
 }
 
 /// The newest release with a valid signed manifest, as seen by version `current`.
 pub fn fetch_newest(current: &str) -> Result<Option<UpdateManifest>, String> {
+    fetch_newest_filtered(current, false)
+}
+
+fn fetch_newest_filtered(current: &str, only_newer: bool) -> Result<Option<UpdateManifest>, String> {
     let key = updates::update_public_key().ok_or("this build has no update key")?;
     let http = agent();
     let body = get(&http, RELEASES)?;
     let releases: serde_json::Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
-    let include_pre = updates::Version::parse(current).is_some_and(|v| v.is_prerelease());
+    let current_ver = updates::Version::parse(current);
+    let include_pre = current_ver.as_ref().is_some_and(|v| v.is_prerelease());
     let mut best: Option<(updates::Version, UpdateManifest)> = None;
+    let mut last_err: Option<String> = None;
     for r in releases.as_array().into_iter().flatten() {
         if r["draft"].as_bool() == Some(true) || (r["prerelease"].as_bool() == Some(true) && !include_pre) {
             continue;
         }
-        // Skip older releases without fetching their manifest/signature once a newer verified release is found.
-        if let Some((best_ver, _)) = &best
-            && let Some(tag_ver) = r["tag_name"].as_str().and_then(updates::Version::parse)
-            && tag_ver <= *best_ver
+        let tag_ver = r["tag_name"].as_str().and_then(updates::Version::parse);
+        // Skip releases that are already <= current (for background checks) or <= best found.
+        if only_newer
+            && let (Some(tv), Some(cv)) = (&tag_ver, &current_ver)
+            && tv <= cv
+        {
+            continue;
+        }
+        if let (Some((best_ver, _)), Some(tv)) = (&best, &tag_ver)
+            && tv <= best_ver
         {
             continue;
         }
         let Some(assets) = r["assets"].as_array() else { continue };
         let url_of = |name: &str| assets.iter().find(|a| a["name"].as_str() == Some(name)).and_then(|a| a["browser_download_url"].as_str());
         let (Some(json_url), Some(sig_url)) = (url_of("latest.json"), url_of("latest.json.sig")) else { continue };
-        let json = get(&http, json_url)?;
-        let sig = String::from_utf8(get(&http, sig_url)?).map_err(|e| e.to_string())?;
-        let m = updates::verify_manifest(&json, &sig, &key).map_err(|e| e.to_string())?;
+        let fetch_one = || -> Result<UpdateManifest, String> {
+            let json = get(&http, json_url)?;
+            let sig = String::from_utf8(get(&http, sig_url)?).map_err(|e| e.to_string())?;
+            updates::verify_manifest(&json, &sig, &key).map_err(|e| e.to_string())
+        };
+        let m = match fetch_one() {
+            Ok(m) => m,
+            Err(e) => {
+                log::warn!("skipping release {:?}: {e}", r["tag_name"].as_str());
+                last_err = Some(e);
+                continue;
+            }
+        };
         let Some(ver) = updates::Version::parse(&m.version) else { continue };
         if best.as_ref().is_none_or(|(b, _)| ver > *b) {
             best = Some((ver, m));
         }
+    }
+    if best.is_none()
+        && let Some(e) = last_err
+    {
+        return Err(e);
     }
     Ok(best.map(|(_, m)| m))
 }
@@ -80,19 +107,17 @@ pub fn download(s: &mut Ui) {
     info.error = None;
     info.file = None;
     let dest = dirs::download_dir().unwrap_or_else(std::env::temp_dir).join(safe_asset_name(&asset.name));
-    let handle = s.handle.clone();
+    let post = s.poster();
     s.spawn(
         move || {
             let report = |p: f32| {
-                if let Some(h) = &handle {
-                    h.update(move |s: &mut Ui, _| {
-                        if let Some(i) = s.update_info.as_mut()
-                            && i.progress.is_some()
-                        {
-                            i.progress = Some(p);
-                        }
-                    });
-                }
+                post(Box::new(move |s: &mut Ui, _| {
+                    if let Some(i) = s.update_info.as_mut()
+                        && i.progress.is_some()
+                    {
+                        i.progress = Some(p);
+                    }
+                }));
             };
             captions::download(&asset.url, &dest, &asset.sha256, asset.size, report).map(|_| dest).map_err(|e| match e {
                 captions::CaptionError::Checksum => {
@@ -128,6 +153,9 @@ pub fn check(s: &mut Ui, manual: bool) {
     if s.headless || (!manual && !s.settings.check_updates) {
         return;
     }
+    if matches!(s.update, UpdateState::Checking) || s.update_info.as_ref().is_some_and(|i| i.progress.is_some()) {
+        return;
+    }
     if !manual
         && let Ok(last) = time::OffsetDateTime::parse(&s.settings.last_update_check, &time::format_description::well_known::Rfc3339)
         && (time::OffsetDateTime::now_utc() - last).whole_hours() < 24
@@ -135,10 +163,10 @@ pub fn check(s: &mut Ui, manual: bool) {
         return;
     }
     s.update = UpdateState::Checking;
-    s.settings.last_update_check = model::RecordingMeta::now_rfc3339();
-    s.save_settings();
     s.spawn(fetch_latest, move |s, r, _| match r {
         Ok(Some(m)) => {
+            s.settings.last_update_check = model::RecordingMeta::now_rfc3339();
+            s.save_settings();
             let asset = m.asset_for_this_platform().cloned();
             s.update = UpdateState::Available(m.version.clone());
             s.update_info =
@@ -147,7 +175,11 @@ pub fn check(s: &mut Ui, manual: bool) {
                 s.toast(crate::state::ToastKind::Info, "An update is available", "See Settings → About.");
             }
         }
-        Ok(None) => s.update = UpdateState::UpToDate,
+        Ok(None) => {
+            s.settings.last_update_check = model::RecordingMeta::now_rfc3339();
+            s.save_settings();
+            s.update = UpdateState::UpToDate;
+        }
         Err(e) => s.update = UpdateState::Failed(e),
     });
 }

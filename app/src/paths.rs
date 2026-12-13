@@ -56,9 +56,9 @@ impl Paths {
     /// Quietly removes leftover beta state from earlier pre-release installs so upgrades open
     /// straight into the full free app.
     pub fn cleanup_legacy_beta_state(&self) {
-        let _ = std::fs::remove_file(self.config.join("trial.json"));
-        let _ = std::fs::remove_file(self.config.join("license.json"));
-        if !self.sandbox && rune::tooling::headless_run().is_none() {
+        let had_trial = std::fs::remove_file(self.config.join("trial.json")).is_ok();
+        let had_license = std::fs::remove_file(self.config.join("license.json")).is_ok();
+        if (had_trial || had_license) && !self.sandbox && rune::tooling::headless_run().is_none() {
             let _ = rune::credentials::Credentials::system().delete(LEGACY_BETA_CREDENTIAL);
         }
     }

@@ -34,6 +34,11 @@ pub fn view(s: &Ui, ed: &Editor, b: &Brand) -> El {
     let w = ed.timeline_w.max(100.0);
     let x_of = |t: f64| (t / d * w as f64) as f32;
 
+    let delete_btn = if ed.selected.is_some() {
+        icon_button(b, "tool-delete", &icons::TRASH, "Delete selected (⌫)", false, |s, _| delete_selected(s))
+    } else {
+        icon_button_disabled(b, "tool-delete", &icons::TRASH, "Delete selected (⌫)")
+    };
     let toolbar = row()
         .key("timeline-tools")
         .w_full()
@@ -44,7 +49,7 @@ pub fn view(s: &Ui, ed: &Editor, b: &Brand) -> El {
         .child(button(b, "tool-zoom", "Zoom", Some(&icons::ZOOM), false, |s, _| add_zoom(s)))
         .child(button(b, "tool-cut", "Cut", Some(&icons::SCISSORS), false, |s, _| add_cut(s)))
         .child(button(b, "tool-speed", "Speed up", Some(&icons::SPEED), false, |s, _| add_speed(s)))
-        .child(icon_button(b, "tool-delete", &icons::TRASH, "Delete selected (⌫)", false, |s, _| delete_selected(s)))
+        .child(delete_btn)
         .child(el().grow(1.0))
         .child(txt(selection_label(ed), 12.0, 500.0, b.muted).key("selection-label"));
 
@@ -57,7 +62,8 @@ pub fn view(s: &Ui, ed: &Editor, b: &Brand) -> El {
         .cursor(rune::Cursor::Pointer)
         .role("slider")
         .label("Playhead")
-        .on_drag(move |s: &mut Ui, drag, _tx| scrub(s, drag.x, w, d));
+        .range_value(ed.playhead, 0.0, ed.duration().max(0.01))
+        .on_drag(move |s: &mut Ui, drag, _tx| scrub(s, drag, w, d));
     let mut t = 0.0;
     while t <= d + 1e-6 {
         let x = x_of(t).min(w - 1.0);
@@ -80,7 +86,7 @@ pub fn view(s: &Ui, ed: &Editor, b: &Brand) -> El {
         .fill(b.raised)
         .border(1.0, b.line)
         .clip_rounded(8.0)
-        .on_drag(move |s: &mut Ui, drag, _tx| scrub(s, drag.x, w, d))
+        .on_drag(move |s: &mut Ui, drag, _tx| scrub(s, drag, w, d))
         .child(
             el().absolute(x_of(trim_s), 0.0)
                 .w((x_of(trim_e) - x_of(trim_s)).max(0.0))
@@ -112,7 +118,9 @@ pub fn view(s: &Ui, ed: &Editor, b: &Brand) -> El {
         let text = format!("{}×", if sp.factor.fract() == 0.0 { format!("{}", sp.factor as u32) } else { format!("{:.1}", sp.factor) });
         clip = clip.child(span_block(b, &format!("speed-{i}"), x_of(sp.start), x_of(sp.end), CLIP_H, b.speed, &text, sel, i, SpanKind::Speed, w, d));
     }
-    clip = clip.child(trim_handle(b, "trim-start", x_of(trim_s), true, w, d)).child(trim_handle(b, "trim-end", (x_of(trim_e) - 8.0).max(0.0), false, w, d));
+    clip = clip
+        .child(trim_handle(b, "trim-start", x_of(trim_s), trim_s, true, w, d))
+        .child(trim_handle(b, "trim-end", (x_of(trim_e) - 8.0).max(0.0), trim_e, false, w, d));
 
     // Zoom track.
     let mut zoom = el().key("zoom-track").w_full().h(ZOOM_H).radius(8.0).fill(b.raised.alpha(0.65)).border(1.0, b.line);
@@ -123,16 +131,18 @@ pub fn view(s: &Ui, ed: &Editor, b: &Brand) -> El {
         let id = z.id;
         let color = if active { b.zoom } else { b.faint };
         let bw = (x1 - x0).max(12.0);
-        let block = el()
+        let mut block = el()
             .key(format!("zoom-{id}"))
             .role("button")
             .label(format!("Zoom {:.1}× at {}", z.level, label(z.start)))
             .focusable(true)
             .focus_ring(2.0, 1.0, b.amber)
+            .press_on_return()
             .absolute(x0, 3.0)
             .w(bw)
             .h(ZOOM_H - 6.0)
             .radius(6.0)
+            .clip_rounded(6.0)
             .fill(color.alpha(if z.origin == ZoomOrigin::Auto { 0.28 } else { 0.45 }))
             .border(if sel { 2.0 } else { 1.0 }, if sel { b.ink } else { color })
             .cursor(rune::Cursor::Grab)
@@ -142,15 +152,15 @@ pub fn view(s: &Ui, ed: &Editor, b: &Brand) -> El {
                     ed.tab = crate::state::Tab::Zoom;
                 }
             })
-            .on_drag(move |s: &mut Ui, drag, _tx| drag_zoom(s, id, drag.phase, drag.dx as f64 / w as f64 * d, ZoomEdge::Body))
-            .child(txt(format!("{:.1}×", z.level), 11.0, 650.0, b.ink).absolute(7.0, 4.0))
-            .child(
-                edge_handle(&format!("zoom-{id}-l"), 0.0, ZOOM_H - 6.0)
-                    .on_drag(move |s: &mut Ui, drag, _tx| drag_zoom(s, id, drag.phase, drag.dx as f64 / w as f64 * d, ZoomEdge::Start)),
-            )
+            .on_drag(move |s: &mut Ui, drag, _tx| drag_zoom(s, id, drag, w, d, ZoomEdge::Body));
+        if bw >= 28.0 {
+            block = block.child(txt(format!("{:.1}×", z.level), 11.0, 650.0, b.ink).absolute(7.0, 4.0));
+        }
+        block = block
+            .child(edge_handle(&format!("zoom-{id}-l"), 0.0, ZOOM_H - 6.0).on_drag(move |s: &mut Ui, drag, _tx| drag_zoom(s, id, drag, w, d, ZoomEdge::Start)))
             .child(
                 edge_handle(&format!("zoom-{id}-r"), (bw - 7.0).max(0.0), ZOOM_H - 6.0)
-                    .on_drag(move |s: &mut Ui, drag, _tx| drag_zoom(s, id, drag.phase, drag.dx as f64 / w as f64 * d, ZoomEdge::End)),
+                    .on_drag(move |s: &mut Ui, drag, _tx| drag_zoom(s, id, drag, w, d, ZoomEdge::End)),
             );
         zoom = zoom.child(block);
     }
@@ -173,7 +183,9 @@ pub fn view(s: &Ui, ed: &Editor, b: &Brand) -> El {
         .w_full()
         .gap(6.0)
         .on_layout(|s: &mut Ui, r: [f32; 4]| {
-            if let Some(ed) = s.editor.as_mut() {
+            if let Some(ed) = s.editor.as_mut()
+                && (ed.timeline_w - r[2]).abs() > 0.5
+            {
                 ed.timeline_w = r[2];
             }
         })
@@ -205,11 +217,24 @@ fn selection_label(ed: &Editor) -> String {
     }
 }
 
-fn scrub(s: &mut Ui, x: f32, w: f32, d: f64) {
-    if let Some(ed) = s.editor.as_mut() {
-        let t_src = (x as f64 / w as f64 * d).clamp(0.0, d);
-        let t = ed.comp.edit.src_to_out_nearest(t_src);
-        ed.seek(t);
+fn scrub(s: &mut Ui, drag: &mut rune::Drag, w: f32, d: f64) {
+    let Some(ed) = s.editor.as_mut() else { return };
+    let t_src = (drag.x as f64 / w as f64 * d).clamp(0.0, d);
+    let t = ed.comp.edit.src_to_out_nearest(t_src).clamp(0.0, ed.comp.duration());
+    match drag.phase {
+        Phase::Down => {
+            ed.was_playing_before_scrub = ed.playback.take().is_some();
+            ed.playhead = t;
+        }
+        Phase::Move => {
+            ed.playhead = t;
+        }
+        Phase::Up => {
+            ed.playhead = t;
+            if std::mem::take(&mut ed.was_playing_before_scrub) && !drag.cancelled() {
+                ed.playback = Some(pipeline::Playback::start(&ed.op, ed.playhead, ed.comp.duration()));
+            }
+        }
     }
 }
 
@@ -224,33 +249,45 @@ enum ZoomEdge {
     End,
 }
 
-fn drag_zoom(s: &mut Ui, id: u32, phase: Phase, delta: f64, edge: ZoomEdge) {
+fn drag_zoom(s: &mut Ui, id: u32, drag: &mut rune::Drag, w: f32, d: f64, edge: ZoomEdge) {
     let Some(ed) = s.editor.as_mut() else { return };
-    if phase == Phase::Down {
+    if drag.phase == Phase::Down {
         ed.drag_origin = ed.op.project.zoom.segments.iter().find(|z| z.id == id).map(|z| (z.start, z.end));
         ed.selected = Some(Sel::Zoom(id));
+        drag.data = 0.0;
+        return;
+    }
+    if drag.cancelled() {
+        if drag.data > 0.0 {
+            ed.undo();
+        }
+        ed.drag_origin = None;
         return;
     }
     let Some((a, b)) = ed.drag_origin else { return };
+    let delta = drag.dx as f64 / w as f64 * d;
     let dur = ed.op.meta.duration;
-    ed.edit("drag-zoom", |p| {
-        if let Some(z) = p.zoom.segments.iter_mut().find(|z| z.id == id) {
-            match edge {
-                ZoomEdge::Body => {
-                    let len = b - a;
-                    z.start = (a + delta).clamp(0.0, (dur - len).max(0.0));
-                    z.end = (z.start + len).min(dur);
+    if drag.dx.abs() > 0.5 || drag.data > 0.0 {
+        ed.edit("drag-zoom", |p| {
+            if let Some(z) = p.zoom.segments.iter_mut().find(|z| z.id == id) {
+                match edge {
+                    ZoomEdge::Body => {
+                        let len = b - a;
+                        z.start = (a + delta).clamp(0.0, (dur - len).max(0.0));
+                        z.end = (z.start + len).min(dur);
+                    }
+                    ZoomEdge::Start => z.start = (a + delta).clamp(0.0, (b - 0.3).max(0.0)),
+                    ZoomEdge::End => {
+                        let lo = (a + 0.3).min(dur);
+                        z.end = (b + delta).clamp(lo, dur);
+                    }
                 }
-                ZoomEdge::Start => z.start = (a + delta).clamp(0.0, (b - 0.3).max(0.0)),
-                ZoomEdge::End => {
-                    let lo = (a + 0.3).min(dur);
-                    z.end = (b + delta).clamp(lo, dur);
-                }
+                z.origin = ZoomOrigin::Manual;
             }
-            z.origin = ZoomOrigin::Manual;
-        }
-    });
-    if phase == Phase::Up {
+        });
+        drag.data = 1.0;
+    }
+    if drag.phase == Phase::Up {
         ed.drag_origin = None;
     }
 }
@@ -264,73 +301,86 @@ enum SpanKind {
 #[allow(clippy::too_many_arguments)]
 fn span_block(b: &Brand, key: &str, x0: f32, x1: f32, h: f32, color: Color, text_s: &str, selected: bool, idx: usize, kind: SpanKind, w: f32, d: f64) -> El {
     let width = (x1 - x0).max(8.0);
-    el().key(key)
+    let mut block = el()
+        .key(key)
         .role("button")
         .label(text_s)
         .focusable(true)
         .focus_ring(2.0, 1.0, b.amber)
+        .press_on_return()
         .absolute(x0, 0.0)
         .w(width)
         .h(h)
+        .clip_rounded(4.0)
         .fill(color.alpha(0.28))
         .border(if selected { 2.0 } else { 1.0 }, if selected { b.ink } else { color })
         .on_press(move |s: &mut Ui| {
             if let Some(ed) = s.editor.as_mut() {
                 ed.selected = Some(if kind == SpanKind::Cut { Sel::Cut(idx) } else { Sel::Speed(idx) });
             }
-        })
-        .child(txt(text_s, 11.0, 650.0, b.ink).absolute(6.0, 5.0))
-        .child(
-            edge_handle(&format!("{key}-l"), 0.0, h)
-                .on_drag(move |s: &mut Ui, drag, _| drag_span(s, kind, idx, drag.phase, drag.dx as f64 / w as f64 * d, true)),
-        )
-        .child(
-            edge_handle(&format!("{key}-r"), width - 7.0, h)
-                .on_drag(move |s: &mut Ui, drag, _| drag_span(s, kind, idx, drag.phase, drag.dx as f64 / w as f64 * d, false)),
-        )
+        });
+    if width >= 28.0 {
+        block = block.child(txt(text_s, 11.0, 650.0, b.ink).absolute(6.0, 5.0));
+    }
+    block
+        .child(edge_handle(&format!("{key}-l"), 0.0, h).on_drag(move |s: &mut Ui, drag, _| drag_span(s, kind, idx, drag, w, d, true)))
+        .child(edge_handle(&format!("{key}-r"), width - 7.0, h).on_drag(move |s: &mut Ui, drag, _| drag_span(s, kind, idx, drag, w, d, false)))
 }
 
-fn drag_span(s: &mut Ui, kind: SpanKind, idx: usize, phase: Phase, delta: f64, start: bool) {
+fn drag_span(s: &mut Ui, kind: SpanKind, idx: usize, drag: &mut rune::Drag, w: f32, d: f64, start: bool) {
     let Some(ed) = s.editor.as_mut() else { return };
-    if phase == Phase::Down {
+    if drag.phase == Phase::Down {
         let p = &ed.op.project.timeline;
         ed.drag_origin = match kind {
             SpanKind::Cut => p.cuts.get(idx).map(|c| (c.start, c.end)),
             SpanKind::Speed => p.speed.get(idx).map(|c| (c.start, c.end)),
         };
         ed.selected = Some(if kind == SpanKind::Cut { Sel::Cut(idx) } else { Sel::Speed(idx) });
+        drag.data = 0.0;
+        return;
+    }
+    if drag.cancelled() {
+        if drag.data > 0.0 {
+            ed.undo();
+        }
+        ed.drag_origin = None;
         return;
     }
     let Some((a, b)) = ed.drag_origin else { return };
+    let delta = drag.dx as f64 / w as f64 * d;
     let dur = ed.op.meta.duration;
-    let (na, nb) = if start {
-        ((a + delta).clamp(0.0, (b - 0.1).max(0.0)), b)
-    } else {
-        let lo = (a + 0.1).min(dur);
-        (a, (b + delta).clamp(lo, dur))
-    };
-    ed.edit("drag-span", |p| match kind {
-        SpanKind::Cut => {
-            if let Some(c) = p.timeline.cuts.get_mut(idx) {
-                *c = Range::new(na, nb);
+    if drag.dx.abs() > 0.5 || drag.data > 0.0 {
+        let (na, nb) = if start {
+            ((a + delta).clamp(0.0, (b - 0.1).max(0.0)), b)
+        } else {
+            let lo = (a + 0.1).min(dur);
+            (a, (b + delta).clamp(lo, dur))
+        };
+        ed.edit("drag-span", |p| match kind {
+            SpanKind::Cut => {
+                if let Some(c) = p.timeline.cuts.get_mut(idx) {
+                    *c = Range::new(na, nb);
+                }
             }
-        }
-        SpanKind::Speed => {
-            if let Some(c) = p.timeline.speed.get_mut(idx) {
-                c.start = na;
-                c.end = nb;
+            SpanKind::Speed => {
+                if let Some(c) = p.timeline.speed.get_mut(idx) {
+                    c.start = na;
+                    c.end = nb;
+                }
             }
-        }
-    });
-    if phase == Phase::Up {
+        });
+        drag.data = 1.0;
+    }
+    if drag.phase == Phase::Up {
         ed.drag_origin = None;
     }
 }
 
-fn trim_handle(b: &Brand, key: &str, x: f32, start: bool, w: f32, d: f64) -> El {
+fn trim_handle(b: &Brand, key: &str, x: f32, value: f64, start: bool, w: f32, d: f64) -> El {
     el().key(key)
         .role("slider")
         .label(if start { "Trim start" } else { "Trim end" })
+        .range_value(value, 0.0, d)
         .absolute(x, 0.0)
         .w(8.0)
         .h(CLIP_H)
@@ -342,19 +392,30 @@ fn trim_handle(b: &Brand, key: &str, x: f32, start: bool, w: f32, d: f64) -> El 
             if drag.phase == Phase::Down {
                 let tl = &ed.op.project.timeline;
                 ed.drag_origin = Some((tl.trim_start, tl.trim_end.unwrap_or(d)));
+                drag.data = 0.0;
+                return;
+            }
+            if drag.cancelled() {
+                if drag.data > 0.0 {
+                    ed.undo();
+                }
+                ed.drag_origin = None;
                 return;
             }
             let Some((a, bb)) = ed.drag_origin else { return };
             let delta = drag.dx as f64 / w as f64 * d;
-            ed.edit("trim", |p| {
-                if start {
-                    p.timeline.trim_start = (a + delta).clamp(0.0, (bb - 0.2).max(0.0));
-                } else {
-                    let lo = (a + 0.2).min(d);
-                    let e = (bb + delta).clamp(lo, d);
-                    p.timeline.trim_end = if e >= d - 1e-3 { None } else { Some(e) };
-                }
-            });
+            if drag.dx.abs() > 0.5 || drag.data > 0.0 {
+                ed.edit("trim", |p| {
+                    if start {
+                        p.timeline.trim_start = (a + delta).clamp(0.0, (bb - 0.2).max(0.0));
+                    } else {
+                        let lo = (a + 0.2).min(d);
+                        let e = (bb + delta).clamp(lo, d);
+                        p.timeline.trim_end = if e >= d - 1e-3 { None } else { Some(e) };
+                    }
+                });
+                drag.data = 1.0;
+            }
             if drag.phase == Phase::Up {
                 ed.drag_origin = None;
             }
