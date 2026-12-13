@@ -349,6 +349,9 @@ impl PwState {
 
     fn on_picture(&mut self, b: &mut Buffer<'_>, crop: Option<Rect>, t: f64) {
         let Some(f) = self.format else { return };
+        if self.announced && !self.sink.is_accepting() {
+            return;
+        }
         if !self.pacer.take(t) {
             return;
         }
@@ -358,6 +361,9 @@ impl PwState {
         if !self.announced {
             self.announced = true;
             let _ = self.events.send(PwEvent::Picture);
+        }
+        if !self.sink.is_accepting() {
+            return;
         }
         let Some(view) = logic::buffer_view((f.width, f.height), crop, self.area, out) else { return };
         let Some(d) = b.datas_mut().first_mut() else { return };
@@ -468,7 +474,7 @@ fn stream_params() -> std::result::Result<Vec<Vec<u8>>, String> {
 
 /// Runs the stream until a message on `stop`.
 fn run(fd: OwnedFd, node_id: u32, fps: u32, state: PwState, stop: pw::channel::Receiver<()>) -> std::result::Result<(), String> {
-    pw::init();
+    super::init_pipewire();
     let mainloop = pw::main_loop::MainLoopRc::new(None).map_err(|e| format!("PipeWire: {e}"))?;
     let context = pw::context::ContextBox::new(mainloop.loop_(), None).map_err(|e| format!("PipeWire: {e}"))?;
     let core = context.connect_fd(fd, None).map_err(|e| format!("PipeWire: can't connect to the portal's remote: {e}"))?;

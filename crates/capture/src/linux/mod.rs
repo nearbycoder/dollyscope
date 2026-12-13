@@ -15,6 +15,12 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
+#[cfg(feature = "pipewire")]
+pub(crate) fn init_pipewire() {
+    static PW_INIT: std::sync::Once = std::sync::Once::new();
+    PW_INIT.call_once(pipewire::init);
+}
+
 use crate::input::{KeyListener, Probe, RawKey};
 use crate::linux_logic::{SessionKind, detect_session};
 use crate::{CaptureError, Display, Permission, Permissions, Result, ScreenStream, Sink, StreamConfig, Window};

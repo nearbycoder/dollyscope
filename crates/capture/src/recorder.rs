@@ -2,7 +2,7 @@
 //! and keys → input log, then a finished project folder.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
@@ -51,8 +51,14 @@ enum Msg {
 
 struct RecSink {
     time: Arc<TimeMap>,
-    tx: Mutex<Option<Sender<Msg>>>,
-    pool: Arc<Mutex<Vec<Vec<u8>>>>,
+    /// Gates frame/audio/cursor intake until startup finishes rebasing the clock and spawning the
+    /// encoder, and closes immediately on shutdown.
+    active: AtomicBool,
+    /// Packed `(width << 32) | height`; non-zero once the stream's size is locked in.
+    expected_size: AtomicU64,
+    tx: Sender<Msg>,
+    pool_tx: Sender<Vec<u8>>,
+    pool_rx: Receiver<Vec<u8>>,
     frames: AtomicU64,
     dropped: AtomicU64,
     system: Mutex<Option<(SystemAudioWriter, JoinHandle<Result<(u64, f64)>>, u32, u16)>>,
@@ -63,24 +69,45 @@ struct RecSink {
 
 const MAX_FRAME_POOL: usize = 8;
 
-fn recycle_frame_buf(pool: &Mutex<Vec<Vec<u8>>>, buf: Vec<u8>) {
-    let mut p = pool.lock().unwrap();
-    if p.len() < MAX_FRAME_POOL {
-        p.push(buf);
-    }
+fn recycle_frame_buf(pool: &Sender<Vec<u8>>, buf: Vec<u8>) {
+    let _ = pool.try_send(buf);
+}
+
+fn plane_fits(len: usize, row_bytes: usize, rows: usize, stride: usize) -> bool {
+    rows > 0 && row_bytes > 0 && stride >= row_bytes && (rows - 1).checked_mul(stride).and_then(|v| v.checked_add(row_bytes)).is_some_and(|need| len >= need)
 }
 
 impl Sink for RecSink {
+    fn is_accepting(&self) -> bool {
+        self.active.load(Ordering::Acquire) && !self.time.is_paused()
+    }
+
     fn frame(&self, f: Frame<'_>) {
+        if !self.active.load(Ordering::Acquire) {
+            return;
+        }
         let Some(t) = self.time.map(f.time) else { return };
-        let tx = self.tx.lock().unwrap().clone();
-        let Some(tx) = tx else { return };
-        let mut buf = self.pool.lock().unwrap().pop().unwrap_or_default();
-        buf.clear();
+        let packed = self.expected_size.load(Ordering::Acquire);
+        if packed != 0 {
+            let (ew, eh) = ((packed >> 32) as u32, packed as u32);
+            if f.width != ew || f.height != eh {
+                return;
+            }
+        }
+        // Check queue backpressure before copying a 12-33 MB frame.
+        if self.tx.is_full() {
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        let (w, h) = (f.width as usize, f.height as usize);
         let msg = match f.data {
             FrameData::Nv12 { y, y_stride, uv, uv_stride } => {
+                if h < 2 || !plane_fits(y.len(), w, h, y_stride) || !plane_fits(uv.len(), w, h / 2, uv_stride) {
+                    return;
+                }
+                let mut buf = self.pool_rx.try_recv().unwrap_or_default();
+                buf.clear();
                 // Pack tightly: the encoder copies rows anyway and this keeps buffers reusable.
-                let (w, h) = (f.width as usize, f.height as usize);
                 let y_bytes = w * h;
                 let uv_bytes = w * (h / 2);
                 buf.reserve(y_bytes + uv_bytes);
@@ -102,8 +129,12 @@ impl Sink for RecSink {
                 Msg::Frame { t, w: f.width, h: f.height, nv12: true, data: buf, stride: w, uv_offset, uv_stride: w }
             }
             FrameData::Bgra { data, stride } => {
-                let (w, h) = (f.width as usize, f.height as usize);
-                let row = w * 4;
+                let row = w.saturating_mul(4);
+                if !plane_fits(data.len(), row, h, stride) {
+                    return;
+                }
+                let mut buf = self.pool_rx.try_recv().unwrap_or_default();
+                buf.clear();
                 buf.reserve(row * h);
                 if stride == row {
                     buf.extend_from_slice(&data[..row * h]);
@@ -115,20 +146,23 @@ impl Sink for RecSink {
                 Msg::Frame { t, w: f.width, h: f.height, nv12: false, data: buf, stride: row, uv_offset: 0, uv_stride: 0 }
             }
         };
-        match tx.try_send(msg) {
+        match self.tx.try_send(msg) {
             Ok(()) => {
                 self.frames.fetch_add(1, Ordering::Relaxed);
             }
             Err(e) => {
                 self.dropped.fetch_add(1, Ordering::Relaxed);
                 if let Msg::Frame { data, .. } = e.into_inner() {
-                    recycle_frame_buf(&self.pool, data);
+                    recycle_frame_buf(&self.pool_tx, data);
                 }
             }
         }
     }
 
     fn system_audio(&self, samples: &[f32], channels: u16, rate: u32, time: f64) {
+        if !self.active.load(Ordering::Acquire) || self.time.is_paused() {
+            return;
+        }
         let mut sys = self.system.lock().unwrap();
         if sys.is_none() {
             match crate::mic::sender_for(&self.system_path, rate, channels, self.time.clone()) {
@@ -140,11 +174,14 @@ impl Sink for RecSink {
             }
         }
         if let Some((w, ..)) = sys.as_ref() {
-            w.push(samples.to_vec(), time);
+            w.push_slice(samples, time);
         }
     }
 
     fn cursor(&self, time: f64, x: f32, y: f32) {
+        if !self.active.load(Ordering::Acquire) {
+            return;
+        }
         if let Some(t) = self.time.map(time)
             && let Some(input) = self.input.lock().unwrap().as_ref()
         {
@@ -165,7 +202,7 @@ struct EncoderResult {
     codec: String,
 }
 
-fn encoder_loop(rx: Receiver<Msg>, pool: Arc<Mutex<Vec<Vec<u8>>>>, path: PathBuf, cfg: VideoConfig, encoder_name: Arc<Mutex<String>>) -> Result<EncoderResult> {
+fn encoder_loop(rx: Receiver<Msg>, pool: Sender<Vec<u8>>, path: PathBuf, cfg: VideoConfig, encoder_name: Arc<Mutex<String>>) -> Result<EncoderResult> {
     let mut writer = Mp4Writer::create(&path, &cfg, None, WriterOptions { fragmented: true })?;
     *encoder_name.lock().unwrap() = writer.encoder_name().to_string();
     let mut analyzer = ActivityAnalyzer::new(cfg.width, cfg.height, 0.15);
@@ -257,14 +294,17 @@ impl Recorder {
         let t0 = clock::now();
         let time = Arc::new(TimeMap::new(t0));
         let (tx, rx) = bounded::<Msg>(6);
-        let pool = Arc::new(Mutex::new(Vec::new()));
+        let (pool_tx, pool_rx) = bounded::<Vec<u8>>(MAX_FRAME_POOL);
         // System audio: ScreenCaptureKit delivers it with the screen on macOS; elsewhere it's a
         // loopback capture of the default output.
         let native_system_audio = cfg!(target_os = "macos");
         let sink = Arc::new(RecSink {
             time: time.clone(),
-            tx: Mutex::new(Some(tx)),
-            pool: pool.clone(),
+            active: AtomicBool::new(false),
+            expected_size: AtomicU64::new(0),
+            tx,
+            pool_tx: pool_tx.clone(),
+            pool_rx,
             frames: AtomicU64::new(0),
             dropped: AtomicU64::new(0),
             system: Mutex::new(None),
@@ -275,13 +315,8 @@ impl Recorder {
         let cfg =
             StreamConfig { target: req.target.clone(), fps: req.fps, max_long_side: req.max_long_side, system_audio: req.system_audio && native_system_audio };
         let stream = crate::start_screen(&cfg, sink.clone())?;
-        // On Wayland, starting waits while the person picks what to share; start the clock now
-        // so that wait isn't dead time at the head of the video.
-        let started = clock::now();
-        if started - t0 > 0.25 {
-            time.rebase(started);
-        }
         let (w, h) = stream.size();
+        sink.expected_size.store(((w as u64) << 32) | h as u64, Ordering::Release);
         // No OS/GPU encoder: OpenH264 if the person installed it (and it can keep up), else
         // Motion JPEG.
         let codec = media::encode::recording_codec(req.codec, w, h, req.fps as f64);
@@ -296,8 +331,18 @@ impl Recorder {
         };
         let encoder_name = Arc::new(Mutex::new(String::new()));
         let (path, en) = (dir.file(SCREEN_REC), encoder_name.clone());
-        let encoder =
-            std::thread::Builder::new().name("dollyscope-encoder".into()).spawn(move || encoder_loop(rx, pool, path, vcfg, en)).map_err(CaptureError::Io)?;
+        let encoder = match std::thread::Builder::new().name("dollyscope-encoder".into()).spawn(move || encoder_loop(rx, pool_tx, path, vcfg, en)) {
+            Ok(e) => e,
+            Err(e) => {
+                let _ = stream.stop();
+                return Err(CaptureError::Io(e));
+            }
+        };
+
+        // Rebase the recording clock AFTER screen capture startup and codec probing finish, while
+        // `sink.active` is still false, so no early callbacks can race with the rebase or inject
+        // pre-rebase timestamps (e.g. while the Wayland portal picker was open).
+        time.rebase(clock::now());
 
         // The stream's geometry can change (window capture follows the window), so the input
         // sampler reads it on every sample.
@@ -306,6 +351,7 @@ impl Recorder {
         let display_scale = stream.display_scale();
         let input = Arc::new(InputTracker::start(time.clone(), Arc::new(move || *geo.lock().unwrap()), req.key_detail, dir.file("cursors"), clicks));
         *sink.input.lock().unwrap() = Some(input.clone());
+        sink.active.store(true, Ordering::Release);
 
         let mic = match &req.mic {
             Some(name) => match AudioCapture::start(Some(name.as_str()), false, &dir.file("mic.wav"), time.clone()) {
@@ -397,36 +443,73 @@ impl Recorder {
         let _ = std::fs::remove_dir_all(dir.path());
     }
 
-    fn shutdown(&mut self) -> Result<(EncoderResult, InputLog, Option<AudioResult>, Option<AudioResult>, String, Option<(u64, f64, u32, u32, String)>)> {
+    fn shutdown(&mut self) -> Result<(EncoderResult, InputLog, Option<AudioResult>, Option<AudioResult>, String, Option<(u64, f64, f64, u32, u32, String)>)> {
         let end = self.time.elapsed();
+        self.sink.active.store(false, Ordering::Release);
+        let mut first_err: Option<CaptureError> = None;
+        let mut note_err = |e: CaptureError| {
+            if first_err.is_none() {
+                first_err = Some(e);
+            }
+        };
+
         let mut describe = String::new();
         if let Some(s) = self.stream.take() {
             describe = serde_json::to_string(&s.describe()).unwrap_or_default();
-            s.stop()?;
+            if let Err(e) = s.stop() {
+                note_err(e);
+            }
         }
-        if let Some(tx) = self.sink.tx.lock().unwrap().take() {
-            let _ = tx.send(Msg::End(end));
-        }
-        let enc = self
-            .encoder
-            .take()
-            .ok_or_else(|| CaptureError::Failed("already stopped".into()))?
-            .join()
-            .map_err(|_| CaptureError::Failed("encoder thread panicked".into()))??;
-        *self.sink.input.lock().unwrap() = None;
-        let mut log = self.input.take().and_then(|i| Arc::try_unwrap(i).ok()).map(InputTracker::finish).unwrap_or_default();
-        log.activity = enc.activity.clone();
-        log.normalize();
-        let finish = |c: AudioCapture| {
-            let (rate, channels, device) = (c.sample_rate, c.channels, c.device.clone());
-            c.finish().ok().map(|(frames, offset)| AudioResult { rate, channels, device, frames, offset })
+        let _ = self.sink.tx.send(Msg::End(end));
+        let enc = match self.encoder.take() {
+            Some(handle) => match handle.join() {
+                Ok(Ok(r)) => Some(r),
+                Ok(Err(e)) => {
+                    note_err(e);
+                    None
+                }
+                Err(_) => {
+                    note_err(CaptureError::Failed("encoder thread panicked".into()));
+                    None
+                }
+            },
+            None => {
+                note_err(CaptureError::Failed("already stopped".into()));
+                None
+            }
         };
-        let mic = self.mic.take().and_then(finish);
+        *self.sink.input.lock().unwrap() = None;
+        let mut log = self.input.take().map(|i| i.finish_log()).unwrap_or_default();
+        if let Some(e) = &enc {
+            log.activity = e.activity.clone();
+        }
+        log.normalize();
+        let finish_audio = |label: &str, c: AudioCapture| {
+            let (rate, channels, device) = (c.sample_rate, c.channels, c.device.clone());
+            match c.finish() {
+                Ok((frames, offset)) => Some(AudioResult { rate, channels, device, frames, offset }),
+                Err(e) => {
+                    log::warn!("{label} capture failed on stop: {e}");
+                    None
+                }
+            }
+        };
+        let mic = self.mic.take().and_then(|c| finish_audio("microphone", c));
         let system = if let Some(lb) = self.loopback.take() {
-            finish(lb)
+            finish_audio("system audio", lb)
         } else if let Some((w, h, rate, channels)) = self.sink.system.lock().unwrap().take() {
             drop(w);
-            h.join().ok().and_then(|r| r.ok()).map(|(frames, offset)| AudioResult { rate, channels, device: "System audio".into(), frames, offset })
+            match h.join() {
+                Ok(Ok((frames, offset))) => Some(AudioResult { rate, channels, device: "System audio".into(), frames, offset }),
+                Ok(Err(e)) => {
+                    log::warn!("system audio writer failed on stop: {e}");
+                    None
+                }
+                Err(_) => {
+                    log::warn!("system audio writer thread panicked");
+                    None
+                }
+            }
         } else {
             None
         };
@@ -435,9 +518,19 @@ impl Recorder {
             .take()
             .and_then(|c| {
                 let codec = c.codec.clone();
-                c.finish().ok().map(|(frames, offset, w, h)| (frames, offset, w, h, codec))
+                match c.finish() {
+                    Ok((frames, offset, dur, w, h)) => Some((frames, offset, dur, w, h, codec)),
+                    Err(e) => {
+                        log::warn!("camera capture failed on stop: {e}");
+                        None
+                    }
+                }
             })
             .filter(|c| c.0 > 0);
+        if let Some(err) = first_err {
+            return Err(err);
+        }
+        let enc = enc.ok_or_else(|| CaptureError::Failed("already stopped".into()))?;
         Ok((enc, log, mic, system, describe, camera))
     }
 
@@ -470,15 +563,9 @@ impl Recorder {
                 duration,
                 scale: self.display_scale,
             },
-            camera: camera.map(|(frames, offset, w, h, codec)| VideoTrackMeta {
-                file: "camera.mp4".into(),
-                width: w,
-                height: h,
-                fps: 30.0,
-                codec,
-                start_offset: offset,
-                duration: frames as f64 / 30.0,
-                scale: 1.0,
+            camera: camera.map(|(frames, offset, cam_dur, w, h, codec)| {
+                let fps = if cam_dur > 0.1 && frames > 1 { (frames as f64 / cam_dur).clamp(1.0, 120.0) } else { 30.0 };
+                VideoTrackMeta { file: "camera.mp4".into(), width: w, height: h, fps, codec, start_offset: offset, duration: cam_dur, scale: 1.0 }
             }),
             mic: mic.filter(|a| a.frames > 0).map(|a| AudioTrackMeta {
                 file: "mic.wav".into(),
@@ -506,6 +593,21 @@ impl Recorder {
         dir.save_project(&project)?;
         write_thumbnail(&dir, duration);
         Ok(meta)
+    }
+}
+
+impl Drop for Recorder {
+    fn drop(&mut self) {
+        if self.stream.is_some()
+            || self.encoder.is_some()
+            || self.input.is_some()
+            || self.mic.is_some()
+            || self.loopback.is_some()
+            || self.camera.is_some()
+            || self.sink.system.lock().unwrap().is_some()
+        {
+            let _ = self.shutdown();
+        }
     }
 }
 

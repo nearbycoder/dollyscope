@@ -6,7 +6,8 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 use crate::{Geometry, Permission};
 
@@ -186,6 +187,7 @@ pub struct Composer {
     placement: Option<Placement>,
     halves: [Vec<u8>; 2],
     taps: Option<TapTable>,
+    scratch: Vec<u8>,
 }
 
 impl Composer {
@@ -211,7 +213,7 @@ impl Composer {
         }
         let stride = out_w * 4;
         let dst = &mut self.out[p.y as usize * stride + p.x as usize * 4..];
-        scale(src, Target { data: dst, stride, width: p.w as usize, height: p.h as usize }, &mut self.halves, &mut self.taps);
+        scale(src, Target { data: dst, stride, width: p.w as usize, height: p.h as usize }, &mut self.halves, &mut self.taps, &mut self.scratch);
         Some(&self.out[..])
     }
 }
@@ -253,7 +255,7 @@ fn taps(src: usize, dst: usize) -> Vec<Tap> {
 
 /// Scales `src` into `dst` (both valid; `dst` holds `height` rows of `stride` bytes, the last
 /// one possibly just `width * 4`).
-fn scale(src: Bgra<'_>, dst: Target<'_>, halves: &mut [Vec<u8>; 2], table: &mut Option<TapTable>) {
+fn scale(src: Bgra<'_>, dst: Target<'_>, halves: &mut [Vec<u8>; 2], table: &mut Option<TapTable>, scratch: &mut Vec<u8>) {
     let (dw, dh) = (dst.width, dst.height);
     if dw == 0 || dh == 0 {
         return;
@@ -264,14 +266,28 @@ fn scale(src: Bgra<'_>, dst: Target<'_>, halves: &mut [Vec<u8>; 2], table: &mut 
     let (mut w, mut h, mut level) = (src.width, src.height, 0usize);
     while w >= 2 * dw && h >= 2 * dh {
         let (nw, nh) = (w / 2, h / 2);
+        // When the final 2×2 reduction hits the exact output size (e.g. 4K → 1080p), write
+        // directly into `dst.data` and skip the intermediate buffer + memcpy.
+        if (nw, nh) == (dw, dh) {
+            let from = match level {
+                0 => src,
+                n if n % 2 == 1 => Bgra { data: &a[..], stride: w * 4, width: w, height: h },
+                _ => Bgra { data: &b[..], stride: w * 4, width: w, height: h },
+            };
+            let dst_stride = dst.stride;
+            par_rows(dst.data, dst_stride, nh, nw * nh, scratch, |y0, rows, band, _| halve_rows(from, y0, rows, dst_stride, band));
+            return;
+        }
         let (from, to) = match level {
             0 => (src, &mut *a),
             n if n % 2 == 1 => (Bgra { data: &a[..], stride: w * 4, width: w, height: h }, &mut *b),
             _ => (Bgra { data: &b[..], stride: w * 4, width: w, height: h }, &mut *a),
         };
-        to.clear();
-        to.resize(nw * nh * 4, 0);
-        par_rows(to, nw * 4, nh, nw * nh, |y0, rows, band| halve_rows(from, y0, rows, nw * 4, band));
+        let need = nw * nh * 4;
+        if to.len() != need {
+            to.resize(need, 0);
+        }
+        par_rows(to, nw * 4, nh, nw * nh, scratch, |y0, rows, band, _| halve_rows(from, y0, rows, nw * 4, band));
         (w, h, level) = (nw, nh, level + 1);
     }
     let cur = match level {
@@ -291,10 +307,12 @@ fn scale(src: Bgra<'_>, dst: Target<'_>, halves: &mut [Vec<u8>; 2], table: &mut 
     }
     let Some(t) = table.as_ref() else { return };
     let stride = dst.stride;
-    par_rows(dst.data, stride, dh, dw * dh, |y0, rows, band| {
-        let mut tmp = vec![0u8; w * 4];
+    par_rows(dst.data, stride, dh, dw * dh, scratch, |y0, rows, band, tmp| {
+        if tmp.len() != w * 4 {
+            tmp.resize(w * 4, 0);
+        }
         for (i, ty) in t.ys[y0..y0 + rows].iter().enumerate() {
-            bilinear_row(cur, &t.xs, *ty, &mut tmp, &mut band[i * stride..i * stride + dw * 4]);
+            bilinear_row(cur, &t.xs, *ty, tmp, &mut band[i * stride..i * stride + dw * 4]);
         }
     });
 }
@@ -342,20 +360,129 @@ fn worker_threads() -> usize {
     *N.get_or_init(|| std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 4))
 }
 
-/// Calls `f(first_row, rows, band)` over horizontal bands of `dst` (`rows` rows, `stride` bytes
-/// apart), spread over a few threads when there are at least a million pixels of `work`. If a
-/// thread can't be started, the bands are simply done on fewer threads.
-fn par_rows<F>(dst: &mut [u8], stride: usize, rows: usize, work: usize, f: F)
+#[derive(Clone, Copy)]
+struct Band {
+    y0: usize,
+    rows: usize,
+    ptr: *mut u8,
+    len: usize,
+}
+
+// SAFETY: Each band points to a disjoint slice carved by `split_at_mut`, claimed at most once via
+// the atomic band counter, and the caller blocks until every worker finishes before releasing `dst`.
+unsafe impl Send for Band {}
+unsafe impl Sync for Band {}
+
+#[derive(Clone, Copy)]
+struct Job {
+    bands: *const Band,
+    len: usize,
+    next: *const AtomicUsize,
+    func: fn(*const (), usize, usize, &mut [u8], &mut Vec<u8>),
+    ctx: *const (),
+}
+
+// SAFETY: `bands`, `next`, and `ctx` live on the caller's stack for the entire duration of the job
+// (`par_rows` waits on `cv_done` until `pending == 0` even across panics via `JobGuard`).
+unsafe impl Send for Job {}
+unsafe impl Sync for Job {}
+
+struct PoolState {
+    generation: u64,
+    job: Option<Job>,
+    pending: usize,
+}
+
+struct ScalePool {
+    dispatch: Mutex<()>,
+    workers: usize,
+    shared: Arc<(Mutex<PoolState>, Condvar, Condvar)>,
+}
+
+impl ScalePool {
+    fn global() -> &'static ScalePool {
+        static POOL: OnceLock<ScalePool> = OnceLock::new();
+        POOL.get_or_init(|| {
+            let extra = worker_threads().saturating_sub(1);
+            let shared = Arc::new((Mutex::new(PoolState { generation: 0, job: None, pending: 0 }), Condvar::new(), Condvar::new()));
+            let mut spawned = 0usize;
+            for _ in 0..extra {
+                let sh = shared.clone();
+                if std::thread::Builder::new()
+                    .name("dollyscope-scale".into())
+                    .spawn(move || {
+                        let (lock, cv_work, cv_done) = &*sh;
+                        let mut my_gen = 0u64;
+                        let mut scratch = Vec::new();
+                        loop {
+                            let job = {
+                                let mut st = lock.lock().unwrap();
+                                while st.generation == my_gen {
+                                    st = cv_work.wait(st).unwrap();
+                                }
+                                my_gen = st.generation;
+                                st.job
+                            };
+                            if let Some(job) = job {
+                                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_job(job, &mut scratch)));
+                                let mut st = lock.lock().unwrap();
+                                st.pending -= 1;
+                                if st.pending == 0 {
+                                    cv_done.notify_one();
+                                }
+                            }
+                        }
+                    })
+                    .is_ok()
+                {
+                    spawned += 1;
+                }
+            }
+            ScalePool { dispatch: Mutex::new(()), workers: spawned, shared }
+        })
+    }
+}
+
+fn run_job(job: Job, scratch: &mut Vec<u8>) {
+    // SAFETY: `job.next` and `job.bands[..job.len]` remain alive until every worker decrements
+    // `pending` to 0. Each index `i < job.len` is handed out at most once, so slices don't alias.
+    let next = unsafe { &*job.next };
+    loop {
+        let i = next.fetch_add(1, Ordering::Relaxed);
+        if i >= job.len {
+            break;
+        }
+        let b = unsafe { *job.bands.add(i) };
+        let slice = unsafe { std::slice::from_raw_parts_mut(b.ptr, b.len) };
+        (job.func)(job.ctx, b.y0, b.rows, slice, scratch);
+    }
+}
+
+/// Calls `f(first_row, rows, band, scratch)` over horizontal bands of `dst` (`rows` rows, `stride`
+/// bytes apart), spread over a persistent worker pool when there are at least a million pixels of
+/// `work`.
+fn par_rows<F>(dst: &mut [u8], stride: usize, rows: usize, work: usize, scratch: &mut Vec<u8>, f: F)
 where
-    F: Fn(usize, usize, &mut [u8]) + Sync,
+    F: Fn(usize, usize, &mut [u8], &mut Vec<u8>) + Sync,
 {
     let threads = if work >= 1 << 20 { worker_threads() } else { 1 };
     if threads <= 1 || rows < threads * 4 {
-        f(0, rows, dst);
+        f(0, rows, dst, scratch);
         return;
     }
-    let per = rows.div_ceil(threads * 2);
-    let mut bands = Vec::new();
+    let pool = ScalePool::global();
+    if pool.workers == 0 {
+        f(0, rows, dst, scratch);
+        return;
+    }
+    let Ok(_dispatch) = pool.dispatch.try_lock() else {
+        // Another thread is already saturating the pool: finish locally instead of blocking.
+        f(0, rows, dst, scratch);
+        return;
+    };
+    let active = pool.workers + 1;
+    let per = rows.div_ceil(active * 2);
+    let mut bands = Vec::with_capacity(active * 2);
     let (mut rest, mut y) = (dst, 0);
     while y < rows && !rest.is_empty() {
         let n = per.min(rows - y);
@@ -363,26 +490,38 @@ where
         // The last band keeps whatever is left: its last row may be shorter than `stride`.
         let at = if y + n < rows { (n * stride).min(taken.len()) } else { taken.len() };
         let (head, tail) = taken.split_at_mut(at);
-        bands.push((y, n, head));
+        bands.push(Band { y0: y, rows: n, ptr: head.as_mut_ptr(), len: head.len() });
         (rest, y) = (tail, y + n);
     }
-    let queue = Mutex::new(bands);
-    let work = || {
-        loop {
-            let band = match queue.lock() {
-                Ok(mut q) => q.pop(),
-                Err(_) => None,
-            };
-            let Some((y0, n, band)) = band else { break };
-            f(y0, n, band);
+    fn trampoline<F: Fn(usize, usize, &mut [u8], &mut Vec<u8>) + Sync>(ctx: *const (), y0: usize, rows: usize, band: &mut [u8], scratch: &mut Vec<u8>) {
+        // SAFETY: `ctx` points to `f` on `par_rows`'s stack frame, alive until `JobGuard` drops.
+        let f = unsafe { &*(ctx as *const F) };
+        f(y0, rows, band, scratch);
+    }
+    let next = AtomicUsize::new(0);
+    let job = Job { bands: bands.as_ptr(), len: bands.len(), next: &next, func: trampoline::<F>, ctx: (&f as *const F).cast() };
+    let (lock, cv_work, _) = &*pool.shared;
+    {
+        let mut st = lock.lock().unwrap();
+        st.job = Some(job);
+        st.pending = pool.workers;
+        st.generation += 1;
+        cv_work.notify_all();
+    }
+    // Wait for all workers before `bands`, `next`, `f`, and `dst` leave scope, even on panic.
+    struct JobGuard<'a>(&'a (Mutex<PoolState>, Condvar, Condvar));
+    impl Drop for JobGuard<'_> {
+        fn drop(&mut self) {
+            let (lock, _, cv_done) = self.0;
+            let mut st = lock.lock().unwrap();
+            while st.pending > 0 {
+                st = cv_done.wait(st).unwrap();
+            }
+            st.job = None;
         }
-    };
-    std::thread::scope(|s| {
-        for _ in 1..threads {
-            let _ = std::thread::Builder::new().name("dollyscope-scale".into()).spawn_scoped(s, work);
-        }
-        work();
-    });
+    }
+    let _guard = JobGuard(&pool.shared);
+    run_job(job, scratch);
 }
 
 // ---- cursor images ----

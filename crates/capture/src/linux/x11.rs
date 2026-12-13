@@ -494,6 +494,9 @@ impl Capture {
                 // Fell behind: skip the missed frames instead of bursting.
                 next = now + period;
             }
+            if !self.sink.is_accepting() {
+                continue;
+            }
             if now.duration_since(screen_checked) > Duration::from_secs(2) {
                 screen = self.x.screen_rect();
                 screen_checked = now;
@@ -646,6 +649,9 @@ struct X11Probe {
     mask: Option<u16>,
     /// XFixes major version (0: no cursor images).
     xfixes: u32,
+    /// Whether XFixes cursor change notifications are subscribed so unchanged polls skip IPC.
+    cursor_notify: bool,
+    cursor_dirty: bool,
     scale: f32,
     serial: Option<u32>,
     last: Option<ShapeSample>,
@@ -662,8 +668,14 @@ fn xfixes_version(c: &RustConnection) -> u32 {
 pub(super) fn input_probe() -> Option<Box<dyn Probe>> {
     let x = Conn::open().ok()?;
     let xfixes = xfixes_version(&x.c);
+    let cursor_notify = xfixes >= 1
+        && x.c
+            .xfixes_select_cursor_input(x.root, xfixes::CursorNotifyMask::DISPLAY_CURSOR)
+            .ok()
+            .and_then(|ck| ck.check().ok())
+            .is_some();
     let scale = x.desktop_scale() as f32;
-    Some(Box::new(X11Probe { x, mask: None, xfixes, scale, serial: None, last: None }))
+    Some(Box::new(X11Probe { x, mask: None, xfixes, cursor_notify, cursor_dirty: true, scale, serial: None, last: None }))
 }
 
 fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
@@ -683,10 +695,7 @@ impl X11Probe {
     }
 
     fn unchanged(&self) -> Option<ShapeSample> {
-        self.last.clone().map(|mut s| {
-            s.png = None;
-            s
-        })
+        self.last.clone()
     }
 }
 
@@ -709,6 +718,17 @@ impl Probe for X11Probe {
     fn shape(&mut self) -> Option<ShapeSample> {
         if self.xfixes == 0 {
             return None;
+        }
+        if self.cursor_notify {
+            while let Ok(Some(ev)) = self.x.c.poll_for_event() {
+                if matches!(ev, Event::XfixesCursorNotify(_)) {
+                    self.cursor_dirty = true;
+                }
+            }
+            if !self.cursor_dirty && self.last.is_some() {
+                return self.unchanged();
+            }
+            self.cursor_dirty = false;
         }
         let c = &self.x.c;
         let (w, h, hot_x, hot_y, serial, pixels, name) = if self.xfixes >= 2 {
@@ -735,7 +755,8 @@ impl Probe for X11Probe {
         let png = encode_png(w as u32, h as u32, &logic::argb_premul_to_rgba(&pixels[..count]));
         let sample =
             ShapeSample { key, kind: logic::cursor_kind(&name), png, hotspot: [hot_x as f32, hot_y as f32], size: [w as u32, h as u32], scale: self.scale };
-        self.last = Some(sample.clone());
+        // Cache metadata only so unchanged polls never clone PNG bytes.
+        self.last = Some(ShapeSample { png: None, ..sample });
         Some(sample)
     }
 }
@@ -807,12 +828,24 @@ struct X11Keys {
     thread: Option<JoinHandle<()>>,
 }
 
-impl KeyListener for X11Keys {
-    fn stop(mut self: Box<Self>) {
+impl X11Keys {
+    fn end(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
+    }
+}
+
+impl KeyListener for X11Keys {
+    fn stop(mut self: Box<Self>) {
+        self.end();
+    }
+}
+
+impl Drop for X11Keys {
+    fn drop(&mut self) {
+        self.end();
     }
 }
 

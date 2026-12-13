@@ -10,6 +10,7 @@ use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use crossbeam_channel::Receiver;
 use pipewire as pw;
 use pw::spa;
 use pw::stream::{Stream, StreamFlags, StreamState};
@@ -47,13 +48,13 @@ enum Event {
 impl SystemAudio {
     /// Connects to PipeWire and starts capturing; returns once the stream is linked to the default
     /// output and its format is known.
-    pub(crate) fn start(on_audio: OnAudio) -> Result<Self> {
+    pub(crate) fn start(pool_rx: Receiver<Vec<f32>>, on_audio: OnAudio) -> Result<Self> {
         let (events_tx, events) = mpsc::channel();
         let (stop_tx, stop_rx) = pw::channel::channel::<()>();
         let thread = std::thread::Builder::new()
             .name("dollyscope-pipewire-audio".into())
             .spawn(move || {
-                if let Err(e) = run(on_audio, events_tx.clone(), stop_rx) {
+                if let Err(e) = run(pool_rx, on_audio, events_tx.clone(), stop_rx) {
                     let _ = events_tx.send(Event::Failed(e));
                 }
             })
@@ -87,6 +88,7 @@ impl Drop for SystemAudio {
 
 /// The stream listener's state, on the PipeWire thread.
 struct State {
+    pool_rx: Receiver<Vec<f32>>,
     on_audio: OnAudio,
     events: mpsc::Sender<Event>,
     /// Negotiated rate and channel count.
@@ -162,8 +164,10 @@ impl State {
             return;
         };
         // Everything queued is recorded (audio can't skip buffers) and stamped as one batch that
-        // ends now.
-        let mut samples = Vec::new();
+        // ends now. Reuse pooled buffers to avoid per-callback heap allocation on the RT thread.
+        let mut samples = self.pool_rx.try_recv().unwrap_or_else(|_| Vec::with_capacity(4096));
+        samples.clear();
+        let mut peak = 0.0f32;
         while let Some(mut buffer) = stream.dequeue_buffer() {
             let Some(d) = buffer.datas_mut().first_mut() else { continue };
             if d.as_raw().chunk.is_null() {
@@ -178,13 +182,13 @@ impl State {
             if rate == out_rate
                 && let Some(bytes) = bytes.get(offset..end)
             {
-                samples.extend(logic::remix(&logic::f32le_samples(bytes), channels as usize, out_channels as usize));
+                let p = logic::remix_f32le_into(bytes, channels as usize, out_channels as usize, &mut samples);
+                peak = peak.max(p);
             }
         }
         let frames = samples.len() / out_channels.max(1) as usize;
         if frames > 0 {
             let first = logic::first_frame_time(clock::now(), frames, out_rate);
-            let peak = logic::peak(&samples);
             (self.on_audio)(samples, first, peak);
         }
     }
@@ -207,8 +211,8 @@ fn format_pod() -> std::result::Result<Vec<u8>, String> {
 }
 
 /// Runs the capture until a message on `stop`.
-fn run(on_audio: OnAudio, events: mpsc::Sender<Event>, stop: pw::channel::Receiver<()>) -> std::result::Result<(), String> {
-    pw::init();
+fn run(pool_rx: Receiver<Vec<f32>>, on_audio: OnAudio, events: mpsc::Sender<Event>, stop: pw::channel::Receiver<()>) -> std::result::Result<(), String> {
+    super::init_pipewire();
     let mainloop = pw::main_loop::MainLoopRc::new(None).map_err(|e| format!("can't create a main loop ({e})"))?;
     let context = pw::context::ContextBox::new(mainloop.loop_(), None).map_err(|e| format!("can't create a context ({e})"))?;
     let core = context.connect(None).map_err(|e| format!("it isn't running or can't be reached ({e})"))?;
@@ -222,7 +226,7 @@ fn run(on_audio: OnAudio, events: mpsc::Sender<Event>, stop: pw::channel::Receiv
         *pw::keys::NODE_DESCRIPTION => "Dollyscope system audio",
     };
     let stream = pw::stream::StreamBox::new(&core, "dollyscope-system-audio", props).map_err(|e| format!("can't create a stream ({e})"))?;
-    let state = State { on_audio, events, format: None, out: None, streaming: false, failed: false };
+    let state = State { pool_rx, on_audio, events, format: None, out: None, streaming: false, failed: false };
     let listener = stream
         .add_local_listener_with_user_data(state)
         .state_changed(|_, st, _, new| st.on_state(new))

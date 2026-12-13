@@ -90,8 +90,19 @@ pub fn system_ram() -> u64 {
     *RAM.get_or_init(|| {
         #[cfg(target_os = "macos")]
         {
-            let out = std::process::Command::new("/usr/sbin/sysctl").args(["-n", "hw.memsize"]).output();
-            out.ok().and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok()).unwrap_or(0)
+            unsafe extern "C" {
+                fn sysctlbyname(
+                    name: *const std::ffi::c_char,
+                    oldp: *mut std::ffi::c_void,
+                    oldlenp: *mut usize,
+                    newp: *const std::ffi::c_void,
+                    newlen: usize,
+                ) -> std::ffi::c_int;
+            }
+            let mut mem: u64 = 0;
+            let mut len = std::mem::size_of::<u64>();
+            let rc = unsafe { sysctlbyname(c"hw.memsize".as_ptr(), (&mut mem as *mut u64).cast(), &mut len, std::ptr::null(), 0) };
+            if rc == 0 { mem } else { 0 }
         }
         #[cfg(target_os = "linux")]
         {
@@ -197,12 +208,27 @@ pub fn ensure_model(dir: &Path, info: &ModelInfo, progress: impl Fn(f32)) -> Res
 /// Streams `url` to `dest` through a `.part` file, hashing as it goes; the file only takes its
 /// final name once the SHA-256 matches.
 pub fn download(url: &str, dest: &Path, sha256: &str, expected: u64, progress: impl Fn(f32)) -> Result<()> {
-    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_connect(Some(std::time::Duration::from_secs(20))).build().into();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(std::time::Duration::from_secs(20)))
+        .timeout_recv_response(Some(std::time::Duration::from_secs(30)))
+        .timeout_per_read(Some(std::time::Duration::from_secs(30)))
+        .build()
+        .into();
     let res = agent.get(url).header("User-Agent", "Dollyscope").call().map_err(|e| CaptionError::Download(e.to_string()))?;
-    let total = res.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse::<u64>().ok()).unwrap_or(expected).max(1);
-    let max_bytes = expected.saturating_add(1).max(total.saturating_add(1));
+    let content_len = res.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
+    if expected > 0
+        && let Some(cl) = content_len
+        && cl != expected
+    {
+        return Err(CaptionError::Download(format!("unexpected file size: {cl} bytes (expected {expected})")));
+    }
+    let total = content_len.unwrap_or(expected).max(1);
+    let max_bytes = if expected > 0 { expected.saturating_add(1) } else { total.saturating_add(1) };
     let mut reader = res.into_body().into_reader().take(max_bytes);
-    let part = dest.with_extension("part");
+    let part = {
+        let name = dest.file_name().and_then(|n| n.to_str()).unwrap_or("download");
+        dest.with_file_name(format!("{name}.{}.part", std::process::id()))
+    };
     let run = (|| -> Result<()> {
         let mut out = std::io::BufWriter::with_capacity(64 * 1024, std::fs::File::create(&part)?);
         let mut h = Sha256::new();
@@ -225,6 +251,9 @@ pub fn download(url: &str, dest: &Path, sha256: &str, expected: u64, progress: i
         }
         out.flush()?;
         drop(out);
+        if expected > 0 && got != expected {
+            return Err(CaptionError::Download(format!("incomplete download: got {got} of {expected} bytes")));
+        }
         let digest = hex_digest(&h.finalize());
         if digest != sha256 {
             return Err(CaptionError::Checksum);
@@ -240,27 +269,20 @@ pub fn download(url: &str, dest: &Path, sha256: &str, expected: u64, progress: i
     Ok(())
 }
 
-/// Reads any audio file as 16 kHz mono floats (what Whisper expects), streaming and downsampling
-/// chunk-by-chunk to avoid buffering the full 48 kHz stereo recording in memory.
+/// Reads any audio file directly as 16 kHz mono floats via FFmpeg's libswresample (what Whisper
+/// expects), streaming chunk-by-chunk with proper anti-aliased resampling.
 pub fn read_mono_16k(path: &Path) -> Result<Vec<f32>> {
-    let mut r = media::audio::AudioReader::open(path).map_err(|e| CaptionError::Audio(e.to_string()))?;
-    // 48 000 frames is an exact multiple of 3, so every full chunk maps cleanly to 16 000 mono samples.
-    const CHUNK_FRAMES: usize = 48_000;
+    let mut r = media::audio::AudioReader::open_with_format(path, 16_000, 1).map_err(|e| CaptionError::Audio(e.to_string()))?;
+    const CHUNK_FRAMES: usize = 16_000;
     let est_samples = if r.duration().is_finite() && r.duration() > 0.0 { (r.duration() * 16_000.0).ceil() as usize } else { 0 };
     let mut mono = Vec::with_capacity(est_samples);
-    let mut chunk = vec![0f32; CHUNK_FRAMES * 2];
+    let mut chunk = vec![0f32; CHUNK_FRAMES];
     loop {
         let n = r.read(&mut chunk).map_err(|e| CaptionError::Audio(e.to_string()))?;
-        let valid = &chunk[..n * 2];
-        // 48 kHz stereo → 16 kHz mono: average each group of 3 stereo frames (6 floats).
-        let exact = valid.chunks_exact(6);
-        let rem = exact.remainder();
-        for c in exact {
-            mono.push((c[0] + c[1] + c[2] + c[3] + c[4] + c[5]) * (1.0 / 6.0));
+        if n == 0 {
+            break;
         }
-        if !rem.is_empty() {
-            mono.push(rem.iter().sum::<f32>() / rem.len() as f32);
-        }
+        mono.extend_from_slice(&chunk[..n]);
         if n < CHUNK_FRAMES {
             break;
         }
@@ -275,12 +297,35 @@ pub fn split_segment(start: f64, end: f64, text: &str, max_chars: usize) -> Vec<
     if text.is_empty() || !start.is_finite() || !end.is_finite() {
         return Vec::new();
     }
+    let max_chars = max_chars.max(1);
     let (start, end) = if end >= start { (start, end) } else { (end, start) };
     let mut lines: Vec<(String, usize)> = Vec::new();
     let mut cur = String::new();
     let mut cur_chars = 0usize;
     for w in text.split_whitespace() {
         let w_chars = w.chars().count();
+        if w_chars > max_chars {
+            // Break long spaceless tokens (CJK sentences, URLs) on scalar boundaries.
+            if !cur.is_empty() {
+                lines.push((std::mem::take(&mut cur), cur_chars));
+                cur_chars = 0;
+            }
+            let mut chunk = String::new();
+            let mut chunk_chars = 0usize;
+            for ch in w.chars() {
+                chunk.push(ch);
+                chunk_chars += 1;
+                if chunk_chars == max_chars {
+                    lines.push((std::mem::take(&mut chunk), chunk_chars));
+                    chunk_chars = 0;
+                }
+            }
+            if !chunk.is_empty() {
+                cur = chunk;
+                cur_chars = chunk_chars;
+            }
+            continue;
+        }
         if !cur.is_empty() && cur_chars + 1 + w_chars > max_chars {
             lines.push((std::mem::take(&mut cur), cur_chars));
             cur_chars = 0;
@@ -319,8 +364,16 @@ pub fn transcribe(model: &Path, audio: &Path, offset: f64, language: &str, progr
         return Ok(Vec::new());
     }
     let mut cparams = WhisperContextParameters::default();
-    cparams.use_gpu(true);
-    let ctx = WhisperContext::new_with_params(model, cparams).map_err(|e| CaptionError::Model(e.to_string()))?;
+    cparams.use_gpu(true).flash_attn(true);
+    let ctx = match WhisperContext::new_with_params(model, cparams) {
+        Ok(ctx) => ctx,
+        Err(gpu_err) => {
+            log::warn!("whisper GPU init failed ({gpu_err}); falling back to CPU");
+            let mut cpu_params = WhisperContextParameters::default();
+            cpu_params.use_gpu(false).flash_attn(true);
+            WhisperContext::new_with_params(model, cpu_params).map_err(|e| CaptionError::Model(e.to_string()))?
+        }
+    };
     let mut state = ctx.create_state().map_err(|e| CaptionError::Model(e.to_string()))?;
     let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
     let lang = if language.is_empty() || language == "auto" { None } else { Some(language) };
@@ -331,6 +384,10 @@ pub fn transcribe(model: &Path, audio: &Path, offset: f64, language: &str, progr
     params.set_print_special(false);
     params.set_print_timestamps(false);
     params.set_suppress_blank(true);
+    params.set_suppress_nst(true);
+    params.set_token_timestamps(true);
+    params.set_max_len(64);
+    params.set_split_on_word(true);
     params.set_n_threads(std::thread::available_parallelism().map(|n| n.get().min(8) as i32).unwrap_or(4));
     params.set_progress_callback_safe(move |p: i32| progress(p as f32 / 100.0));
     state.full(params, &samples).map_err(|e| CaptionError::Model(e.to_string()))?;
@@ -371,6 +428,11 @@ mod tests {
         // Multi-byte Unicode text wraps by character count, not UTF-8 byte length.
         let jp = split_segment(0.0, 4.0, "こんにちは 世界 テスト", 12);
         assert_eq!(jp.len(), 1);
+        // Spaceless CJK sentences exceeding max_chars still wrap cleanly on scalar boundaries.
+        let cjk = split_segment(0.0, 6.0, "あいうえおかきくけこさしすせそ", 6);
+        assert_eq!(cjk.len(), 3);
+        assert!(cjk.iter().all(|s| s.text.chars().count() <= 6));
+        assert!((cjk[0].start - 0.0).abs() < 1e-9 && (cjk[2].end - 6.0).abs() < 1e-9);
         assert!(split_segment(f64::NAN, 1.0, "hi", 10).is_empty());
     }
 

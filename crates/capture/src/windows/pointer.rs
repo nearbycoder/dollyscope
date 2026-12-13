@@ -29,6 +29,7 @@ pub fn input_probe() -> Option<Box<dyn Probe>> {
 struct WinProbe {
     last_handle: usize,
     last: Option<ShapeSample>,
+    dc: Option<MemoryDc>,
 }
 
 impl Probe for WinProbe {
@@ -63,7 +64,7 @@ impl Probe for WinProbe {
         }
         // System cursors are known by handle; anything else by its pixels, since an app may
         // reuse a handle value for a new image.
-        let image = cursor_image(info.hCursor);
+        let image = cursor_image(info.hCursor, &mut self.dc);
         let key = match (&image, system) {
             (Some(i), None) => cursor_key(&i.rgba, i.width, i.height, i.hotspot),
             _ => handle as u64,
@@ -83,7 +84,8 @@ impl Probe for WinProbe {
             // Desktop coordinates are physical pixels, and so is the cursor bitmap.
             scale: 1.0,
         };
-        self.last = Some(sample.clone());
+        // Cache metadata only so unchanged polls never clone PNG bytes.
+        self.last = Some(ShapeSample { png: None, ..sample });
         Some(sample)
     }
 }
@@ -91,7 +93,7 @@ impl Probe for WinProbe {
 impl WinProbe {
     /// The current shape again, without its image (the sampler already has it).
     fn unchanged(&self) -> Option<ShapeSample> {
-        self.last.clone().map(|s| ShapeSample { png: None, ..s })
+        self.last.clone()
     }
 }
 
@@ -159,6 +161,9 @@ impl Drop for IconBitmaps {
 /// A memory device context; deleted on drop.
 struct MemoryDc(HDC);
 
+// SAFETY: A GDI memory DC is not thread-affined and `WinProbe` is owned exclusively by one thread.
+unsafe impl Send for MemoryDc {}
+
 impl Drop for MemoryDc {
     fn drop(&mut self) {
         // SAFETY: created by CreateCompatibleDC and not used afterwards.
@@ -170,26 +175,30 @@ impl Drop for MemoryDc {
 /// treated as garbage rather than allocated.
 const MAX_BITMAP_SIDE: usize = 1024;
 
-fn cursor_image(cursor: HCURSOR) -> Option<CursorImage> {
+fn cursor_image(cursor: HCURSOR, cached_dc: &mut Option<MemoryDc>) -> Option<CursorImage> {
     let mut info = ICONINFO::default();
     // SAFETY: fills `info`, creating two bitmaps that `IconBitmaps` deletes.
     unsafe { GetIconInfo(HICON::from(cursor), &mut info) }.ok()?;
     let _bitmaps = IconBitmaps([info.hbmColor, info.hbmMask]);
-    // SAFETY: a memory DC compatible with the screen; `MemoryDc` deletes it.
-    let dc = MemoryDc(unsafe { CreateCompatibleDC(None) });
-    if dc.0.is_invalid() {
-        return None;
+    if cached_dc.is_none() {
+        // SAFETY: a memory DC compatible with the screen; `MemoryDc` deletes it on drop.
+        let hdc = unsafe { CreateCompatibleDC(None) };
+        if hdc.is_invalid() {
+            return None;
+        }
+        *cached_dc = Some(MemoryDc(hdc));
     }
+    let dc = cached_dc.as_ref()?;
     let (mask_w, mask_h) = bitmap_size(info.hbmMask)?;
     let (width, height, rgba) = if info.hbmColor.is_invalid() {
         // Monochrome: one bitmap with the AND mask on top of the XOR mask.
         let height = mask_h / 2;
-        let bits = dib_bits(&dc, info.hbmMask, mask_w, height * 2, 1)?;
+        let bits = dib_bits(dc, info.hbmMask, mask_w, height * 2, 1)?;
         (mask_w, height, mono_cursor_rgba(&bits, mono_stride(mask_w), mask_w, height)?)
     } else {
         let (w, h) = bitmap_size(info.hbmColor)?;
-        let color = dib_bits(&dc, info.hbmColor, w, h, 32)?;
-        let mask = if (mask_w, mask_h) == (w, h) { dib_bits(&dc, info.hbmMask, w, h, 1) } else { None };
+        let color = dib_bits(dc, info.hbmColor, w, h, 32)?;
+        let mask = if (mask_w, mask_h) == (w, h) { dib_bits(dc, info.hbmMask, w, h, 1) } else { None };
         (w, h, color_cursor_rgba(&color, w, h, mask.as_deref().map(|m| (m, mono_stride(w))))?)
     };
     Some(CursorImage { rgba, width: width as u32, height: height as u32, hotspot: (info.xHotspot, info.yHotspot) })

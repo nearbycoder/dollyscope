@@ -31,7 +31,7 @@ use ::windows::Win32::Graphics::Direct3D11::{
     D3D11_USAGE_STAGING, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Texture2D,
 };
 use ::windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
-use ::windows::Win32::Graphics::Dxgi::IDXGIDevice;
+use ::windows::Win32::Graphics::Dxgi::{DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET, IDXGIDevice};
 use ::windows::Win32::Graphics::Gdi::HMONITOR;
 use ::windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
 use ::windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
@@ -243,7 +243,11 @@ fn run(plan: Plan, sink: Arc<dyn Sink>, ready: Sender<Result<Ready>>, stop: Rece
                         // A message or the stream dropping its sender.
                         recv(stop) -> _ => break,
                         recv(frames_rx) -> msg => match msg {
-                            Ok(()) => capture.drain(&*sink),
+                            Ok(()) => {
+                                if capture.drain(&*sink) {
+                                    break;
+                                }
+                            }
                             Err(_) => break,
                         },
                         recv(closed_rx) -> msg => match msg {
@@ -278,7 +282,10 @@ struct Capture {
     frame_token: Option<i64>,
     closed_token: Option<i64>,
     pool_size: SizeInt32,
-    staging: Option<(ID3D11Texture2D, u32, u32)>,
+    /// Two alternating staging textures to avoid driver resource-hazard stalls between `Unmap`
+    /// and the next `CopySubresourceRegion`.
+    staging: Option<([ID3D11Texture2D; 2], u32, u32)>,
+    staging_idx: usize,
     source: Source,
     size: (u32, u32),
     pacer: Pacer,
@@ -329,6 +336,7 @@ impl Capture {
             closed_token: None,
             pool_size: item_size,
             staging: None,
+            staging_idx: 0,
             source: plan.source,
             size,
             pacer: Pacer::new(plan.fps),
@@ -359,28 +367,33 @@ impl Capture {
         }
     }
 
-    /// Handles the newest frame in the pool; older ones go straight back to it.
-    fn drain(&mut self, sink: &dyn Sink) {
+    /// Handles the newest frame in the pool; older ones go straight back to it. Returns true on a
+    /// fatal GPU device removal/reset so the worker exits cleanly instead of spinning.
+    fn drain(&mut self, sink: &dyn Sink) -> bool {
         let mut newest = None;
         while let Ok(frame) = self.pool.TryGetNextFrame() {
             newest = Some(frame);
         }
-        let Some(frame) = newest else { return };
-        if let Err(e) = self.process(&frame, sink)
-            && !self.reported
-        {
-            self.reported = true;
-            sink.error(format!("screen capture: {e}"));
+        let Some(frame) = newest else { return false };
+        if let Err(e) = self.process(frame, sink) {
+            let fatal = matches!(e.code(), DXGI_ERROR_DEVICE_REMOVED | DXGI_ERROR_DEVICE_RESET);
+            if !self.reported {
+                self.reported = true;
+                sink.error(format!("screen capture: {e}"));
+            }
+            return fatal;
         }
+        false
     }
 
-    fn process(&mut self, frame: &Direct3D11CaptureFrame, sink: &dyn Sink) -> ::windows::core::Result<()> {
+    fn process(&mut self, frame: Direct3D11CaptureFrame, sink: &dyn Sink) -> ::windows::core::Result<()> {
         // SystemRelativeTime is QueryPerformanceCounter time in 100 ns ticks: clock::now's clock.
         let time = frame_time(frame.SystemRelativeTime()?.Duration, clock::now());
         let content = frame.ContentSize()?;
-        let result = if self.pacer.admit(time) { self.deliver(frame, content, time, sink) } else { Ok(()) };
-        // The window (or display mode) changed size: later frames come in buffers of the new size.
-        // This one was used as it was, as far as its buffer reached.
+        let result = if sink.is_accepting() && self.pacer.admit(time) { self.deliver(&frame, content, time, sink) } else { Ok(()) };
+        // Release the frame before recreating the pool (WGC requires no outstanding frames when
+        // Recreate swaps the swap chain).
+        drop(frame);
         if (content.Width, content.Height) != (self.pool_size.Width, self.pool_size.Height) && content.Width > 0 && content.Height > 0 {
             self.pool.Recreate(&self.winrt_device, PIXEL_FORMAT, BUFFERS, content)?;
             self.pool_size = content;
@@ -433,12 +446,14 @@ impl Capture {
         Ok(())
     }
 
-    /// The CPU-readable texture frames are copied into, `w`×`h`, reused while the size holds.
+    /// Next CPU-readable texture in the double-buffered staging pair, `w`×`h`, reused while the size holds.
     fn staging(&mut self, w: u32, h: u32) -> ::windows::core::Result<ID3D11Texture2D> {
-        if let Some((texture, sw, sh)) = &self.staging
+        if let Some((pair, sw, sh)) = &self.staging
             && (*sw, *sh) == (w, h)
         {
-            return Ok(texture.clone());
+            let idx = self.staging_idx;
+            self.staging_idx ^= 1;
+            return Ok(pair[idx].clone());
         }
         let desc = D3D11_TEXTURE2D_DESC {
             Width: w,
@@ -452,12 +467,17 @@ impl Capture {
             CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
             MiscFlags: 0,
         };
-        let mut texture = None;
-        // SAFETY: `desc` describes a plain CPU-readable texture; the out-parameter receives it.
-        unsafe { self.device.CreateTexture2D(&desc, None, Some(&mut texture)) }?;
-        let texture = texture.ok_or_else(|| ::windows::core::Error::from(E_FAIL))?;
-        self.staging = Some((texture.clone(), w, h));
-        Ok(texture)
+        let make = || -> ::windows::core::Result<ID3D11Texture2D> {
+            let mut texture = None;
+            // SAFETY: `desc` describes a plain CPU-readable texture; the out-parameter receives it.
+            unsafe { self.device.CreateTexture2D(&desc, None, Some(&mut texture)) }?;
+            texture.ok_or_else(|| ::windows::core::Error::from(E_FAIL))
+        };
+        let pair = [make()?, make()?];
+        self.staging_idx = 1;
+        let first = pair[0].clone();
+        self.staging = Some((pair, w, h));
+        Ok(first)
     }
 }
 
