@@ -271,8 +271,11 @@ fn probe(path: &Path) -> crate::Result<()> {
     for (plane, value) in [(0usize, 16u8), (1, 128), (2, 128)] {
         frame.data_mut(plane).fill(value);
     }
-    let (_, nals) = enc.encode(&frame, 0)?;
-    if nals.is_empty() {
+    let mut au = Vec::new();
+    let mut sps = None;
+    let mut pps = None;
+    let _ = enc.encode_into(&frame, 0, &mut au, &mut sps, &mut pps)?;
+    if au.is_empty() && sps.is_none() {
         return Err(MediaError::Other("OpenH264 encoded nothing".into()));
     }
     Ok(())
@@ -284,6 +287,8 @@ pub(crate) struct H264Encoder {
     enc: Encoder,
     width: usize,
     height: usize,
+    threads: u32,
+    slices_configured: bool,
 }
 
 impl H264Encoder {
@@ -305,6 +310,11 @@ impl H264Encoder {
         // Screen-content mode (OpenH264 has no non-real-time variant of it); export trades speed
         // for quality through the complexity setting. Adaptive quantization and background
         // detection don't apply to screen content.
+        let threads = if cfg.width >= 320 && cfg.height >= 192 {
+            std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(2).clamp(1, 4)
+        } else {
+            1
+        };
         let config = EncoderConfig::new()
             .usage_type(UsageType::ScreenContentRealTime)
             .adaptive_quantization(false)
@@ -312,6 +322,7 @@ impl H264Encoder {
             .rate_control_mode(RateControlMode::Bitrate)
             .bitrate(BitRate::from_bps(cfg.bitrate.min(u32::MAX as u64) as u32))
             .max_frame_rate(FrameRate::from_hz(fps as f32))
+            .num_threads(threads as u16)
             // Every picture must come out: the muxer's timing assumes one packet per frame.
             .skip_frames(false)
             .intra_frame_period(IntraFramePeriod::from_num_frames((cfg.keyint_secs * fps).round().max(1.0) as u32))
@@ -322,25 +333,63 @@ impl H264Encoder {
         // the trace level is the one option it takes before that).
         let mut level = openh264_sys2::WELS_LOG_ERROR as std::ffi::c_int;
         unsafe { enc.raw_api().set_option(openh264_sys2::ENCODER_OPTION_TRACE_LEVEL, (&raw mut level).cast()) };
-        Ok(Self { enc, width: cfg.width as usize, height: cfg.height as usize })
+        Ok(Self { enc, width: cfg.width as usize, height: cfg.height as usize, threads, slices_configured: threads <= 1 })
     }
 
-    /// Encodes an I420 picture shown at `ms`. Returns whether it's an IDR picture, and its NAL
-    /// units without start codes (empty if the encoder dropped the picture).
-    pub(crate) fn encode(&mut self, frame: &ff::frame::Video, ms: u64) -> crate::Result<(bool, Vec<Vec<u8>>)> {
+    /// Encodes an I420 picture shown at `ms`, appending its Annex B access unit (excluding
+    /// repeated SPS/PPS once extracted) directly into `au_out` without per-NAL `Vec` allocations.
+    /// Returns whether it's an IDR picture.
+    pub(crate) fn encode_into(
+        &mut self,
+        frame: &ff::frame::Video,
+        ms: u64,
+        au_out: &mut Vec<u8>,
+        sps_out: &mut Option<Vec<u8>>,
+        pps_out: &mut Option<Vec<u8>>,
+    ) -> crate::Result<bool> {
         let yuv = YUVSlices::new((frame.data(0), frame.data(1), frame.data(2)), (self.width, self.height), (frame.stride(0), frame.stride(1), frame.stride(2)));
         let bs = self.enc.encode_at(&yuv, Timestamp::from_millis(ms)).map_err(|e| MediaError::Other(format!("OpenH264: {e}")))?;
         let key = bs.frame_type() == FrameType::IDR;
-        let mut nals = Vec::new();
+        au_out.clear();
         for l in 0..bs.num_layers() {
             let Some(layer) = bs.layer(l) else { continue };
             for n in 0..layer.nal_count() {
-                if let Some(nal) = layer.nal_unit(n).map(strip_start_code).filter(|b| !b.is_empty()) {
-                    nals.push(nal.to_vec());
+                let Some(nal) = layer.nal_unit(n).map(strip_start_code).filter(|b| !b.is_empty()) else { continue };
+                let nal_type = nal[0] & 0x1f;
+                if nal_type == 7 {
+                    if sps_out.is_none() {
+                        *sps_out = Some(nal.to_vec());
+                    }
+                    if sps_out.as_deref() == Some(nal) {
+                        continue;
+                    }
+                } else if nal_type == 8 {
+                    if pps_out.is_none() {
+                        *pps_out = Some(nal.to_vec());
+                    }
+                    if pps_out.as_deref() == Some(nal) {
+                        continue;
+                    }
+                }
+                au_out.extend_from_slice(&[0, 0, 0, 1]);
+                au_out.extend_from_slice(nal);
+            }
+        }
+        // Enable fixed multi-slice encoding once OpenH264 has initialized on frame 0 so subsequent
+        // frames parallelize across `self.threads` CPU cores (openh264 defaults to SM_SINGLE_SLICE).
+        if !self.slices_configured {
+            self.slices_configured = true;
+            unsafe {
+                let mut params = openh264_sys2::SEncParamExt::default();
+                if self.enc.raw_api().get_option(openh264_sys2::ENCODER_OPTION_SVC_ENCODE_PARAM_EXT, (&raw mut params).cast()) == 0 {
+                    params.iMultipleThreadIdc = self.threads as u16;
+                    params.sSpatialLayers[0].sSliceArgument.uiSliceMode = openh264_sys2::SM_FIXEDSLCNUM_SLICE;
+                    params.sSpatialLayers[0].sSliceArgument.uiSliceNum = self.threads;
+                    let _ = self.enc.raw_api().set_option(openh264_sys2::ENCODER_OPTION_SVC_ENCODE_PARAM_EXT, (&raw mut params).cast());
                 }
             }
         }
-        Ok((key, nals))
+        Ok(key)
     }
 }
 

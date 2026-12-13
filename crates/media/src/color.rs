@@ -80,13 +80,12 @@ const HALF: i32 = 1 << (SHIFT - 1);
 /// The affine map from one [`YuvSpace`]'s code values to another's, in fixed point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct YuvMap {
-    /// Output luma from (Y − luma offset in, Cb − 128, Cr − 128).
+    /// Output luma from (Y, Cb − 128, Cr − 128); `y_bias` folds `(y_out << SHIFT) + HALF - y[0]*y_in`.
     y: [i32; 3],
+    y_bias: i32,
     /// Output Cb − 128 and Cr − 128 from (Cb − 128, Cr − 128).
     cb: [i32; 2],
     cr: [i32; 2],
-    y_in: i32,
-    y_out: i32,
     identity: bool,
 }
 
@@ -118,12 +117,13 @@ impl YuvMap {
             }
         }
         let fx = |v: f64| (v * ONE).round() as i32;
+        let y0 = fx(a[0][0]);
+        let y_bias = ((y_out as i32) << SHIFT) + HALF - y0 * (y_in as i32);
         Self {
-            y: [fx(a[0][0]), fx(a[0][1]), fx(a[0][2])],
+            y: [y0, fx(a[0][1]), fx(a[0][2])],
+            y_bias,
             cb: [fx(a[1][1]), fx(a[1][2])],
             cr: [fx(a[2][1]), fx(a[2][2])],
-            y_in: y_in as i32,
-            y_out: y_out as i32,
             identity: from == to,
         }
     }
@@ -132,18 +132,18 @@ impl YuvMap {
         self.identity
     }
 
-    /// One block's chroma pair, and the luma correction it implies.
+    /// One block's chroma pair, and the luma correction (including folded luma offset & rounding).
     #[inline(always)]
     fn chroma(&self, cb: u8, cr: u8) -> (u8, u8, i32) {
         let (b, r) = (cb as i32 - 128, cr as i32 - 128);
         let ob = 128 + ((self.cb[0] * b + self.cb[1] * r + HALF) >> SHIFT);
         let or = 128 + ((self.cr[0] * b + self.cr[1] * r + HALF) >> SHIFT);
-        (clamp(ob), clamp(or), self.y[1] * b + self.y[2] * r + HALF)
+        (clamp(ob), clamp(or), self.y[1] * b + self.y[2] * r + self.y_bias)
     }
 
     #[inline(always)]
     fn luma(&self, y: u8, correction: i32) -> u8 {
-        clamp(self.y_out + ((self.y[0] * (y as i32 - self.y_in) + correction) >> SHIFT))
+        clamp((self.y[0] * y as i32 + correction) >> SHIFT)
     }
 
     /// Maps one pixel (for tests and spot checks).
@@ -174,6 +174,48 @@ pub type Plane<'a> = (&'a [u8], usize);
 /// A mutable plane: bytes and row stride.
 pub type PlaneMut<'a> = (&'a mut [u8], usize);
 
+const TILE: usize = 256;
+
+#[inline]
+fn deinterleave_uv_row(uv_row: &[u8], u_row: &mut [u8], v_row: &mut [u8]) {
+    let n = u_row.len().min(v_row.len()).min(uv_row.len() / 2);
+    let mut i = 0;
+    while i + 16 <= n {
+        let src = &uv_row[i * 2..i * 2 + 32];
+        let u = &mut u_row[i..i + 16];
+        let v = &mut v_row[i..i + 16];
+        for k in 0..16 {
+            u[k] = src[k * 2];
+            v[k] = src[k * 2 + 1];
+        }
+        i += 16;
+    }
+    for k in i..n {
+        u_row[k] = uv_row[k * 2];
+        v_row[k] = uv_row[k * 2 + 1];
+    }
+}
+
+#[inline]
+fn interleave_uv_row(u_row: &[u8], v_row: &[u8], uv_row: &mut [u8]) {
+    let n = u_row.len().min(v_row.len()).min(uv_row.len() / 2);
+    let mut i = 0;
+    while i + 16 <= n {
+        let u = &u_row[i..i + 16];
+        let v = &v_row[i..i + 16];
+        let dst = &mut uv_row[i * 2..i * 2 + 32];
+        for k in 0..16 {
+            dst[k * 2] = u[k];
+            dst[k * 2 + 1] = v[k];
+        }
+        i += 16;
+    }
+    for k in i..n {
+        uv_row[k * 2] = u_row[k];
+        uv_row[k * 2 + 1] = v_row[k];
+    }
+}
+
 /// NV12 (`map`'s source space) → planar 4:2:0 (`map`'s target space). `w` and `h` must be even.
 pub fn nv12_to_i420(map: &YuvMap, w: usize, h: usize, (y, ys): Plane<'_>, (uv, uvs): Plane<'_>, dst: [PlaneMut<'_>; 3]) {
     let [(dy, dys), (du, dus), (dv, dvs)] = dst;
@@ -186,34 +228,44 @@ pub fn nv12_to_i420(map: &YuvMap, w: usize, h: usize, (y, ys): Plane<'_>, (uv, u
                 dy[r * dys..r * dys + w].copy_from_slice(&y[r * ys..r * ys + w]);
             }
         }
-        for row in 0..ch {
-            let uv_row = &uv[row * uvs..row * uvs + 2 * cw];
-            let u_row = &mut du[row * dus..row * dus + cw];
-            let v_row = &mut dv[row * dvs..row * dvs + cw];
-            for ((u_out, v_out), pair) in u_row.iter_mut().zip(v_row.iter_mut()).zip(uv_row.chunks_exact(2)) {
-                *u_out = pair[0];
-                *v_out = pair[1];
+        if uvs == w && dus == cw && dvs == cw {
+            deinterleave_uv_row(&uv[..w * ch], &mut du[..cw * ch], &mut dv[..cw * ch]);
+        } else {
+            for row in 0..ch {
+                deinterleave_uv_row(&uv[row * uvs..row * uvs + 2 * cw], &mut du[row * dus..row * dus + cw], &mut dv[row * dvs..row * dvs + cw]);
             }
         }
         return;
     }
-    let mut corr = vec![0i32; cw];
+    let mut corr = [0i32; TILE];
     for row in 0..ch {
         let uv_row = &uv[row * uvs..row * uvs + 2 * cw];
         let u_row = &mut du[row * dus..row * dus + cw];
         let v_row = &mut dv[row * dvs..row * dvs + cw];
-        for (((u_out, v_out), c_out), pair) in u_row.iter_mut().zip(v_row.iter_mut()).zip(corr.iter_mut()).zip(uv_row.chunks_exact(2)) {
-            let (b, r, c) = map.chroma(pair[0], pair[1]);
-            *u_out = b;
-            *v_out = r;
-            *c_out = c;
-        }
-        for r in [2 * row, 2 * row + 1] {
-            let (src, out) = (&y[r * ys..r * ys + w], &mut dy[r * dys..r * dys + w]);
-            for ((o, s), &c) in out.chunks_exact_mut(2).zip(src.chunks_exact(2)).zip(corr.iter()) {
+        let (y0_in, y1_in) = (&y[(2 * row) * ys..(2 * row) * ys + w], &y[(2 * row + 1) * ys..(2 * row + 1) * ys + w]);
+        let (dy0_all, dy1_all) = dy.split_at_mut((2 * row + 1) * dys);
+        let y0_out = &mut dy0_all[(2 * row) * dys..(2 * row) * dys + w];
+        let y1_out = &mut dy1_all[..w];
+        let mut x0 = 0;
+        while x0 < cw {
+            let n = (cw - x0).min(TILE);
+            for k in 0..n {
+                let (b, r, c) = map.chroma(uv_row[(x0 + k) * 2], uv_row[(x0 + k) * 2 + 1]);
+                u_row[x0 + k] = b;
+                v_row[x0 + k] = r;
+                corr[k] = c;
+            }
+            let px0 = x0 * 2;
+            let px1 = px0 + n * 2;
+            for ((o, s), &c) in y0_out[px0..px1].chunks_exact_mut(2).zip(y0_in[px0..px1].chunks_exact(2)).zip(&corr[..n]) {
                 o[0] = map.luma(s[0], c);
                 o[1] = map.luma(s[1], c);
             }
+            for ((o, s), &c) in y1_out[px0..px1].chunks_exact_mut(2).zip(y1_in[px0..px1].chunks_exact(2)).zip(&corr[..n]) {
+                o[0] = map.luma(s[0], c);
+                o[1] = map.luma(s[1], c);
+            }
+            x0 += n;
         }
     }
 }
@@ -231,32 +283,92 @@ pub fn i420_to_nv12(map: &YuvMap, w: usize, h: usize, src: [Plane<'_>; 3], y_out
                 y_out[r * w..(r + 1) * w].copy_from_slice(&y[r * ys..r * ys + w]);
             }
         }
-        for row in 0..ch {
-            let (u_row, v_row) = (&u[row * us..row * us + cw], &v[row * vs..row * vs + cw]);
-            let uv_row = &mut uv_out[row * w..row * w + 2 * cw];
-            for (pair, (&cb, &cr)) in uv_row.chunks_exact_mut(2).zip(u_row.iter().zip(v_row.iter())) {
-                pair[0] = cb;
-                pair[1] = cr;
+        if us == cw && vs == cw {
+            interleave_uv_row(&u[..cw * ch], &v[..cw * ch], &mut uv_out[..w * ch]);
+        } else {
+            for row in 0..ch {
+                interleave_uv_row(&u[row * us..row * us + cw], &v[row * vs..row * vs + cw], &mut uv_out[row * w..row * w + 2 * cw]);
             }
         }
         return;
     }
-    let mut corr = vec![0i32; cw];
+    let mut corr = [0i32; TILE];
     for row in 0..ch {
         let (u_row, v_row) = (&u[row * us..row * us + cw], &v[row * vs..row * vs + cw]);
         let uv_row = &mut uv_out[row * w..row * w + 2 * cw];
-        for ((pair, c_out), (&cb, &cr)) in uv_row.chunks_exact_mut(2).zip(corr.iter_mut()).zip(u_row.iter().zip(v_row.iter())) {
-            let (b, r, c) = map.chroma(cb, cr);
-            pair[0] = b;
-            pair[1] = r;
-            *c_out = c;
-        }
-        for r in [2 * row, 2 * row + 1] {
-            let (src, out) = (&y[r * ys..r * ys + w], &mut y_out[r * w..(r + 1) * w]);
-            for ((o, s), &c) in out.chunks_exact_mut(2).zip(src.chunks_exact(2)).zip(corr.iter()) {
+        let (y0_in, y1_in) = (&y[(2 * row) * ys..(2 * row) * ys + w], &y[(2 * row + 1) * ys..(2 * row + 1) * ys + w]);
+        let (y0_out, y1_out) = y_out[(2 * row) * w..(2 * row + 2) * w].split_at_mut(w);
+        let mut x0 = 0;
+        while x0 < cw {
+            let n = (cw - x0).min(TILE);
+            for k in 0..n {
+                let (b, r, c) = map.chroma(u_row[x0 + k], v_row[x0 + k]);
+                uv_row[(x0 + k) * 2] = b;
+                uv_row[(x0 + k) * 2 + 1] = r;
+                corr[k] = c;
+            }
+            let px0 = x0 * 2;
+            let px1 = px0 + n * 2;
+            for ((o, s), &c) in y0_out[px0..px1].chunks_exact_mut(2).zip(y0_in[px0..px1].chunks_exact(2)).zip(&corr[..n]) {
                 o[0] = map.luma(s[0], c);
                 o[1] = map.luma(s[1], c);
             }
+            for ((o, s), &c) in y1_out[px0..px1].chunks_exact_mut(2).zip(y1_in[px0..px1].chunks_exact(2)).zip(&corr[..n]) {
+                o[0] = map.luma(s[0], c);
+                o[1] = map.luma(s[1], c);
+            }
+            x0 += n;
+        }
+    }
+}
+
+/// NV12 (`map`'s source space) → tightly packed NV12 (`map`'s target space). `w` and `h` must be
+/// even; `y_out` holds `w × h` bytes and `uv_out` `w × h / 2`.
+pub fn nv12_to_nv12(map: &YuvMap, w: usize, h: usize, (y, ys): Plane<'_>, (uv, uvs): Plane<'_>, y_out: &mut [u8], uv_out: &mut [u8]) {
+    let (cw, ch) = (w / 2, h / 2);
+    if map.identity {
+        if ys == w {
+            y_out[..w * h].copy_from_slice(&y[..w * h]);
+        } else {
+            for r in 0..h {
+                y_out[r * w..(r + 1) * w].copy_from_slice(&y[r * ys..r * ys + w]);
+            }
+        }
+        if uvs == w {
+            uv_out[..w * ch].copy_from_slice(&uv[..w * ch]);
+        } else {
+            for r in 0..ch {
+                uv_out[r * w..(r + 1) * w].copy_from_slice(&uv[r * uvs..r * uvs + w]);
+            }
+        }
+        return;
+    }
+    let mut corr = [0i32; TILE];
+    for row in 0..ch {
+        let uv_in = &uv[row * uvs..row * uvs + 2 * cw];
+        let uv_dst = &mut uv_out[row * w..row * w + 2 * cw];
+        let (y0_in, y1_in) = (&y[(2 * row) * ys..(2 * row) * ys + w], &y[(2 * row + 1) * ys..(2 * row + 1) * ys + w]);
+        let (y0_out, y1_out) = y_out[(2 * row) * w..(2 * row + 2) * w].split_at_mut(w);
+        let mut x0 = 0;
+        while x0 < cw {
+            let n = (cw - x0).min(TILE);
+            for k in 0..n {
+                let (b, r, c) = map.chroma(uv_in[(x0 + k) * 2], uv_in[(x0 + k) * 2 + 1]);
+                uv_dst[(x0 + k) * 2] = b;
+                uv_dst[(x0 + k) * 2 + 1] = r;
+                corr[k] = c;
+            }
+            let px0 = x0 * 2;
+            let px1 = px0 + n * 2;
+            for ((o, s), &c) in y0_out[px0..px1].chunks_exact_mut(2).zip(y0_in[px0..px1].chunks_exact(2)).zip(&corr[..n]) {
+                o[0] = map.luma(s[0], c);
+                o[1] = map.luma(s[1], c);
+            }
+            for ((o, s), &c) in y1_out[px0..px1].chunks_exact_mut(2).zip(y1_in[px0..px1].chunks_exact(2)).zip(&corr[..n]) {
+                o[0] = map.luma(s[0], c);
+                o[1] = map.luma(s[1], c);
+            }
+            x0 += n;
         }
     }
 }
@@ -354,5 +466,12 @@ mod tests {
         assert_eq!(ny, py);
         assert_eq!(nuv.chunks(2).map(|p| p[0]).collect::<Vec<_>>(), pu);
         assert_eq!(nuv.chunks(2).map(|p| p[1]).collect::<Vec<_>>(), pv);
+
+        // NV12 -> NV12 non-identity map matches `map.pixel`.
+        let (mut my, mut muv) = (vec![0u8; w * h], vec![0u8; w * h / 2]);
+        nv12_to_nv12(&map, w, h, (&y, w), (&uv, w), &mut my, &mut muv);
+        assert_eq!(my, py);
+        assert_eq!(muv.chunks(2).map(|p| p[0]).collect::<Vec<_>>(), pu);
+        assert_eq!(muv.chunks(2).map(|p| p[1]).collect::<Vec<_>>(), pv);
     }
 }

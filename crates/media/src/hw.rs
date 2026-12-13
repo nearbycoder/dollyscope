@@ -102,6 +102,8 @@ pub(crate) struct UploadPool {
     pub frames: BufferRef,
     pub _device: BufferRef,
     pub hw_format: AVPixelFormat,
+    /// Reusable hardware frame wrapper so `send_uploaded` never allocates/frees an AVFrame per frame.
+    pub hw_frame: crate::ff::frame::Video,
 }
 
 pub(crate) fn upload_pool(kind: AVHWDeviceType, hw_format: AVPixelFormat, width: u32, height: u32) -> Option<UploadPool> {
@@ -116,11 +118,12 @@ pub(crate) fn upload_pool(kind: AVHWDeviceType, hw_format: AVPixelFormat, width:
         (*fc).sw_format = AVPixelFormat::AV_PIX_FMT_NV12;
         (*fc).width = width as i32;
         (*fc).height = height as i32;
-        (*fc).initial_pool_size = 16;
+        // No B-frames (`max_b_frames = 0`), so 6 GPU surfaces suffice (saves ~125 MB VRAM at 4K).
+        (*fc).initial_pool_size = 6;
         let frames = BufferRef(frames);
         if sys::av_hwframe_ctx_init(frames.0) < 0 {
             return None;
         }
-        Some(UploadPool { frames, _device: device, hw_format })
+        Some(UploadPool { frames, _device: device, hw_format, hw_frame: crate::ff::frame::Video::empty() })
     }
 }
