@@ -1,38 +1,38 @@
 {
   "product": "dollyscope",
-  "version": "1.0.0",
-  "date": "2026-12-01",
-  "notes": "**First stable open-source release (MIT).** Dollyscope is now completely free and open source for macOS, Windows, and Linux — no account, no subscription, and no feature gates.\n\n### Open source & releases\n\n- Published the full source code under the MIT License at `https://github.com/nearbycoder/dollyscope`.\n- Replaced the beta licensing code with `crates/updates`, keeping offline Ed25519-signed release manifests and SHA-256 verification.\n- Automatically cleans up leftover `1.0.0-beta.1` config files on upgrade so existing beta installs open straight into the full app.\n- Added automated cross-platform CI and tag-based GitHub Releases with stable download URLs for macOS (universal DMG), Windows (NSIS installer and portable ZIP), and Linux (AppImage and Debian package).\n\n### UI & visual polish\n\n- Integrated native window titlebar (`Titlebar::new(52.0)`) with automatic macOS traffic-light clearance, Windows caption insets, and draggable header bars across Home, Editor, Settings, and Onboarding.\n- Fixed light-mode switch and slider knob contrast and refined dark/light obsidian and studio-stone control palettes.\n- Fixed compact-window (`980×660`) recording sidebar scrolling so the Record button stays pinned and accessible.\n- Fixed library card height and middle-truncated folder paths so **Show in Folder** never clips.\n- Added two additional cinema backdrop presets (`Cobalt` and `Noir`) for a balanced 3×4 backdrop grid.\n- Fixed rightmost timeline ruler clipping and positioned the playhead cap cleanly beneath time labels.\n- Added visible amber focus rings across custom buttons, cards, timeline blocks, and swatches, plus scrollbars on inspector and settings panels.\n- Fixed live GPU preview and capture source loading when running with a custom `DOLLYSCOPE_HOME` directory.",
+  "version": "1.0.1",
+  "date": "2026-12-12",
+  "notes": "**Performance, quality, and dependency release.** Forty rounds of targeted optimizations across the GPU compositor, media codecs, capture pipelines, effects engine, desktop UI, and marketing site, plus updated Rust and web dependencies.\n\n### GPU compositor & export performance\n\n- Reused persistent GPU staging readback buffers across frames and batched NV12 conversion + dual-plane readback into a single command submission and poll.\n- Added monotonic decoder frame generation tracking and zero-copy `VideoDecoder::frame_ref_at` so repeated source frames skip multi-megabyte NV12 uploads and blurred-backdrop passes.\n- Cached blur ping-pong views and bind groups, merged blur passes into the main frame command encoder, halved Gaussian blur `exp()` calls via symmetry, and added viewport occlusion culling when zoomed in.\n- Precomputed backdrop preset OKLab uniforms, cached glyph metrics and text layouts keyed on atlas generation, skipped redundant SVG cursor rasterization on atlas hits, and fixed aspect-ratio preservation when resizing oversized background images (now including `.webp`).\n\n### Media codecs, capture & audio\n\n- Eliminated per-frame temporary RGB `AVFrame` allocations via direct `sws_scale`, cached fixed-point `YuvMap` lookup tables, hoisted row scratch allocations out of inner YCbCr loops, and reused FFmpeg frame/packet buffers.\n- Upgraded sped-up and non-48 kHz audio playback resampling to linear interpolation, made the CPAL output callback realtime-safe (`try_lock`) with batched atomic counters, and recycled microphone capture sample buffers.\n- Added precomputed activity-grid coordinates, lockstep YUYV→NV12 conversion, macOS cursor TIFF-hash pre-checking (avoiding redundant PNG encodes), capped capture frame buffer pools, const CRC32 tables, fused R/B channel swaps, and streaming 16 kHz caption downsampling (6× lower peak RAM).\n- Fixed multi-byte Unicode caption line wrapping (`chars().count()`), hardened semver pre-release parsing, and added collision-free atomic writes and partial export paths.\n\n### Effects engine, desktop UI & website\n\n- Precomputed fixed-step spring coefficients (`FixedStepSpring`), shared `Arc<InputLog>` across composition rebuilds, replaced O(N) timeline/click scans with O(log N) binary searches, and unified `PreviewRenderer` locking to eliminate shutdown stalls.\n- Moved startup HEVC encoder probing off the UI thread, removed the 400 ms background tray-polling thread in favor of event-driven tray sync, cached theme/kit/swatches/default microphone/caption model status, fixed six timeline `f64::clamp` panic edge cases on short recordings, added full-timeline pixel-culled click ticks, fixed recording discard-during-startup races, and hardened updater download paths.\n- Updated Rust workspace dependencies (`sha2` 0.11, `base64` 0.23, `dirs` 7, WebP decoding, and 50+ crate updates) and Astro site dependencies (`astro` 7.5, fonts, `playwright-core`, `subset-font`), fixed missing `--ease` CSS tokens, lazy-loaded below-the-fold screenshots, and paused background-tab media/animations.",
   "assets": {
     "macos": {
       "name": "Dollyscope-macos-universal.dmg",
-      "url": "https://github.com/nearbycoder/dollyscope/releases/download/v1.0.0/Dollyscope-macos-universal.dmg",
-      "sha256": "bec08b2d4f84bcebb1e77c9cf4ccaddb7111d22928dc1badbbaf31124b14fcbb",
-      "size": 40708175
+      "url": "https://github.com/nearbycoder/dollyscope/releases/download/v1.0.1/Dollyscope-macos-universal.dmg",
+      "sha256": "37759c73c20e6f380ca9b732d818157b5dd7edb7819d1d0a5510dc0b9f17b7a7",
+      "size": 40668006
     },
     "windows": {
       "name": "Dollyscope-windows-x64-setup.exe",
-      "url": "https://github.com/nearbycoder/dollyscope/releases/download/v1.0.0/Dollyscope-windows-x64-setup.exe",
-      "sha256": "f7dbdfea789abe908986d3fc0949bac845aae1af4cb7fd99c789cbdafefffa05",
-      "size": 14005642
+      "url": "https://github.com/nearbycoder/dollyscope/releases/download/v1.0.1/Dollyscope-windows-x64-setup.exe",
+      "sha256": "4624de54023b3eae0b67cdcdc415015806533b92427974778fba357a5a0535e0",
+      "size": 13984145
     },
     "windows_zip": {
       "name": "Dollyscope-windows-x64-portable.zip",
-      "url": "https://github.com/nearbycoder/dollyscope/releases/download/v1.0.0/Dollyscope-windows-x64-portable.zip",
-      "sha256": "79e175248807b7ee06652111344e8165ee78ea6c12f004e575373f5f9c466b41",
-      "size": 18745999
+      "url": "https://github.com/nearbycoder/dollyscope/releases/download/v1.0.1/Dollyscope-windows-x64-portable.zip",
+      "sha256": "8335fe792d11a4b705e22ffcdc730e2035b003756f341c8d3f610e8163f0666c",
+      "size": 18741156
     },
     "linux_appimage": {
       "name": "Dollyscope-linux-x86_64.AppImage",
-      "url": "https://github.com/nearbycoder/dollyscope/releases/download/v1.0.0/Dollyscope-linux-x86_64.AppImage",
-      "sha256": "5aa55e140836d814a0bf9f336e1bcacbb46e4be51fd6dbcfae967effee3ccc3a",
-      "size": 24349176
+      "url": "https://github.com/nearbycoder/dollyscope/releases/download/v1.0.1/Dollyscope-linux-x86_64.AppImage",
+      "sha256": "99ab237d5f6ce8c90fa2696bee4180061a69ceb3405f9a07e95692f1e27d7039",
+      "size": 24304120
     },
     "linux_deb": {
       "name": "dollyscope-linux-amd64.deb",
-      "url": "https://github.com/nearbycoder/dollyscope/releases/download/v1.0.0/dollyscope-linux-amd64.deb",
-      "sha256": "57fa657673ff8b7a97b981cb46e329602945226330b592bbdd5cb16b73bac032",
-      "size": 17756680
+      "url": "https://github.com/nearbycoder/dollyscope/releases/download/v1.0.1/dollyscope-linux-amd64.deb",
+      "sha256": "91715bf9157317c48e6949c1a2ef3068b680e945d66f6026db59bea1981ff19d",
+      "size": 17737000
     }
   }
 }

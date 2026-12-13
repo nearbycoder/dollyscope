@@ -11,8 +11,8 @@ const fileInfo = (key: keyof typeof STABLE_FILES) => {
   const stableName = STABLE_FILES[key];
   const a = assets[key];
   return {
-    name: stableName,
-    url: latestUrl(stableName),
+    name: a?.name ?? stableName,
+    url: a?.url ?? latestUrl(stableName),
     size: a?.size ?? 0,
     sha256: a?.sha256 ?? '',
   };

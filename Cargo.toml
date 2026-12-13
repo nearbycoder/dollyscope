@@ -28,10 +28,10 @@ chunks_exact_to_as_chunks = "allow"
 
 [workspace.dependencies]
 # Rune: pinned to one `dev` rev; every patch below uses the same URL and rev (see Rune's README).
-rune = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
-rune-notify = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
-rune-mac = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "9b1febe0d602e54c768a1b045b1507443051e312" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "9b1febe0d602e54c768a1b045b1507443051e312" }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "9b1febe0d602e54c768a1b045b1507443051e312" }
+rune-mac = { git = "https://github.com/anomalyco/rune", rev = "9b1febe0d602e54c768a1b045b1507443051e312" }
 
 model = { path = "crates/model", package = "dollyscope-model" }
 effects = { path = "crates/effects", package = "dollyscope-effects" }
@@ -78,14 +78,11 @@ bzip2 = "0.6"
 
 # Cargo does not inherit [patch.crates-io] from dependencies; keep these on the same URL and rev as `rune`.
 [patch.crates-io]
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
-winit = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "12223125fde3e2bc0b7ea8a5a0eb8bbe8f78bd40" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "9b1febe0d602e54c768a1b045b1507443051e312" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "9b1febe0d602e54c768a1b045b1507443051e312" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "9b1febe0d602e54c768a1b045b1507443051e312" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "9b1febe0d602e54c768a1b045b1507443051e312" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "9b1febe0d602e54c768a1b045b1507443051e312" }
 
 [profile.release]
 lto = "thin"

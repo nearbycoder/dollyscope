@@ -397,7 +397,9 @@ fn main() {
         let handle = app.handle();
 
         let hud = app.overlay(
-            OverlaySpec { margin: 14.0, interactive: true, ..OverlaySpec::new("Dollyscope recording", (480.0, 60.0), ui::hud::view) }
+            OverlaySpec::new("Dollyscope recording", (480.0, 60.0), ui::hud::view)
+                .margin(14.0)
+                .interactive(true)
                 .options(OverlayOptions { exclude_from_capture: true, ..Default::default() }),
             ui::hud::Hud { app: Some(handle.clone()), ..Default::default() },
         );
@@ -408,7 +410,8 @@ fn main() {
             let mut picker = ui::hud::Picker::new(d.native_bounds());
             picker.app = Some(handle.clone());
             let ov = app.overlay(
-                OverlaySpec { interactive: true, ..OverlaySpec::new("Dollyscope area", (800.0, 600.0), ui::hud::picker_view) }
+                OverlaySpec::new("Dollyscope area", (800.0, 600.0), ui::hud::picker_view)
+                    .interactive(true)
                     .options(OverlayOptions {
                         display: target,
                         placement: Some(rune::OverlayPlacement::FullScreen),

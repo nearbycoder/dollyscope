@@ -14,7 +14,7 @@ pub fn style(size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight)
 }
 
-pub fn txt(s: impl Into<String>, size: f32, weight: f32, color: Color) -> El {
+pub fn txt(s: impl rune::IntoTextStr, size: f32, weight: f32, color: Color) -> El {
     text(s).font(style(size, weight)).color(color)
 }
 
@@ -55,7 +55,7 @@ pub fn icon_button(b: &Brand, key: &str, i: &'static Icon, label: &str, active: 
         .press_fill(b.ink.alpha(0.12))
         .cursor(rune::Cursor::Pointer)
         .press_on_return()
-        .on_press_tx(on)
+        .on_press(on)
         .child(icon(i, 18.0).color(if active { b.amber_text } else { b.muted }))
 }
 
@@ -80,7 +80,7 @@ pub fn button(b: &Brand, key: &str, label: &str, i: Option<&'static Icon>, prima
         .press_fill(if primary { b.amber.alpha(0.78) } else { b.ink.alpha(0.1) })
         .cursor(rune::Cursor::Pointer)
         .press_on_return()
-        .on_press_tx(on);
+        .on_press(on);
     if let Some(i) = i {
         r = r.child(icon(i, 15.0).color(fg));
     }
@@ -140,7 +140,7 @@ pub fn record_button(b: &Brand, key: &str, label: &str, shortcut: &str, on: impl
         .shadow(6.0, 22.0, b.tally.alpha(if b.dark { 0.32 } else { 0.24 }))
         .cursor(rune::Cursor::Pointer)
         .press_on_return()
-        .on_press_tx(on)
+        .on_press(on)
         .child(el().size(11.0, 11.0).radius(5.5).fill(Color::WHITE))
         .child(txt(label, 15.0, 700.0, Color::WHITE))
         .child(row().h(20.0).px(6.0).items_center().radius(5.0).fill(Color::BLACK.alpha(0.18)).child(txt(shortcut, 11.0, 600.0, Color::WHITE.alpha(0.9))))

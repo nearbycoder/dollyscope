@@ -59,7 +59,7 @@ fn hud_button(key: &'static str, i: &'static rune::Icon, label: &'static str, ti
         .press_fill(Color::WHITE.alpha(0.22))
         .cursor(rune::Cursor::Pointer)
         .press_on_return()
-        .on_press_tx(on)
+        .on_press(on)
         .child(icon(i, 15.0).color(tint))
 }
 
