@@ -219,6 +219,20 @@ impl VideoDecoder {
         g
     }
 
+    /// Returns `true` if `frame_ref_at(t)` will return immediately from the cached `current` frame
+    /// without decoding or seeking.
+    pub fn is_cached_at(&self, t: f64) -> bool {
+        let half = if self.info.fps > 0.0 { 0.25 / self.info.fps } else { 0.004 };
+        let due_pts = |pts: f64| pts <= t + half;
+        if let (Some((_, cur)), Some((_, next))) = (&self.current, &self.ahead)
+            && due_pts(cur.pts)
+            && !due_pts(next.pts)
+        {
+            return true;
+        }
+        self.eof && self.ahead.is_none() && self.current.as_ref().is_some_and(|(_, cur)| due_pts(cur.pts))
+    }
+
     /// Borrows the frame showing at `t` (the last one with pts ≤ t) along with a monotonic frame
     /// ID that stays unchanged while the same decoded frame remains active. Decodes forward from
     /// the current position when `t` is a little ahead (playback, short scrubs) and seeks otherwise.

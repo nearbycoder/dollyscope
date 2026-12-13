@@ -438,9 +438,7 @@ impl Ui {
                     None
                 } else {
                     let px = pixels.clone();
-                    match PreviewRenderer::start(&op, move |f| {
-                        px.set(f.width, f.height, f.rgba);
-                    }) {
+                    match PreviewRenderer::start_reusing(&op, move |f| px.replace(f.width, f.height, f.rgba)) {
                         Ok(p) => Some(p),
                         Err(e) => {
                             self.toast(ToastKind::Error, "Preview unavailable", e.to_string());

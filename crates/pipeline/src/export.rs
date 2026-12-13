@@ -113,53 +113,152 @@ fn run(op: &OpenProject, comp: &Arc<Composition>, job: &ExportJob, progress: &Ex
             let audio = (!mixer.is_silent()).then(AudioConfig::default);
             let mut writer = Mp4Writer::create(tmp, &video, audio, WriterOptions { fragmented: false })?;
             let encoder = writer.encoder_name().to_string();
-            let mut audio_buf = Vec::new();
-            let mut audio_written: u64 = 0;
-            let (mut y_buf, mut uv_buf) = (Vec::new(), Vec::new());
-            for i in 0..frames {
-                if progress.cancel.load(Ordering::Relaxed) {
-                    return Err(PipelineError::Cancelled);
-                }
-                let t = i as f64 / fps;
-                let state = comp.frame(t);
-                sources.seek(state.t_src, state.webcam.as_ref().map(|c| c.t))?;
-                let (src, ids) = sources.render_sources_and_ids(state.webcam.is_some());
-                renderer.render_with_ids(comp, &state, src, ids, (w, h));
-                renderer.read_nv12_into(&mut y_buf, &mut uv_buf);
-                writer.write_video(t, Frame::Nv12 { y: &y_buf, y_stride: w as usize, uv: &uv_buf, uv_stride: w as usize })?;
-                if audio.is_some() {
-                    // Audio up to the end of this frame.
-                    let target = (((i + 1) as f64 / fps).min(duration) * MIX_RATE as f64).round() as u64;
-                    if target > audio_written {
-                        let n = (target - audio_written) as usize;
-                        audio_buf.resize(n * MIX_CHANNELS, 0.0);
-                        mixer.render(audio_written as f64 / MIX_RATE as f64, &mut audio_buf);
-                        writer.write_audio(&audio_buf)?;
-                        audio_written = target;
+
+            // Two-stage pipelined export: Stage 1 (this thread) decodes + GPU composites + reads
+            // NV12 in a single command encoder; Stage 2 (worker thread) runs video/AAC encode +
+            // audio mixing + MP4 muxing in parallel using recycled NV12 buffers.
+            struct Mp4Msg {
+                i: u64,
+                t: f64,
+                y: Vec<u8>,
+                uv: Vec<u8>,
+            }
+            let (work_tx, work_rx) = std::sync::mpsc::sync_channel::<Mp4Msg>(2);
+            let (pool_tx, pool_rx) = std::sync::mpsc::channel::<(Vec<u8>, Vec<u8>)>();
+            for _ in 0..3 {
+                let _ = pool_tx.send((Vec::new(), Vec::new()));
+            }
+            let stage2_failed = AtomicBool::new(false);
+
+            let stage2_res: Result<()> = std::thread::scope(|scope| {
+                let failed_flag = &stage2_failed;
+                let handle = scope.spawn(move || -> Result<()> {
+                    let mut audio_buf = Vec::new();
+                    let mut audio_written: u64 = 0;
+                    let mut aborted = false;
+                    while let Ok(msg) = work_rx.recv() {
+                        if progress.cancel.load(Ordering::Relaxed) {
+                            aborted = true;
+                            break;
+                        }
+                        if let Err(e) = writer.write_video(msg.t, Frame::Nv12 { y: &msg.y, y_stride: w as usize, uv: &msg.uv, uv_stride: w as usize }) {
+                            failed_flag.store(true, Ordering::Release);
+                            writer.abort();
+                            return Err(e.into());
+                        }
+                        let _ = pool_tx.send((msg.y, msg.uv));
+                        if audio.is_some() {
+                            let target = (((msg.i + 1) as f64 / fps).min(duration) * MIX_RATE as f64).round() as u64;
+                            if target > audio_written {
+                                let n = (target - audio_written) as usize;
+                                audio_buf.resize(n * MIX_CHANNELS, 0.0);
+                                mixer.render(audio_written as f64 / MIX_RATE as f64, &mut audio_buf);
+                                if let Err(e) = writer.write_audio(&audio_buf) {
+                                    failed_flag.store(true, Ordering::Release);
+                                    writer.abort();
+                                    return Err(e.into());
+                                }
+                                audio_written = target;
+                            }
+                        }
+                        progress.done.store(msg.i + 1, Ordering::Relaxed);
+                    }
+                    if aborted || progress.cancel.load(Ordering::Relaxed) {
+                        writer.abort();
+                        return Err(PipelineError::Cancelled);
+                    }
+                    writer.finish().map_err(Into::into)
+                });
+
+                let mut stage1_res: Result<()> = Ok(());
+                for i in 0..frames {
+                    if progress.cancel.load(Ordering::Relaxed) {
+                        stage1_res = Err(PipelineError::Cancelled);
+                        break;
+                    }
+                    if stage2_failed.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let t = i as f64 / fps;
+                    let state = comp.frame(t);
+                    if let Err(e) = sources.seek(state.t_src, state.webcam.as_ref().map(|c| c.t)) {
+                        stage1_res = Err(e);
+                        break;
+                    }
+                    let (src, ids) = sources.render_sources_and_ids(state.webcam.is_some());
+                    let (mut y_buf, mut uv_buf) = pool_rx.recv().unwrap_or_default();
+                    renderer.render_to_nv12_into(comp, &state, src, ids, (w, h), &mut y_buf, &mut uv_buf);
+                    if work_tx.send(Mp4Msg { i, t, y: y_buf, uv: uv_buf }).is_err() {
+                        break;
                     }
                 }
-                progress.done.store(i + 1, Ordering::Relaxed);
-            }
-            writer.finish()?;
+                drop(work_tx);
+                let s2 = handle.join().unwrap_or_else(|_| Err(PipelineError::Other("export encoder thread panicked".into())));
+                stage1_res.and(s2)
+            });
+            stage2_res?;
             Ok((frames, encoder))
         }
         ExportFormat::Gif => {
-            let mut gif = GifWriter::create(tmp, w, h, fps)?;
-            let mut rgba_buf = Vec::new();
-            for i in 0..frames {
-                if progress.cancel.load(Ordering::Relaxed) {
-                    return Err(PipelineError::Cancelled);
-                }
-                let t = i as f64 / fps;
-                let state = comp.frame(t);
-                sources.seek(state.t_src, state.webcam.as_ref().map(|c| c.t))?;
-                let (src, ids) = sources.render_sources_and_ids(state.webcam.is_some());
-                renderer.render_with_ids(comp, &state, src, ids, (w, h));
-                renderer.read_rgba_into(&mut rgba_buf);
-                gif.push(&rgba_buf)?;
-                progress.done.store(i + 1, Ordering::Relaxed);
+            let mut gif = GifWriter::create_with_quality(tmp, w, h, fps, job.quality)?;
+            struct GifMsg {
+                i: u64,
+                rgba: Vec<u8>,
             }
-            gif.finish()?;
+            let (work_tx, work_rx) = std::sync::mpsc::sync_channel::<GifMsg>(2);
+            let (pool_tx, pool_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+            for _ in 0..3 {
+                let _ = pool_tx.send(Vec::new());
+            }
+            let stage2_failed = AtomicBool::new(false);
+
+            let stage2_res: Result<()> = std::thread::scope(|scope| {
+                let failed_flag = &stage2_failed;
+                let handle = scope.spawn(move || -> Result<()> {
+                    while let Ok(msg) = work_rx.recv() {
+                        if progress.cancel.load(Ordering::Relaxed) {
+                            return Err(PipelineError::Cancelled);
+                        }
+                        if let Err(e) = gif.push(&msg.rgba) {
+                            failed_flag.store(true, Ordering::Release);
+                            return Err(e.into());
+                        }
+                        let _ = pool_tx.send(msg.rgba);
+                        progress.done.store(msg.i + 1, Ordering::Relaxed);
+                    }
+                    if progress.cancel.load(Ordering::Relaxed) {
+                        return Err(PipelineError::Cancelled);
+                    }
+                    gif.finish().map_err(Into::into)
+                });
+
+                let mut stage1_res: Result<()> = Ok(());
+                for i in 0..frames {
+                    if progress.cancel.load(Ordering::Relaxed) {
+                        stage1_res = Err(PipelineError::Cancelled);
+                        break;
+                    }
+                    if stage2_failed.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let t = i as f64 / fps;
+                    let state = comp.frame(t);
+                    if let Err(e) = sources.seek(state.t_src, state.webcam.as_ref().map(|c| c.t)) {
+                        stage1_res = Err(e);
+                        break;
+                    }
+                    let (src, ids) = sources.render_sources_and_ids(state.webcam.is_some());
+                    let mut rgba_buf = pool_rx.recv().unwrap_or_default();
+                    renderer.render_to_rgba_into(comp, &state, src, ids, (w, h), &mut rgba_buf);
+                    if work_tx.send(GifMsg { i, rgba: rgba_buf }).is_err() {
+                        break;
+                    }
+                }
+                drop(work_tx);
+                let s2 = handle.join().unwrap_or_else(|_| Err(PipelineError::Other("GIF encoder thread panicked".into())));
+                stage1_res.and(s2)
+            });
+            stage2_res?;
             Ok((frames, "gif".into()))
         }
     }
