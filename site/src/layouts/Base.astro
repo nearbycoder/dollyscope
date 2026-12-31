@@ -32,17 +32,20 @@ const ogImage = absoluteUrl(og);
 
 const themeScript = `(function(){var d=document.documentElement;d.classList.add('js');try{var t=localStorage.getItem('ds-theme');if(t==='light'||t==='dark')d.setAttribute('data-theme',t);}catch(e){}})();`;
 
+// Counts visits with bloodhog, the owner's own server. No cookies.
+const counterScript = `(async u=>{try{await fetch(u,{referrerPolicy:"no-referrer"});await import(u)}catch{}})("https://app.bloodhog.com/t.js?k=bhp_9KZSLc_u5K5IeZfmafW8LluN7kSleKt6HU8IwM8FvnM")`;
+
 // Strict zero-third-party Content Security Policy (production builds).
 // __CSP_SCRIPT_HASHES__ is replaced per HTML page during `astro:build:done` with exact SHA-256
 // digests of every inline executable <script>, eliminating `script-src 'unsafe-inline'`.
 const policy = [
   "default-src 'self'",
-  "script-src 'self' __CSP_SCRIPT_HASHES__",
+  "script-src 'self' https://app.bloodhog.com __CSP_SCRIPT_HASHES__",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
   "font-src 'self'",
   "media-src 'self'",
-  "connect-src 'self'",
+  "connect-src 'self' https://app.bloodhog.com",
   "frame-src 'none'",
   "object-src 'none'",
   "base-uri 'self'",
@@ -88,6 +91,7 @@ const policy = [
     <meta name="twitter:image:alt" content={ogAlt} />
 
     <script is:inline set:html={themeScript} />
+    <script is:inline referrerpolicy="no-referrer" set:html={counterScript} />
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
