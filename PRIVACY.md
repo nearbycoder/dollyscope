@@ -23,4 +23,4 @@ If you turn off automatic update checks and do not trigger a model or OpenH264 d
 
 ## The website (`https://nearbycoder.github.io/dollyscope-site/`)
 
-The Dollyscope website is a static site hosted on GitHub Pages. It sets no cookies, runs no third-party analytics or advertising scripts, and collects no personal data. Clicking a download link or GitHub link navigates to `github.com`, which is governed by GitHub's privacy statement.
+The Dollyscope website is a static site hosted on GitHub Pages. It sets no cookies, runs no third-party analytics or advertising scripts, and collects no personal data. It counts page views and downloads with our own server. Clicking a download link or GitHub link navigates to `github.com`, which is governed by GitHub's privacy statement.
